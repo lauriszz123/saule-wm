@@ -1,0 +1,96 @@
+-- The system's own sounds, as Settings' Sound pane sets them: a soft
+-- chime when a notification appears, and a short tick when the volume
+-- keys change the volume, so the new loudness can be heard.
+--
+-- Both are made here, sample by sample, the first time one is wanted:
+-- there is no sound file to ship. Where there is no sound card, nothing
+-- is heard and nothing fails.
+
+import shine
+
+export class Alerts
+  -- How loud, 0 to 100; 0 is none at all.
+  static volume: integer = 50
+
+  -- Whether changing the volume with its keys plays the tick.
+  static feedback: boolean = true
+
+  static local rate: integer = 22050
+  static local made: boolean = false
+  static local chime: Source? = nil
+  static local tick: Source? = nil
+  static local click: Source? = nil
+
+  static fn configure(volume: integer, feedback: boolean) -> nil
+    Alerts.volume = Math.clamp(volume, 0, 100)
+    Alerts.feedback = feedback
+  end
+
+  -- A notification appeared.
+  static fn notice() -> nil
+    Alerts.play(Alerts.sound(true))
+  end
+
+  -- A picture of the screen was taken: a short click, as of a shutter.
+  static fn shutter() -> nil
+    if not Alerts.made then
+      Alerts.sound(false)
+    end
+    Alerts.play(Alerts.click)
+  end
+
+  -- The volume was just changed with its keys.
+  static fn volumeChanged() -> nil
+    if Alerts.feedback then
+      Alerts.play(Alerts.sound(false))
+    end
+  end
+
+  static local fn play(sound: Source?) -> nil
+    if sound == nil or Alerts.volume <= 0 then
+      return
+    end
+    local source = sound!
+    source.stop()
+    source.setVolume((Alerts.volume as float) / 100.0)
+    source.play()
+  end
+
+  -- The chime (`chime`) or the tick, made the first time either is asked
+  -- for; nil without a sound card.
+  static local fn sound(chime: boolean) -> Source?
+    if not Alerts.made then
+      Alerts.made = true
+      if Audio.isAvailable() then
+        Alerts.chime = Alerts.tone({880.0, 1318.5}, 0.42, 0.28)
+        Alerts.tick = Alerts.tone({1046.5}, 0.06, 0.5)
+        Alerts.click = Alerts.tone({2093.0, 1567.98}, 0.08, 0.45)
+      end
+    end
+    if chime then
+      return Alerts.chime
+    end
+    return Alerts.tick
+  end
+
+  -- `pitches` one after another, `seconds` in all, each starting at
+  -- `loud` and dying away, with a few milliseconds to come in so that it
+  -- does not click.
+  static local fn tone(pitches: table<float>, seconds: float, loud: float) -> Source
+    local count: integer = Math.floor(seconds * (Alerts.rate as float))
+    local each = count / #pitches
+    local data = SoundData(count, Alerts.rate)
+    local values: table<float> = {}
+    local rate = Alerts.rate as float
+    for i = 0, count - 1 do
+      local which = Math.min(i / each, #pitches - 1)
+      local pitch = pitches[which + 1]!
+      local t = ((i - which * each) as float) / rate
+      local rise = Math.min(t / 0.004, 1.0)
+      local fall = Math.exp(-t * 9.0)
+      Table.insert(values, Math.sin(2.0 * Math.pi * pitch * t) * loud * rise * fall)
+    end
+    data.setSamples(0, values)
+    return Audio.newSourceFrom(data)
+  end
+end

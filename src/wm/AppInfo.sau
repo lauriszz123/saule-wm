@@ -33,10 +33,17 @@ export class Notice
   leftAt: float
   static fade: float = 0.2
 
-  fn init(title: string, body: string, at: float)
+  -- The app that sent it ("" for the system's own), and the time of day
+  -- it came, as `Machine.now` gives it: what Notification Centre shows.
+  app: string
+  stamp: integer
+
+  fn init(title: string, body: string, at: float, app: string = "", stamp: integer = 0)
     self.title = title
     self.body = body
     self.at = at
+    self.app = app
+    self.stamp = stamp
     Notice.count += 1
     self.id = Notice.count
     self.leaving = false

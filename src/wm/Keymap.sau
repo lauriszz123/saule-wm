@@ -42,6 +42,12 @@ export class Keymap
   -- A picture of the screen; the window out of the way, into the Dock;
   -- and every window tiled, or every window its own.
   static screenshot: table<string> = {"super", "shift", "s"}
+
+  -- As a Mac's Shift-Command-3, 4 and 5: all of the screen, a part of it
+  -- dragged out (Space for a window instead), and the screenshot toolbar.
+  static screenshotScreen: table<string> = {"super", "shift", "3"}
+  static screenshotArea: table<string> = {"super", "shift", "4"}
+  static screenshotTools: table<string> = {"super", "shift", "5"}
   static minimise: table<string> = {"super", "m"}
   static windowed: table<string> = {"super", "t"}
 
@@ -158,6 +164,9 @@ export class Keymap
       case "forceQuit" then Keymap.forceQuit
       case "layout" then Keymap.layout
       case "screenshot" then Keymap.screenshot
+      case "screenshotScreen" then Keymap.screenshotScreen
+      case "screenshotArea" then Keymap.screenshotArea
+      case "screenshotTools" then Keymap.screenshotTools
       case "minimise" then Keymap.minimise
       case "windowed" then Keymap.windowed
       case "report" then Keymap.report
@@ -183,6 +192,12 @@ export class Keymap
         Keymap.layout = keys
       case "screenshot" then
         Keymap.screenshot = keys
+      case "screenshotScreen" then
+        Keymap.screenshotScreen = keys
+      case "screenshotArea" then
+        Keymap.screenshotArea = keys
+      case "screenshotTools" then
+        Keymap.screenshotTools = keys
       case "minimise" then
         Keymap.minimise = keys
       case "windowed" then
@@ -265,6 +280,9 @@ export class Keymap
     Keymap.float = Keymap.withMod({"shift", "space"})
     Keymap.resize = Keymap.withMod({"r"})
     Keymap.screenshot = Keymap.withMod({"shift", "s"})
+    Keymap.screenshotScreen = Keymap.withMod({"shift", "3"})
+    Keymap.screenshotArea = Keymap.withMod({"shift", "4"})
+    Keymap.screenshotTools = Keymap.withMod({"shift", "5"})
     Keymap.minimise = Keymap.withMod({"m"})
     Keymap.windowed = Keymap.withMod({"t"})
     Keymap.report = Keymap.withMod({"shift", "r"})

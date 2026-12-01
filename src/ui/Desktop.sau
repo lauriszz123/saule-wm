@@ -4,11 +4,12 @@
 -- open, goes over all of it.
 
 from uikit import *
-from wm import Changed, Direction, Keymap, Node, Session, Split, System
+from wm import Changed, Direction, Keymap, Node, Power, Session, SessionEnd, Split, System
 from Palette import Palette
 from Wallpaper import Wallpaper
 from StatusBar import StatusBar
 from ClientWindow import ClientWindow
+from ClientView import ClientView
 from SplitView import SplitView
 from FloatingLayer import FloatingLayer
 from WindowMotion import WindowMotion
@@ -23,14 +24,22 @@ from SetupAssistant import SetupAssistant
 from StatusPanel import StatusPanel
 from Hud import Hud
 from Dimmer import Dimmer
-from Dock import Dock
+from Dock import Dock, DockReveal
 from Notices import Notices
 from AppMenu import AppMenu
+from DockMenu import DockMenu
+from ShotOverlay import ShotOverlay
+from ShotTools import ShotTools
+from ShotThumbnail import ShotThumbnail
 from AppAbout import AppAbout
 from Keys import Keys
 from log import Logger
 
 export class Desktop extends View
+  -- The last app the About card showed: what it shows as it fades out,
+  -- the session having let go of it already.
+  static lastAbout: AppInfo? = nil
+
   static local log: Logger = Logger("wm.keys")
 
   session: Session
@@ -71,8 +80,16 @@ export class Desktop extends View
       if System.sleeps > slept then
         Activity.touch()
       end
-      el.markNeedsBuild()
+      -- Only the volume or the brightness: the bar sees to its speaker
+      -- itself (`StatusBar.tick`), unless a panel of the bar's is open,
+      -- which shows them too.
+      if not System.onlyLevels or self.session.panel != "" then
+        el.markNeedsBuild()
+      end
     end
+    -- The battery and the lid: the screen dimmed or not, the processor's
+    -- speed, the lid locking the screen (see `Power`).
+    Power.frame(self.session)
     -- Left alone, the screen dims and then locks (uikit's `Activity`
     -- says for how long nothing was pressed or moved).
     if self.session.leftAlone(Activity.idle()) then
@@ -88,6 +105,11 @@ export class Desktop extends View
     self.session.hudDue()
     self.session.noticesDue()
     self.session.leavingDue()
+    -- A picture of the screen waiting to be taken: drawn again until it
+    -- is, without what chose it.
+    if self.session.shotDue() then
+      Repaint.request()
+    end
     -- The window switcher is up while Mod is held: let go of, it goes to
     -- the window picked.
     if self.session.switching and not Keys.modDown() then
@@ -131,8 +153,11 @@ export class Desktop extends View
 
     match self.session.poll()
       case Changed.Windows then el.markNeedsBuild()
-      case Changed.Pixels then Repaint.request()
-      case Changed.Nothing then nil
+      case _ then nil
+    end
+    -- A window with a new picture has its own box drawn again.
+    for id in self.session.takeFramed() do
+      ClientView.newFrame(id)
     end
   end
 
@@ -143,8 +168,8 @@ export class Desktop extends View
     -- ever under it.
     local screen = VStack(alignment: StackAlignment.Fill) do
       StatusBar(session)
-      Desktop.windows(session).padding(Palette.gap).expanded()
-      if session.dock and Dock.shown(session) then
+      Desktop.windows(session).padding(Desktop.edgeGap(session)).expanded()
+      if session.dock and not Dock.autohide and Dock.shown(session) then
         Dock(session).frame(height: Dock.height)
       end
     end
@@ -157,18 +182,31 @@ export class Desktop extends View
     local confirm = Desktop.cover(Desktop.question(session), "confirm")
     local panel = Desktop.cover(Desktop.panel(session), "panel")
     local appMenu = Desktop.cover(Desktop.appMenu(session), "appMenu")
+    local dockMenu = Desktop.cover(Desktop.dockMenu(session), "dockMenu")
+    local shot = Desktop.cover(Desktop.shotChooser(session), "shot")
+    local shotTools = Desktop.cover(Desktop.shotTools(session), "shotTools")
+    local thumbnail = Desktop.cover(Desktop.thumbnail(session), "thumbnail")
     local about = Desktop.cover(Desktop.about(session), "about")
-    local layers: table<View> = {
-      screen,
+    local layers: table<View> = {screen}
+    if session.dock and Dock.autohide then
+      Table.insert(layers, Desktop.cover(DockReveal(session), "dock"))
+    end
+    for layer in {
       Desktop.cover(Notices(session), "notices"),
       launcher,
       menu,
       appMenu,
+      dockMenu,
       panel,
       about,
       Desktop.cover(Desktop.switcher(session), "switcher"),
       confirm,
-    }
+      thumbnail,
+      shotTools,
+      shot,
+    } do
+      Table.insert(layers, layer)
+    end
     Table.insert(layers, Desktop.cover(Desktop.lockScreen(session), "lock"))
     Table.insert(layers, Desktop.cover(Desktop.setup(session), "setup"))
     -- Over everything, the lock screen too: the volume keys work there.
@@ -240,11 +278,26 @@ export class Desktop extends View
     if session.locked or session.confirming != "" or session.menuOpen then
       return Desktop.overlayKey(session, e)
     end
-    -- So has the app's menu, and the card about an app: Escape closes.
-    if session.appMenuOpen or session.about != nil then
+    -- Choosing what to take a picture of: Escape puts it away, and Space
+    -- goes between a part of the screen and a window.
+    if session.shooting != "" then
+      if e.key == "escape" then
+        session.cancelShot()
+      elseif e.key == "space" and session.shooting == "area" then
+        session.startShot("window")
+      elseif e.key == "space" and session.shooting == "window" then
+        session.startShot("area")
+      end
+      return true
+    end
+
+    -- So has the app's menu, an app's Dock menu, and the card about an
+    -- app: Escape closes.
+    if session.appMenuOpen or session.about != nil or session.dockMenu != "" then
       if e.key == "escape" or e.key == "return" then
         session.closeAppMenu()
         session.closeAbout()
+        session.closeDockMenu()
       end
       return true
     end
@@ -308,8 +361,14 @@ export class Desktop extends View
       case "sleep" then session.sleep()
       case "printscreen" then session.screenshot()
       case "power" then
+        -- As Settings' Battery pane says: ask, sleep, shut down or nothing.
         if not session.locked and not session.settingUp then
-          session.confirm("shutDown")
+          match Power.powerButton
+            case "sleep" then session.sleep()
+            case "shutdown" then session.leave(SessionEnd.powerOff)
+            case "nothing" then nil
+            case _ then session.confirm("shutDown")
+          end
         end
       case _ then
         if not Keys.pressed(e, Keymap.layout) then
@@ -336,6 +395,12 @@ export class Desktop extends View
       session.minimise()
     elseif Keys.pressed(e, Keymap.windowed) then
       session.toggleWindowed()
+    elseif Keys.pressed(e, Keymap.screenshotScreen) then
+      session.screenshot()
+    elseif Keys.pressed(e, Keymap.screenshotArea) then
+      session.startShot("area")
+    elseif Keys.pressed(e, Keymap.screenshotTools) then
+      session.startShot("tools")
     elseif Keys.pressed(e, Keymap.screenshot) then
       session.screenshot()
     elseif Keys.pressed(e, Keymap.report) then
@@ -354,12 +419,20 @@ export class Desktop extends View
 
   -- Mod with an arrow or a number, and Shift to take the window along.
   static fn moveKey(session: Session, e: KeyEvent) -> boolean
+    local direction = Desktop.direction(e.key)
+
+    -- Ctrl + Mod + an arrow: a floating window to a half of the screen,
+    -- filling it, or back. With Ctrl part of Mod (Ctrl + Alt) these are
+    -- Mod's own arrows, which a tiled window keeps for moving the focus.
+    if direction != nil and Keys.holding(e, Keymap.withMod({"ctrl"}), true) and session.snapToward(direction!) then
+      return true
+    end
+
     local shift = Keys.modWith(e, true)
     if not shift and not Keys.modWith(e, false) then
       return false
     end
 
-    local direction = Desktop.direction(e.key)
     if direction != nil then
       if shift then
         session.moveToward(direction!)
@@ -519,16 +592,62 @@ export class Desktop extends View
     return Transition(shown, content, 0.12, 1.0)
   end
 
+  -- Choosing a part of the screen, or a window, to take a picture of.
+  static fn shotChooser(session: Session) -> View
+    local shown = fn() -> boolean
+      return session.shooting == "area" or session.shooting == "window"
+    end
+    local content = fn() -> View
+      return ShotOverlay(session)
+    end
+    return Transition(shown, content, 0.08, 1.0)
+  end
+
+  -- The screenshot toolbar.
+  static fn shotTools(session: Session) -> View
+    local shown = fn() -> boolean
+      return session.shooting == "tools"
+    end
+    local content = fn() -> View
+      return ShotTools(session)
+    end
+    return Transition(shown, content, 0.12, 0.98)
+  end
+
+  -- The picture just taken, in the corner for a moment.
+  static fn thumbnail(session: Session) -> View
+    local shown = fn() -> boolean
+      return session.lastShot != "" and Os.clock() - session.lastShotAt < ShotThumbnail.time
+    end
+    local content = fn() -> View
+      return ShotThumbnail(session)
+    end
+    return Transition(shown, content, 0.2, 0.96)
+  end
+
+  -- An app's menu over its icon in the Dock.
+  static fn dockMenu(session: Session) -> View
+    local shown = fn() -> boolean
+      return session.dockMenu != ""
+    end
+    local content = fn() -> View
+      return DockMenu(session)
+    end
+    return Transition(shown, content, 0.12, 1.0)
+  end
+
   -- The card about an app.
   static fn about(session: Session) -> View
     local shown = fn() -> boolean
       return session.about != nil
     end
+    -- Closing, it fades out showing what it showed: the last app's.
     local content = fn() -> View
-      local info = session.about
+      local info = session.about ?? Desktop.lastAbout
       if info == nil then
         return Spacer()
       end
+      Desktop.lastAbout = info
       return AppAbout(session, info!)
     end
     return Transition(shown, content, 0.15, 0.97)
@@ -545,7 +664,8 @@ export class Desktop extends View
     return Transition(shown, content, 0.14, 0.94)
   end
 
-  -- What a key just changed, fading in and out quickly.
+  -- What a key just changed, fading in and out quickly: the motion only
+  -- as large as the indicator, so that it is all that is drawn again.
   static fn hud(session: Session) -> View
     local shown = fn() -> boolean
       return session.hud != ""
@@ -553,7 +673,12 @@ export class Desktop extends View
     local content = fn() -> View
       return Hud(session)
     end
-    return Transition(shown, content, 0.15, 1.0)
+    local fading = Transition(shown, content, 0.15, 1.0).frame(width: Hud.width, height: Hud.height)
+    return VStack(alignment: StackAlignment.Center) do
+      Spacer()
+      show(fading)
+      Spacer().frame(height: Hud.rise)
+    end
   end
 
   -- The lock screen, as a Mac's: locking fades it in over the desktop,
@@ -622,6 +747,21 @@ export class Desktop extends View
       Desktop.cover(GhostLayer(session), "ghosts"),
     }
     return ZStack(children: layers)
+  end
+
+  -- The room round the windows at the screen's edges: the gap, or none
+  -- where Settings says (none at all, or none round a window alone).
+  static fn edgeGap(session: Session) -> float
+    if session.windowed then
+      return Palette.gap
+    end
+    if not Palette.outerGaps then
+      return 0.0
+    end
+    if Palette.smartGaps and session.tiledCount() <= 1 then
+      return 0.0
+    end
+    return Palette.gap
   end
 
   -- The tiled windows, or nothing. Only the view that is used is made: in

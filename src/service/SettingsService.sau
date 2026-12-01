@@ -10,10 +10,10 @@
 -- room for windows at all.
 
 import shine
-from uikit import Display
-from "wmapi" import BluetoothDevice, MachineInfo, SoundOutput, StorageReport, SystemInfo, WifiNetwork, WmOptions, WmService, WmSettings
-from wm import AppInfo, Hardware, Keymap, Launcher, Layouts, Machine, Pointer, Session, Split, System, Zones
-from ui import Palette
+from uikit import Color, Date, Display
+from "wmapi" import BluetoothDevice, MachineInfo, Presets, SoundOutput, StorageReport, SystemInfo, SystemLook, Fonts, WifiNetwork, WmOptions, WmService, WmSettings
+from wm import Alerts, AppInfo, Hardware, Keymap, Launcher, Layouts, Machine, Pointer, Power, Program, Session, Split, System, Zones
+from ui import Clock, Dock, Palette
 from log import Logger
 from GraphicsCard import GraphicsCard
 from HostInfo import HostInfo
@@ -55,12 +55,25 @@ export class SettingsService implements WmSettings
         session.lookChanged = false
         Preferences.saveSoon(service.current())
       end
+      -- So is the Dock as it was arranged in it.
+      if session.dockChanged then
+        session.dockChanged = false
+        Preferences.saveSoon(service.current())
+      end
       Preferences.frame()
       Storage.collect()
     end)
     local saved = Preferences.load()
     if saved != nil then
       service.use(saved!)
+      -- The Dock as it was arranged, read once: it is arranged in the
+      -- Dock, not in Settings, whose copy of it may be older.
+      session.dockOrder = SettingsService.names(saved!.dockApps)
+      if saved!.dockKept == "-" then
+        session.dockKept = {}
+      elseif saved!.dockKept != "" then
+        session.dockKept = SettingsService.names(saved!.dockKept)
+      end
     else
       -- Nothing saved yet: the defaults, which for the keyboard is the
       -- layout the installer was told, and for a trackpad its own.
@@ -96,7 +109,14 @@ export class SettingsService implements WmSettings
     options.dock = self.session.dock
     options.scale = self.session.scale
     options.accent = Palette.accentName
-    options.corners = Palette.radius
+    options.theme = Palette.theme
+    options.appearance = "light"
+    if Palette.dark then
+      options.appearance = "dark"
+    end
+    options.corners = Palette.cornersChosen
+    options.font = SystemLook.font
+    options.linuxApps = SettingsService.linuxApps
     options.wallpaper = Palette.wallpaperName
     options.pointerSpeed = Pointer.speed
     options.scrollSpeed = Pointer.scrollSpeed
@@ -119,6 +139,54 @@ export class SettingsService implements WmSettings
     options.pointerAcceleration = Pointer.acceleration
     options.keyboardLayouts = Layouts.written
     options.modKey = Keymap.chosenMod
+    options.dimOnBattery = Power.dimOnBattery
+    options.powerSaving = Power.saving
+    options.lidAction = Power.lidAction
+    options.powerButton = Power.powerButton
+    options.reduceMotion = Palette.reduceMotion
+    options.reduceTransparency = Palette.reduceTransparency
+    options.glassBlur = Palette.glassBlur
+    options.glassTint = Palette.glassTint
+    options.lockBlur = Palette.lockSoftened
+    options.windowShadows = Palette.shadows
+    options.shadowSize = "medium"
+    if Palette.shadowReach < 0.9 then
+      options.shadowSize = "small"
+    elseif Palette.shadowReach > 1.1 then
+      options.shadowSize = "large"
+    end
+    options.animationSpeed = "normal"
+    if Palette.motionPace > 1.1 then
+      options.animationSpeed = "slower"
+    elseif Palette.motionPace < 0.9 then
+      options.animationSpeed = "faster"
+    end
+    options.clock24 = Clock.twentyFour
+    options.keyRepeatDelay = Pointer.repeatDelay
+    options.keyRepeatInterval = Pointer.repeatInterval
+    options.doubleClickTime = Pointer.doubleClick
+    options.alertVolume = Alerts.volume
+    options.volumeFeedback = Alerts.feedback
+    options.loginApps = String.join(",", self.session.loginApps)
+    options.outerGaps = Palette.outerGaps
+    options.smartGaps = Palette.smartGaps
+    options.titleDoubleClick = Palette.titleDoubleClick
+    options.cascadeWindows = Palette.cascadeWindows
+    options.keepOnScreen = Palette.keepOnScreen
+    options.snapWindows = Palette.snapWindows
+    options.menuBarTitle = Palette.menuBarTitle
+    options.dockSize = Dock.size
+    options.dockAutohide = Dock.autohide
+    options.minimiseIntoApp = Dock.intoApp
+    options.dockApps = String.join(",", self.session.dockOrder)
+    options.dockKept = String.join(",", self.session.dockKept)
+    if options.dockKept == "" then
+      options.dockKept = "-"
+    end
+    options.dateFormat = Clock.dateFormat
+    options.firstWeekday = Clock.firstWeekday
+    options.doNotDisturb = Session.doNotDisturb
+    options.noticeSeconds = Math.floor(Session.noticeTime + 0.5)
     local custom: table<string, string> = {}
     for name, keys in Keymap.custom do
       custom[name] = keys
@@ -154,8 +222,25 @@ export class SettingsService implements WmSettings
     Palette.gap = Math.clamp(options.gap, 0.0, 24.0)
     Palette.grab = Math.clamp(options.grab, 0.0, 12.0)
     Session.resizeStep = Math.clamp(options.resizeStep, 1, 50)
-    Palette.radius = Math.clamp(options.corners, 0.0, 16.0)
+    Palette.cornersChosen = Math.clamp(options.corners, 0.0, 16.0)
+    Palette.radius = Palette.cornersChosen
     Palette.useAccent(options.accent)
+    local accent = Presets.find(Presets.accents, options.accent).colours[1]
+    Palette.useTheme(options.theme, options.appearance != "light", Color(accent.r, accent.g, accent.b))
+    -- Square, nearly, in the retro look.
+    if Palette.theme == "retro" then
+      Palette.radius = Math.min(Palette.radius, 2.0)
+    end
+    SystemLook.useCorners(Palette.cornersChosen)
+    -- Only a font every account can read: the apps' and this one's.
+    local font = options.font
+    if font != "" and not (Fonts.isSystem(font) and Os.exists(font)) then
+      font = ""
+    end
+    SystemLook.useFont(font)
+    SettingsService.linuxApps = options.linuxApps
+    Launcher.linuxApps(options.linuxApps)
+    SettingsService.tellLook(Palette.theme, Palette.dark, Palette.cornersChosen, accent.r, accent.g, accent.b)
     Palette.useWallpaper(options.wallpaper)
     Keymap.configure(options.modKey, options.shortcuts)
     Pointer.configure(
@@ -179,6 +264,46 @@ export class SettingsService implements WmSettings
     self.session.lockAfter = Math.max(options.lockAfter, 0)
     self.session.dimTo = Math.clamp(options.dimTo, 5, 100)
     self.session.dimBlur = options.dimBlur
+    Power.configure(options.dimOnBattery, options.powerSaving, options.lidAction, options.powerButton)
+    Palette.reduceMotion = options.reduceMotion
+    Palette.useLook(options.reduceTransparency, options.glassBlur, options.glassTint, options.lockBlur)
+    Palette.shadows = options.windowShadows
+    Palette.shadowReach = 1.0
+    if options.shadowSize == "small" then
+      Palette.shadowReach = 0.5
+    elseif options.shadowSize == "large" then
+      Palette.shadowReach = 1.6
+    end
+    Palette.motionPace = 1.0
+    if options.animationSpeed == "slower" then
+      Palette.motionPace = 1.6
+    elseif options.animationSpeed == "faster" then
+      Palette.motionPace = 0.6
+    end
+    -- What has gone stays as long as its fade takes, at that pace.
+    Session.ghostTime = 0.18 * Palette.motionPace
+    Clock.twentyFour = options.clock24
+    Pointer.configureTiming(options.keyRepeatDelay, options.keyRepeatInterval, options.doubleClickTime)
+    self.session.tellTiming()
+    Alerts.configure(options.alertVolume, options.volumeFeedback)
+    local apps: table<string> = {}
+    for name in String.split(options.loginApps, ",") do
+      if String.trim(name) != "" then
+        Table.insert(apps, String.trim(name))
+      end
+    end
+    self.session.loginApps = apps
+    Palette.outerGaps = options.outerGaps
+    Palette.smartGaps = options.smartGaps
+    Palette.titleDoubleClick = options.titleDoubleClick
+    Palette.cascadeWindows = options.cascadeWindows
+    Palette.keepOnScreen = options.keepOnScreen
+    Palette.snapWindows = options.snapWindows
+    Palette.menuBarTitle = options.menuBarTitle
+    Dock.configure(options.dockSize, options.dockAutohide, options.minimiseIntoApp)
+    Clock.configure(options.dateFormat, options.firstWeekday)
+    Session.doNotDisturb = options.doNotDisturb
+    Session.noticeTime = Math.clamp(options.noticeSeconds, 2, 30) as float
 
     local split = Split.Horizontal
     if options.newWindows == "below" then
@@ -191,6 +316,50 @@ export class SettingsService implements WmSettings
     self.session.dock = options.dock
     self.session.setScale(options.scale)
     self.session.refresh()
+  end
+
+  -- The names in a comma-separated list, trimmed, the empty ones left out.
+  static fn names(list: string) -> table<string>
+    local out: table<string> = {}
+    for name in String.split(list, ",") do
+      local trimmed = String.trim(name)
+      if trimmed != "" then
+        Table.insert(out, trimmed)
+      end
+    end
+    return out
+  end
+
+  -- Where the look is written for every app to read (uikit's
+  -- `SystemLook`), named to them in `SAULE_LOOK`; and what was written
+  -- last, so an unchanged look is not written again.
+  static local toldLook: string = ""
+
+  static fn tellLook(theme: string, dark: boolean, corners: float, r: float, g: float, b: float) -> nil
+    local mode = "light"
+    if dark then
+      mode = "dark"
+    end
+    local text = "theme " .. theme .. "\nmode " .. mode .. "\ncorners " .. tostring(corners) .. "\naccent " .. tostring(r) .. " " .. tostring(g) .. " " .. tostring(b) .. "\n"
+    if SystemLook.font != "" then
+      text = text .. "font " .. SystemLook.font .. "\n"
+    end
+    if text == SettingsService.toldLook then
+      return
+    end
+    SettingsService.toldLook = text
+    -- Where every account can read it: on Saule Linux the window manager
+    -- runs as an account of its own, and its apps as the person's, whose
+    -- home this one cannot be read from.
+    local path = (Os.getenv("TMPDIR") ?? "/tmp") .. "/saule-look"
+    local file = Io.open(path .. ".part", IoMode.Write)
+    if file == nil then
+      return
+    end
+    file!.write(text)
+    file!.close()
+    Os.rename(path .. ".part", path)
+    Os.setenv("SAULE_LOOK", path)
   end
 
   fn keys() -> table<string, string>
@@ -267,6 +436,9 @@ export class SettingsService implements WmSettings
     info.battery = System.battery
     info.charge = System.charge
     info.charging = System.charging
+    info.minutesLeft = System.minutesLeft
+    info.lid = System.lid != "none"
+    info.powerSaving = System.saving != "none"
 
     info.name = Machine.name()
     info.timeZone = Machine.zone()
@@ -412,6 +584,29 @@ export class SettingsService implements WmSettings
     System.syncClock()
   end
 
+  -- The date and time given are the computer's zone's: the clock is set
+  -- to the moment that is, in UTC.
+  fn setDateTime(year: integer, month: integer, day: integer, hour: integer, minute: integer)
+    if year < 2000 or year > 2200 or month < 1 or month > 12 or day < 1 or day > Date.lengthOfMonth(year, month) then
+      return
+    end
+    local local_ = Date.toEpochDay(year, month, day) * 86400 + Math.clamp(hour, 0, 23) * 3600 + Math.clamp(minute, 0, 59) * 60
+    local utc = local_ - Machine.offset()
+    System.ask("clock set " .. tostring(utc))
+    SettingsService.log.info("clock set by hand", {at: utc})
+  end
+
+  fn appNames() -> table<string>
+    local names: table<string> = {}
+    for path in Launcher.installed() do
+      Table.insert(names, Program(path).name)
+    end
+    Table.sort(names, fn(a: string, b: string) -> boolean
+      return String.lower(a) < String.lower(b)
+    end)
+    return names
+  end
+
   fn installUpdate(path: string)
     System.installUpdate(path)
     SettingsService.log.info("update asked for", {file: path})
@@ -441,11 +636,87 @@ export class SettingsService implements WmSettings
     self.session.describe(pid!, info)
   end
 
+  fn screenshotTools()
+    self.session.startShot("tools")
+  end
+
+  fn clipboardText() -> string
+    return Clipboard.get()
+  end
+
+  fn setClipboardText(text: string)
+    Clipboard.set(text)
+  end
+
+  fn screenshot(mode: string, name: string, delay: integer)
+    -- A name in Pictures, and nothing else: the person's other folders
+    -- are not the window manager's to write in.
+    local wanted = String.trim(name)
+    if String.contains(wanted, "/") or String.starts(wanted, ".") then
+      wanted = ""
+    end
+    if wanted != "" and not String.ends(String.lower(wanted), ".png") then
+      wanted = wanted .. ".png"
+    end
+    local home = Os.getenv("SAULE_PERSON_HOME") ?? Os.getenv("HOME") ?? "."
+    self.session.shotPath = ""
+    if wanted != "" then
+      self.session.shotPath = home .. "/Pictures/" .. wanted
+    end
+    Session.shotDelay = Math.clamp(delay, 0, 60)
+    if mode == "area" or mode == "window" then
+      self.session.startShot(mode)
+    else
+      self.session.queueShot(0.0, 0.0, 0.0, 0.0)
+    end
+  end
+
+  fn playSound(path: string) -> boolean
+    try
+      local sound = Audio.newSource(path)
+      sound.play()
+      SettingsService.playing = sound
+      return true
+    catch e: string
+      return false
+    end
+  end
+
+  fn stayAwake(seconds: integer)
+    self.session.awakeUntil = Os.clock() + (Math.clamp(seconds, 0, 3600) as float)
+  end
+
+  -- Whether Linux apps are on (`WmOptions.linuxApps`).
+  static linuxApps: boolean = false
+
+  -- The sound last asked to be played, kept while it plays.
+  static local playing: Source? = nil
+
+  fn driveRequest(request: string) -> boolean
+    local line = String.trim(request)
+    local word = String.split(line, " ")[1] ?? ""
+    if (word != "eject" and word != "mount" and word != "erase") or String.contains(line, "\n") then
+      return false
+    end
+    System.ask(line)
+    return true
+  end
+
   fn notify(title: string, body: string)
     local heading = String.sub(String.trim(title), 1, 60)
-    if heading != "" then
-      self.session.notify(heading, String.sub(String.trim(body), 1, 160))
+    if heading == "" then
+      return
     end
+    -- Which app it is from, for Notification Centre to group it by.
+    local app = ""
+    local pid = Looper.callerPid()
+    if pid != nil then
+      local program = Launcher.programOf(pid!)
+      if program != nil then
+        app = program!.name
+      end
+    end
+    self.session.notify(heading, String.sub(String.trim(body), 1, 160), app)
   end
 
   -- One app asking for another: a file browser for the editor, with the

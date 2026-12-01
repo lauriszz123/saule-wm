@@ -1,0 +1,285 @@
+-- A soft shadow round a window: darkest at its rounded edge, fading out
+-- over `spread` pixels, by the square of what is left of the way. Nothing
+-- inside the window, which hides that part anyway.
+--
+-- Where there is a graphics chip it is the window manager's own shader,
+-- worked out pixel by pixel over the band round the window: four draws,
+-- whatever the window's size. Where the processor draws, or the chip will
+-- not take the shader, it is rings a pixel wide drawn once into a picture
+-- and laid round each window in nine pieces, the corners as they are and
+-- the sides stretched, where the rings are the same all the way. Both are
+-- the same pixels along the sides; at the corners the shader's falloff is
+-- round where the rings' is drawn.
+
+import shine
+from uikit import *
+
+export class Shadow
+  -- The pictures made so far, by what they are of (see `key`).
+  static local made: table<string, Canvas> = {}
+
+  -- The shader, once asked for, and what it is drawn with: a single white
+  -- pixel stretched over each part of the band (the shader is given
+  -- where in it each pixel is).
+  static local tried: boolean = false
+  static local shader: Shader? = nil
+  static local blank: Canvas? = nil
+
+  -- The shadow of a window at (`x`, `y`), `w` by `h`, with corners of
+  -- `radius`: `alpha` at the edge, fading to nothing `spread` pixels out.
+  -- `drop` moves it all down, as light from above would.
+  static fn draw(
+    alpha: float,
+    spread: integer,
+    radius: float,
+    drop: float,
+    x: float,
+    y: float,
+    w: float,
+    h: float
+  ) -> nil
+    if w <= 0.0 or h <= 0.0 or spread <= 0 then
+      return
+    end
+    if Shadow.ready() then
+      Shadow.shaded(alpha, spread as float, radius, x, y + drop, w, h)
+      return
+    end
+    -- The rings: pixel `i` out has what the shader gives its middle there.
+    local alphas: table<float> = {}
+    for i = 1, spread do
+      local left = 1.0 - ((i - 1) as float) / (spread as float)
+      Table.insert(alphas, alpha * left * left)
+    end
+    Shadow.inPieces(alphas, radius, drop, x, y, w, h)
+  end
+
+  -- Whether the shader is to be had here: asked of Shine once.
+  static local fn ready() -> boolean
+    if not Shadow.tried then
+      Shadow.tried = true
+      Shadow.shader = Graphics.newShader(Shadow.source())
+      if Shadow.shader != nil then
+        local made = Graphics.newCanvas(1, 1)
+        local target: Canvas? = Graphics.getCanvas()
+        Graphics.setCanvas(made)
+        Graphics.clear(1.0, 1.0, 1.0, 1.0)
+        if target != nil then
+          Graphics.setCanvas(target!)
+        else
+          Graphics.setCanvas()
+        end
+        Shadow.blank = made
+      end
+    end
+    return Shadow.shader != nil and Shadow.blank != nil
+  end
+
+  -- How much of the colour a pixel gets, from how far outside the
+  -- rectangle (`box`: its middle, and half its size) its middle is, with
+  -- `shape` the corners' radius and the spread. `area` is the part of the
+  -- band drawn, which the white pixel is stretched over.
+  static local fn source() -> string
+    return String.join("\n", {
+      "uniform vec4 area;",
+      "uniform vec4 box;",
+      "uniform vec2 shape;",
+      "vec4 effect(vec4 colour, sampler2D image, vec2 uv, vec2 pixel) {",
+      "    vec2 p = area.xy + uv * area.zw;",
+      "    vec2 q = abs(p - box.xy) - (box.zw - shape.x);",
+      "    float outside = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - shape.x;",
+      "    float left = clamp(1.0 - (outside - 0.5) / shape.y, 0.0, 1.0);",
+      "    return vec4(colour.rgb, colour.a * left * left * clamp(outside + 0.5, 0.0, 1.0));",
+      "}",
+    })
+  end
+
+  -- The band round the rectangle, in four parts that do not overlap: the
+  -- rows above and below with the corners in them, and the columns at
+  -- either side between those. Inside the rectangle, away from its
+  -- corners, there is nothing to draw, and it is left out.
+  static local fn shaded(
+    alpha: float,
+    spread: float,
+    radius: float,
+    x: float,
+    y: float,
+    w: float,
+    h: float
+  ) -> nil
+    local shader = Shadow.shader!
+    local blank = Shadow.blank!
+    local r = Math.min(radius, Math.min(w, h) / 2.0)
+    shader.send("box", x + w / 2.0, y + h / 2.0, w / 2.0, h / 2.0)
+    shader.send("shape", r, spread)
+
+    local x0 = Math.floor(x - spread) as float
+    local y0 = Math.floor(y - spread) as float
+    local x1 = Math.ceil(x + w + spread) as float
+    local y1 = Math.ceil(y + h + spread) as float
+    local top = Math.min(Math.ceil(y + r) as float + 1.0, y1)
+    local bottom = Math.max(Math.floor(y + h - r) as float - 1.0, top)
+    local left = Math.min(Math.ceil(x) as float + 1.0, x1)
+    local right = Math.max(Math.floor(x + w) as float - 1.0, left)
+
+    Graphics.setColor(0.0, 0.0, 0.0, alpha)
+    Graphics.setShader(shader)
+    Shadow.part(shader, blank, x0, y0, x1, top)
+    Shadow.part(shader, blank, x0, bottom, x1, y1)
+    Shadow.part(shader, blank, x0, top, left, bottom)
+    Shadow.part(shader, blank, right, top, x1, bottom)
+    Graphics.setShader()
+  end
+
+  -- One part of the band, from (`x0`, `y0`) to (`x1`, `y1`).
+  static local fn part(
+    shader: Shader,
+    blank: Canvas,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float
+  ) -> nil
+    if x1 <= x0 or y1 <= y0 then
+      return
+    end
+    shader.send("area", x0, y0, x1 - x0, y1 - y0)
+    Graphics.draw(blank, x0, y0, 0.0, x1 - x0, y1 - y0)
+  end
+
+  -- The rings `alphas` say round the window, as nine pieces of a picture
+  -- of them (see the top of the file).
+  static fn inPieces(
+    alphas: table<float>,
+    radius: float,
+    drop: float,
+    x: float,
+    y: float,
+    w: float,
+    h: float
+  ) -> nil
+    local rings = #alphas
+    local curve = Math.ceil(radius)
+    -- A corner piece: the rings, and the curve inside them.
+    local corner = rings + curve + 1
+    -- Too small to have straight sides between its corners: as it is.
+    if w < (2 * (curve + 1)) as float or h < (2 * (curve + 1)) as float then
+      Shadow.rings(alphas, radius, drop, x, y, w, h)
+      return
+    end
+
+    local picture = Shadow.picture(alphas, radius)
+    local density = Display.scale()
+    local shrink = 1.0 / density
+    local c = corner as float
+    local left = x - rings as float
+    local top = y - rings as float + drop
+    local right = x + w + rings as float - c
+    local bottom = y + h + rings as float + drop - c
+    local across = (right - left - c) * density
+    local down = (bottom - top - c) * density
+
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    -- The four corners, as they were drawn.
+    Shadow.piece(picture, 0, 0, corner, corner, left, top, shrink, shrink)
+    Shadow.piece(picture, corner + 1, 0, corner, corner, right, top, shrink, shrink)
+    Shadow.piece(picture, 0, corner + 1, corner, corner, left, bottom, shrink, shrink)
+    Shadow.piece(picture, corner + 1, corner + 1, corner, corner, right, bottom, shrink, shrink)
+    -- The four sides: the middle row or column of the picture, stretched.
+    Shadow.piece(picture, corner, 0, 1, corner, left + c, top, across * shrink, shrink)
+    Shadow.piece(picture, corner, corner + 1, 1, corner, left + c, bottom, across * shrink, shrink)
+    Shadow.piece(picture, 0, corner, corner, 1, left, top + c, shrink, down * shrink)
+    Shadow.piece(picture, corner + 1, corner, corner, 1, right, top + c, shrink, down * shrink)
+  end
+
+  -- The part of `picture` at (`px`, `py`), `pw` by `ph` of its pixels,
+  -- at (`x`, `y`), `sx` and `sy` the size of a pixel of it.
+  static local fn piece(
+    picture: Canvas,
+    px: integer,
+    py: integer,
+    pw: integer,
+    ph: integer,
+    x: float,
+    y: float,
+    sx: float,
+    sy: float
+  ) -> nil
+    local w, h = picture.getDimensions()
+    local quad = Graphics.newQuad(
+      px as float,
+      py as float,
+      pw as float,
+      ph as float,
+      w as float,
+      h as float
+    )
+    Graphics.drawq(picture, quad, x, y, 0.0, sx, sy)
+  end
+
+  -- The rings round a window the smallest that has straight sides, in the
+  -- screen's pixels: made the first time they are asked for, and kept.
+  static local fn picture(alphas: table<float>, radius: float) -> Canvas
+    local key = Shadow.key(alphas, radius)
+    local known: Canvas? = Shadow.made[key]
+    if known != nil then
+      return known!
+    end
+    local rings = #alphas
+    local curve = Math.ceil(radius)
+    local corner = rings + curve + 1
+    local inside = (2 * curve + 3) as float
+    local density = Display.scale()
+    local side = Math.ceil(((2 * corner + 1) as float) * density)
+    local made = Graphics.newCanvas(side, side)
+
+    local target: Canvas? = Graphics.getCanvas()
+    local sx, sy, sw, sh = Graphics.getScissor()
+    Graphics.setCanvas(made)
+    Graphics.push("all")
+    Graphics.origin()
+    Graphics.setScissor(0.0, 0.0, side as float, side as float)
+    Graphics.clear(0.0, 0.0, 0.0, 0.0)
+    Graphics.scale(density, density)
+    local at = rings as float
+    Shadow.rings(alphas, radius, 0.0, at, at, inside, inside)
+    Graphics.pop()
+    if target != nil then
+      Graphics.setCanvas(target!)
+    else
+      Graphics.setCanvas()
+    end
+    Graphics.setScissor(sx, sy, sw, sh)
+
+    Shadow.made[key] = made
+    return made
+  end
+
+  -- What a picture is of, as text.
+  static local fn key(alphas: table<float>, radius: float) -> string
+    local parts: table<string> = {tostring(radius), tostring(Display.scale())}
+    for alpha in alphas do
+      Table.insert(parts, tostring(alpha))
+    end
+    return String.join(" ", parts)
+  end
+
+  -- The rings themselves, one by one.
+  static fn rings(
+    alphas: table<float>,
+    radius: float,
+    drop: float,
+    x: float,
+    y: float,
+    w: float,
+    h: float
+  ) -> nil
+    Graphics.setLineWidth(1.0)
+    for i = 1, #alphas do
+      local out = (i as float) - 0.5
+      local grow = 2.0 * out
+      Graphics.setColor(0.0, 0.0, 0.0, alphas[i]!)
+      Graphics.rectangle("line", x - out, y - out + drop, w + grow, h + grow, radius + out)
+    end
+  end
+end

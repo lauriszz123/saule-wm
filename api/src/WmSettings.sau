@@ -101,6 +101,13 @@ export extern interface WmSettings
   -- Ask a time server the time now.
   fn syncClock()
 
+  -- Set the clock by hand to this date and time, in the computer's time
+  -- zone: for a computer with no network to ask.
+  fn setDateTime(year: integer, month: integer, day: integer, hour: integer, minute: integer)
+
+  -- The apps there are to open, by name, as the launcher lists them.
+  fn appNames() -> table<string>
+
   -- An app saying what it is, for the menu the bar shows under its
   -- name: what it is called, its version, a line about it, and whether
   -- it has settings to open (it is then sent Ctrl+comma when its
@@ -116,4 +123,34 @@ export extern interface WmSettings
   -- asked to open, the folder a terminal should start in. False when
   -- there is no app by that name.
   fn launch(name: string, arguments: table<string>) -> boolean
+
+  -- Show the screenshot toolbar, as a Mac's Screenshot app does.
+  fn screenshotTools()
+
+  -- Ask the system about a drive, for an app that runs as the person
+  -- and cannot ask it itself: "eject DEVICE", "mount DEVICE" or "erase
+  -- DEVICE fat32|ext4 NAME" (which the system does only to a drive that
+  -- can be taken out). False for anything else.
+  fn driveRequest(request: string) -> boolean
+
+  -- The text on the desktop's clipboard, and text put there: what
+  -- `pbpaste` and `pbcopy` do from a terminal, which has no window of its
+  -- own to copy from.
+  fn clipboardText() -> string
+  fn setClipboardText(text: string)
+
+  -- Take a picture of the screen, as `screencapture` asks: `mode`
+  -- "screen" (all of it), "area" (a part dragged out) or "window" (one
+  -- clicked), after `delay` seconds, saved in Pictures as `name` (a
+  -- file's name alone; "" for the dated one a screenshot gets).
+  fn screenshot(mode: string, name: string, delay: integer)
+
+  -- Play the sound in the file at `path` (WAV or Ogg Vorbis), which
+  -- anybody can read: what `say` speaks through.
+  fn playSound(path: string) -> boolean
+
+  -- Keep the screen from dimming and locking for `seconds` more (at most
+  -- an hour): what `caffeinate` asks for, again and again, while what it
+  -- runs runs.
+  fn stayAwake(seconds: integer)
 end

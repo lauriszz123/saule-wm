@@ -102,6 +102,18 @@ export class ClientWindow extends View
     )
   end
 
+  -- The keys `Desktop.machineKey` does what is on them for.
+  static machineKeys: table<string, boolean> = {
+    volumeup: true,
+    volumedown: true,
+    mute: true,
+    brightnessup: true,
+    brightnessdown: true,
+    sleep: true,
+    power: true,
+    printscreen: true,
+  }
+
   -- Pass a key on to the app, except the window manager's own shortcuts,
   -- and every key in resize mode, which go on up to the desktop. While
   -- Settings records a shortcut in the window, every key is the app's.
@@ -115,6 +127,12 @@ export class ClientWindow extends View
     e: KeyEvent,
     down: boolean
   ) -> boolean
+    -- The keys with a picture on them (volume, brightness, sleep, power)
+    -- are the computer's, whichever window has the keyboard: never the
+    -- app's, down or up.
+    if ClientWindow.machineKeys[e.key] == true then
+      return false
+    end
     local ours = Keys.modHeld(e) or (e.ctrl and e.alt) or Keys.isShortcut(e)
     local held = ours or session.resizing
     if down and held and not session.recordingKeys() then

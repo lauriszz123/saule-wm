@@ -15,7 +15,8 @@
 -- view, not the session: closing the panel forgets it.
 
 from uikit import *
-from wm import SeenNetwork, Session, System
+from wm import Notice, SeenNetwork, Session, System
+from Clock import Clock
 from Palette import Palette
 from StatusGlyph import StatusGlyph
 from StatusItems import StatusItems
@@ -55,6 +56,8 @@ export class StatusPanel extends View
         rows = StatusPanel.network(session, picked)
       case "battery" then
         rows = StatusPanel.battery()
+      case "notifications" then
+        rows = StatusPanel.notifications(session)
       case _ then
         rows = StatusPanel.sound(session)
     end
@@ -70,6 +73,7 @@ export class StatusPanel extends View
     local glass = Backdrop(
       child: list.padding(insets: inset),
       blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
       tint: Palette.launcher,
       radius: 10.0
     )
@@ -153,6 +157,92 @@ export class StatusPanel extends View
       Spacer().frame(height: 2.0),
       mute,
     }
+  end
+
+  -- Notification Centre: what was said, newest first, under the name of
+  -- the app it came from, each with a button to clear it; and all of
+  -- them cleared at once. The newest `shownNotices` only: what the panel
+  -- has room for.
+  static shownNotices: integer = 8
+
+  static fn notifications(session: Session) -> table<View>
+    local clearAll = fn()
+      session.clearHistory(0)
+    end
+    local head = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      show(StatusPanel.title("Notifications"))
+      Spacer()
+      if #session.history > 0 then
+        show(StatusPanel.textButton("Clear All", clearAll))
+      end
+    end
+    local rows: table<View> = {head}
+    if #session.history == 0 then
+      Table.insert(rows, Spacer().frame(height: 6.0))
+      Table.insert(rows, StatusPanel.note("No Notifications").centered())
+      Table.insert(rows, Spacer().frame(height: 6.0))
+      return rows
+    end
+
+    -- Grouped by app, the apps in the order their newest came in.
+    local apps: table<string> = {}
+    local seen: table<string, boolean> = {}
+    local count = 0
+    for notice in session.history do
+      if count < StatusPanel.shownNotices and seen[notice.app] != true then
+        seen[notice.app] = true
+        Table.insert(apps, notice.app)
+      end
+      count += 1
+    end
+    local left = StatusPanel.shownNotices
+    for app in apps do
+      local name = app
+      if name == "" then
+        name = "Saule"
+      end
+      Table.insert(rows, Spacer().frame(height: 2.0))
+      Table.insert(rows, Text(name).font(11.0).foregroundStyle(Palette.dimText))
+      for notice in session.history do
+        if notice.app == app and left > 0 then
+          left -= 1
+          Table.insert(rows, StatusPanel.notice(session, notice))
+        end
+      end
+    end
+    if #session.history > StatusPanel.shownNotices then
+      local more = #session.history - StatusPanel.shownNotices
+      Table.insert(rows, StatusPanel.note(tostring(more) .. " more").centered())
+    end
+    return rows
+  end
+
+  -- One notification: its title and the time it came, what it said under
+  -- them, and a button to clear it.
+  static fn notice(session: Session, notice: Notice) -> View
+    local id = notice.id
+    local clear = fn()
+      session.clearHistory(id)
+    end
+    local top = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
+      Text(notice.title).font(13.0).foregroundStyle(Palette.text).lineLimit(1).expanded()
+      show(StatusPanel.note(Clock.timeOf(notice.stamp)))
+      show(StatusPanel.textButton("×", clear))
+    end
+    local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 2.0) do
+      show(top)
+      if notice.body != "" then
+        StatusPanel.note(notice.body).lineLimit(3)
+      end
+    end
+    local inset = EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)
+    return column.padding(insets: inset).background(Palette.confirmCancel, Palette.round(8.0))
+  end
+
+  -- A word that does something when clicked, as a link does.
+  static fn textButton(label: string, pressed: Action) -> View
+    local word = Text(label).font(12.0).foregroundStyle(Palette.dimText)
+    return GestureArea(child: word.padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 1.0)), onTap: pressed)
   end
 
   -- The battery: how full, and whether it is filling.

@@ -1,0 +1,84 @@
+-- The screenshot toolbar, as a Mac's Shift-Command-5 (and its Screenshot
+-- app): along the foot of the screen, what to take a picture of (all of
+-- it, a window, or a part dragged out), how long to wait first, and a
+-- button to put it away. Escape does too.
+--
+--   [ Entire Screen ] [ Window ] [ Selection ]  │  Timer: [None] 5 s 10 s  │  [ × ]
+
+from uikit import *
+from wm import Session
+from Palette import Palette
+from Dock import Dock
+
+export class ShotTools extends View
+  session: Session
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local whole = fn()
+      session.queueShot(0.0, 0.0, 0.0, 0.0)
+    end
+    local window = fn()
+      session.startShot("window")
+    end
+    local area = fn()
+      session.startShot("area")
+    end
+    local close = fn()
+      session.cancelShot()
+    end
+    local timer = fn(seconds: integer) -> Action
+      return fn()
+        Session.shotDelay = seconds
+        session.startShot("tools")
+      end
+    end
+    local line = Spacer().frame(width: 1.0, height: 22.0).background(Palette.launcherOutline)
+    local row = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 6.0) do
+      show(ShotTools.button("Entire Screen", false, whole))
+      show(ShotTools.button("Window", false, window))
+      show(ShotTools.button("Selection", false, area))
+      show(line.padding(insets: EdgeInsets.symmetric(horizontal: 6.0)))
+      Text("Timer").font(12.0).foregroundStyle(Palette.dimText)
+      show(ShotTools.button("None", Session.shotDelay == 0, timer(0)))
+      show(ShotTools.button("5 s", Session.shotDelay == 5, timer(5)))
+      show(ShotTools.button("10 s", Session.shotDelay == 10, timer(10)))
+      show(line.padding(insets: EdgeInsets.symmetric(horizontal: 6.0)))
+      show(ShotTools.button("×", false, close))
+    end
+    local corner = Palette.round(12.0)
+    local glass = Backdrop(
+      child: row.padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0)),
+      blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
+      tint: Palette.launcher,
+      radius: corner
+    )
+    local card = glass.background(nil, corner, border: Palette.launcherOutline)
+    local nothing = fn()
+    end
+    local held = GestureArea(child: card, onTap: nothing)
+    local placed = VStack(alignment: StackAlignment.Center) do
+      Spacer()
+      show(held)
+      Spacer().frame(height: Dock.height + 10.0)
+    end
+    return placed
+  end
+
+  -- A word on a pill, lit when it is the one in force.
+  static fn button(label: string, on: boolean, pressed: Action) -> View
+    local fill = Palette.confirmCancel
+    if on then
+      fill = Palette.accent
+    end
+    local word = Text(label).font(13.0).foregroundStyle(Palette.text)
+    local pill = word.padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0)).background(fill, Palette.round(6.0))
+    return GestureArea(child: pill, onTap: pressed)
+  end
+end

@@ -85,6 +85,7 @@ export class ConfirmDialog extends View
     local glass = Backdrop(
       child: column.padding(insets: inset),
       blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
       tint: Palette.launcher,
       radius: Palette.confirmRadius
     )

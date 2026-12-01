@@ -32,6 +32,9 @@ export class SetupAssistant extends View
 
   static width: float = 440.0
 
+  -- The card's margin at its left and its right, inside `width`.
+  static side: float = 24.0
+
   -- How many cities the search lists at once, and wallpapers are offered.
   static zoneRows: integer = 5
   static wallpapers: integer = 8
@@ -92,14 +95,15 @@ export class SetupAssistant extends View
       children: items
     )
     local inset = EdgeInsets.only(
-      left: 24.0,
+      left: SetupAssistant.side,
       top: 26.0,
-      right: 24.0,
+      right: SetupAssistant.side,
       bottom: 16.0
     )
     local glass = Backdrop(
       child: column.padding(insets: inset),
       blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
       tint: Palette.launcher,
       radius: Palette.confirmRadius
     )
@@ -259,8 +263,17 @@ export class SetupAssistant extends View
   end
 
   -- The look: the accent as a row of dots, the wallpaper as small
-  -- pictures. Each is put on as it is clicked.
+  -- pictures. Each is put on as it is clicked. The dots are as large as
+  -- the card has room for, 30 points at most: twelve of them that size
+  -- ran past its edge.
   static fn look(session: Session) -> table<View>
+    local gap = 8.0
+    local count = #Presets.accents
+    local room = SetupAssistant.width - 2.0 * SetupAssistant.side
+    local size = 30.0
+    if count > 0 then
+      size = Math.min(size, (Math.floor((room - gap * ((count - 1) as float)) / (count as float)) as float))
+    end
     local dots: table<View> = {Spacer()}
     for preset in Presets.accents do
       local choose = fn()
@@ -274,14 +287,14 @@ export class SetupAssistant extends View
       Table.insert(
         dots,
         GestureArea(
-          child: swatch.frame(width: 30.0, height: 30.0),
+          child: swatch.frame(width: size, height: size),
           onTap: choose
         )
       )
     end
     Table.insert(dots, Spacer())
     local center = StackAlignment.Center
-    local accents = HStack(alignment: center, spacing: 8.0, children: dots)
+    local accents = HStack(alignment: center, spacing: gap, children: dots)
 
     local page = SetupAssistant.head(
       "Choose Your Look",

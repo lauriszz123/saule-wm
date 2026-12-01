@@ -91,6 +91,7 @@ export class SystemMenu extends View
     local glass = Backdrop(
       child: list.padding(5.0),
       blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
       tint: Palette.launcher,
       radius: 8.0
     )

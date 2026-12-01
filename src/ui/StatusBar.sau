@@ -14,8 +14,9 @@
 
 from uikit import *
 -- `Client` too: `session.focused` is one, and its fields need the type.
-from wm import Client, Session
+from wm import Client, Session, System
 from Palette import Palette
+from Pinstripes import Pinstripes
 from Clock import Clock
 from SunLogo import SunLogo
 from StatusItems import StatusItems
@@ -27,6 +28,21 @@ export class StatusBar extends View
   fn init(session: Session, key: string? = nil)
     self.super(key)
     self.session = session
+  end
+
+  -- It has a tick to run: see `View.ticks`.
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- The volume or the brightness changed: the bar alone is built again
+  -- for its speaker, not the whole screen.
+  fn tick(el: Element, dt: float) -> nil
+    local now = tostring(System.volume) .. " " .. tostring(System.muted) .. " " .. tostring(System.card)
+    if now != (el.data.scratch.levels as string?) then
+      el.data.scratch.levels = now
+      el.markNeedsBuild()
+    end
   end
 
   fn body(context: BuildContext) -> View
@@ -47,20 +63,64 @@ export class StatusBar extends View
         StatusBar.resizing()
       end
       AppButton(session)
-      Text(title).font(13.0).foregroundStyle(Palette.dimText).lineLimit(1)
+      if Palette.menuBarTitle then
+        Text(title).font(13.0).foregroundStyle(Palette.dimText).lineLimit(1)
+      end
       Spacer()
       StatusItems(session)
-      Clock()
+      StatusBar.clock(session)
     end
 
     local inset = EdgeInsets.symmetric(horizontal: Palette.padding)
+    -- What is on the bar is kept as a picture over the glass: drawn again
+    -- only when some of it changes, not whenever a window does.
+    -- Modern's bar melts into the wallpaper; aqua's is striped and ends
+    -- where it ends; retro's is solid, with a line under it.
+    -- Light, a band with a fine line under it: white melting into the
+    -- wallpaper reads as haze.
+    local fade = Palette.barHeight * Palette.barFade
+    if Palette.theme != "modern" or not Palette.dark then
+      fade = 0.0
+    end
+    -- Placed over all of it, the stripes take its size, not the screen's.
+    local content = ZStack(children: {
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Pinstripes()),
+      row.padding(insets: inset).lazy(),
+    })
     local glass = Backdrop(
-      child: row.padding(insets: inset),
+      child: content,
       blur: Palette.barBlur,
+      saturation: Palette.glassSaturation,
       tint: Palette.barTint,
-      fade: Palette.barHeight * Palette.barFade
+      fade: fade
     )
+    if Palette.theme == "retro" or not Palette.dark then
+      local edge = Palette.outline
+      if Palette.theme != "retro" then
+        edge = Color(0.0, 0.0, 0.0, 0.10)
+      end
+      local line = Spacer().frame(height: 1.0).background(edge)
+      return VStack(alignment: StackAlignment.Fill) do
+        glass.expanded()
+        show(line)
+      end.frame(height: Palette.barHeight)
+    end
     return glass.frame(height: Palette.barHeight)
+  end
+
+  -- The date and time, which open Notification Centre, lit while it is
+  -- open, as a Mac's do.
+  static fn clock(session: Session) -> View
+    local fill: Color? = nil
+    if session.panel == "notifications" then
+      fill = Palette.workspace
+    end
+    local inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: 2.0)
+    local shown = Clock().padding(insets: inset).background(fill, 5.0)
+    local open = fn()
+      session.togglePanel("notifications")
+    end
+    return GestureArea(child: shown, onTap: open, key: "clock")
   end
 
   -- The sun, lit while its menu is open, as a Mac lights its apple.

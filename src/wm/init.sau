@@ -10,6 +10,7 @@ export from Node import *
 export from Workspace import *
 export from Program import *
 export from Launcher import *
+export from Search import *
 export from SessionEnd import *
 export from Machine import *
 export from Zones import *
@@ -19,3 +20,5 @@ export from System import *
 export from Layouts import *
 export from Hardware import *
 export from Session import *
+export from Power import *
+export from Alerts import *

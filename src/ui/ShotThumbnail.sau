@@ -1,0 +1,82 @@
+-- The picture just taken, small, in the corner of the screen for a few
+-- seconds, as a Mac shows it: clicked, it opens in Preview; left alone,
+-- it goes, and the picture stays in Pictures.
+
+import shine
+from uikit import *
+from wm import Session
+from Palette import Palette
+from Dock import Dock
+
+export class ShotThumbnail extends View
+  session: Session
+
+  -- How long it stays, and how wide it is.
+  static time: float = 5.0
+  static width: float = 180.0
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local open = fn()
+      session.openShot()
+    end
+    local picture = ShotPicture(session.lastShot)
+    local card = picture.frame(width: ShotThumbnail.width, height: ShotThumbnail.width * 0.62).background(
+      Palette.windowBlank,
+      Palette.round(8.0),
+      border: Palette.launcherOutline
+    )
+    local held = GestureArea(child: card, onTap: open)
+    return VStack(alignment: StackAlignment.Trailing) do
+      Spacer()
+      held.padding(insets: EdgeInsets.only(right: 16.0))
+      Spacer().frame(height: Dock.height + 12.0)
+    end
+  end
+end
+
+-- The picture at `path`, fitted inside its box, read once.
+class ShotPicture extends View
+  path: string
+
+  fn init(path: string, key: string? = nil)
+    self.super(key)
+    self.path = path
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local scratch = el.data.scratch
+    if scratch.path != self.path then
+      scratch.path = self.path
+      scratch.image = nil
+      try
+        scratch.image = Graphics.newImage(self.path)
+      catch e: string
+        scratch.image = nil
+      end
+    end
+    local image = scratch.image as Image?
+    if image == nil then
+      return
+    end
+    local iw = image!.getWidth() as float
+    local ih = image!.getHeight() as float
+    local inset = 6.0
+    local room = el.size.width - 2.0 * inset
+    local tall = el.size.height - 2.0 * inset
+    local s = Math.min(room / iw, tall / ih)
+    local dx = x + (el.size.width - iw * s) / 2.0
+    local dy = y + (el.size.height - ih * s) / 2.0
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    Graphics.draw(image!, dx, dy, 0.0, s, s)
+  end
+end

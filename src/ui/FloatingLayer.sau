@@ -9,6 +9,7 @@
 -- it can be reached: its title bar on screen, with enough of it to grab
 -- either side.
 
+import shine
 from uikit import *
 from wm import Client, Session
 from Palette import Palette
@@ -26,9 +27,11 @@ export class FloatingLayer extends View
 
   clients: table<Client>
   children: table<View>
+  session: Session
 
   fn init(session: Session, key: string? = nil)
     self.super(key)
+    self.session = session
     self.clients = {}
     local windows: table<View> = {}
     for client in session.workspace().floating do
@@ -63,12 +66,62 @@ export class FloatingLayer extends View
 
       local child = el.childAt(i)
       if child != nil then
-        local frame = Size(client.width, client.height + Palette.titleHeight)
-        child!.layout(Constraints.tight(frame))
-        child!.offset = Offset(client.x, client.y)
+        -- Zoomed, it fills the room, and snapped, half of it; its own
+        -- place and size are kept.
+        if client.zoomed then
+          child!.layout(Constraints.tight(size))
+          child!.offset = Offset(0.0, 0.0)
+        elseif client.pip and not client.held then
+          -- In its corner, clear of the edges.
+          local frame = Size(client.width, client.height + Palette.titleHeight)
+          local margin = 12.0
+          local px = margin
+          local py = margin
+          if String.ends(client.pipCorner, "r") then
+            px = size.width - frame.width - margin
+          end
+          if String.starts(client.pipCorner, "b") then
+            py = size.height - frame.height - margin
+          end
+          client.x = px
+          client.y = py
+          child!.layout(Constraints.tight(frame))
+          child!.offset = Offset(px, py)
+        elseif client.snapped != "" then
+          local shown = FloatingWindow.half(client.snapped, size)
+          child!.layout(Constraints.tight(Size(shown.width, shown.height)))
+          child!.offset = Offset(shown.x, shown.y)
+        else
+          local frame = Size(client.width, client.height + Palette.titleHeight)
+          child!.layout(Constraints.tight(frame))
+          child!.offset = Offset(client.x, client.y)
+        end
       end
     end
     return size
+  end
+
+  -- The windows, and over them where the one being dragged by its title
+  -- bar goes if it is let go now (`Session.snapHint`).
+  fn paint(el: Element, x: float, y: float) -> nil
+    el.paintChildren(x, y)
+    local hint = self.session.snapHint
+    if hint == "" then
+      return
+    end
+    local room = Size(el.size.width, el.size.height)
+    local box = Rect(0.0, 0.0, room.width, room.height)
+    if hint != "full" then
+      box = FloatingWindow.half(hint, room)
+    end
+    local inset = 6.0
+    local r = Palette.radius
+    local accent = Palette.accent
+    Graphics.setColor(accent.r, accent.g, accent.b, 0.18)
+    Graphics.rectangle("fill", x + box.x + inset, y + box.y + inset, box.width - 2.0 * inset, box.height - 2.0 * inset, r)
+    Graphics.setColor(accent.r, accent.g, accent.b, 0.7)
+    Graphics.setLineWidth(2.0)
+    Graphics.rectangle("line", x + box.x + inset + 1.0, y + box.y + inset + 1.0, box.width - 2.0 * inset - 2.0, box.height - 2.0 * inset - 2.0, r)
   end
 
   -- The room went from `was` to `room`: a window that was all inside it
@@ -108,7 +161,7 @@ export class FloatingLayer extends View
       local x = Math.floor((room.width - client.width) / 2.0) as float
       local y = Math.floor(Math.max(room.height - client.height - bar, 0.0) / 2.0) as float
       local steps = 0
-      while steps < 8 and FloatingLayer.taken(client, x, y, others) do
+      while Palette.cascadeWindows and steps < 8 and FloatingLayer.taken(client, x, y, others) do
         x += FloatingLayer.step
         y += FloatingLayer.step
         steps += 1
@@ -117,9 +170,16 @@ export class FloatingLayer extends View
       client.y = y
     end
 
+    -- All of it on the screen; or (Settings) partly off, but never so
+    -- far that it cannot be grabbed.
     local reach = Math.min(FloatingLayer.reach, client.width)
-    local x = Math.clamp(client.x, reach - client.width, room.width - reach)
-    local y = Math.clamp(client.y, 0.0, Math.max(room.height - bar, 0.0))
+    local lowest = Math.max(room.height - bar, 0.0)
+    if Palette.keepOnScreen then
+      reach = client.width
+      lowest = Math.max(room.height - bar - client.height, 0.0)
+    end
+    local x = Math.clamp(client.x, reach - client.width, Math.max(room.width - reach, reach - client.width))
+    local y = Math.clamp(client.y, 0.0, lowest)
     client.x = Math.floor(x) as float
     client.y = Math.floor(y) as float
   end

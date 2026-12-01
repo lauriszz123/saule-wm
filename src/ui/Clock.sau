@@ -61,9 +61,50 @@ export class Clock extends View
     return Clock.today() .. "  " .. Clock.time()
   end
 
-  -- "14:05".
+  -- The time 24-hour ("14:05"), or 12-hour ("2:05 PM") where Settings
+  -- says so.
+  static twentyFour: boolean = true
+
+  -- How a date is written, "dmy", "mdy" or "ymd", and the day a week
+  -- starts on: Settings' Language & Region. Apps are told them when they
+  -- start (`SAULE_DATE_FORMAT`, `SAULE_FIRST_WEEKDAY`, which uikit's
+  -- `Locale` reads).
+  static dateFormat: string = "dmy"
+  static firstWeekday: string = "monday"
+
+  static fn configure(dateFormat: string, firstWeekday: string) -> nil
+    Clock.dateFormat = "dmy"
+    if dateFormat == "mdy" or dateFormat == "ymd" then
+      Clock.dateFormat = dateFormat
+    end
+    Clock.firstWeekday = "monday"
+    if firstWeekday == "sunday" then
+      Clock.firstWeekday = "sunday"
+    end
+    Os.setenv("SAULE_DATE_FORMAT", Clock.dateFormat)
+    Os.setenv("SAULE_FIRST_WEEKDAY", Clock.firstWeekday)
+  end
+
+  -- "14:05", or "2:05 PM".
   static fn time() -> string
-    return Os.date("%H:%M", Machine.now())
+    return Clock.timeOf(Machine.now())
+  end
+
+  -- The time of day `now` (`Machine.now`'s seconds) as `time` writes it.
+  static fn timeOf(now: integer) -> string
+    if Clock.twentyFour then
+      return Os.date("%H:%M", now)
+    end
+    local hour = Machine.whole(Os.date("%H", now))
+    local half = "AM"
+    if hour >= 12 then
+      half = "PM"
+    end
+    local shown = hour % 12
+    if shown == 0 then
+      shown = 12
+    end
+    return tostring(shown) .. ":" .. Os.date("%M", now) .. " " .. half
   end
 
   -- "Tue 4 Nov": the date alone, as the lock screen shows it under the
@@ -79,6 +120,12 @@ export class Clock extends View
       date = String.sub(date, 2)
     end
 
+    if Clock.dateFormat == "mdy" then
+      return day .. " " .. month .. " " .. date
+    end
+    if Clock.dateFormat == "ymd" then
+      return day .. " " .. Os.date("%Y-%m-%d", now)
+    end
     return day .. " " .. date .. " " .. month
   end
 end

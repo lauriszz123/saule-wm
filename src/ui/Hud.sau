@@ -42,6 +42,7 @@ export class Hud extends View
     local glass = Backdrop(
       child: content.padding(insets: inset),
       blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
       tint: Palette.launcher,
       radius: Hud.height / 2.0
     )
@@ -50,12 +51,27 @@ export class Hud extends View
       Hud.height / 2.0,
       border: Palette.launcherOutline
     )
-    local sized = pill.frame(width: Hud.width, height: Hud.height)
-    return VStack(alignment: StackAlignment.Center) do
-      Spacer()
-      show(sized)
-      Spacer().frame(height: Hud.rise)
+    return pill.frame(width: Hud.width, height: Hud.height)
+  end
+
+  -- It has a tick to run: see `View.ticks`.
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- What it shows changed (a key pressed again while it is up): built
+  -- again, alone.
+  fn tick(el: Element, dt: float) -> nil
+    local now = Hud.stamp(self.session.hud)
+    if now != (el.data.scratch.stamp as string?) then
+      el.data.scratch.stamp = now
+      el.markNeedsBuild()
     end
+  end
+
+  -- What is shown, as text.
+  static fn stamp(what: string) -> string
+    return what .. " " .. tostring(System.volume) .. " " .. tostring(System.muted) .. " " .. tostring(System.brightness) .. " " .. Layouts.code()
   end
 
   static fn content(what: string) -> View

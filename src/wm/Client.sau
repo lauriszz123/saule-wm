@@ -47,6 +47,32 @@ export class Client
   -- the screen the first time it shows (see `FloatingLayer`).
   placed: boolean
 
+  -- A floating window made to fill the screen (its title bar
+  -- double-clicked), keeping its own place and size to go back to.
+  zoomed: boolean = false
+
+  -- A floating window dragged to the left or right edge of the screen (or
+  -- sent there with Ctrl + Mod + an arrow): "left" or "right", filling
+  -- that half; "" where it is not. Its own place and size are kept, as
+  -- zoomed, to go back to.
+  snapped: string = ""
+
+  -- Kept in front of the other floating windows, whichever has the
+  -- keyboard ("Keep on Top" in the app's menu).
+  onTop: boolean = false
+
+  -- Picture in picture: small, on top, in a corner of the screen
+  -- (`pipCorner`: "tl", "tr", "bl" or "br") and on every workspace; its
+  -- own place and size kept to go back to. `held` while it is being
+  -- dragged, which puts it in the corner nearest when it is let go.
+  pip: boolean = false
+  pipCorner: string = "br"
+  held: boolean = false
+  pipX: float = 0.0
+  pipY: float = 0.0
+  pipW: float = 0.0
+  pipH: float = 0.0
+
   -- Out of the way, in the Dock: on no workspace until it is brought
   -- back.
   minimised: boolean
@@ -71,6 +97,14 @@ export class Client
   -- Closed, and on screen for one more frame, which is drawn into
   -- `snapshot`: the picture a `Ghost` of it fades away as.
   leaving: boolean
+
+  -- Being minimised: on screen one more frame, for the picture of it
+  -- that goes down into the Dock (see `Session.leavingDue`).
+  minimising: boolean = false
+
+  -- When it was last brought back out of the Dock, which it grows up out
+  -- of (the ui's `WindowMotion`).
+  restoredAt: float = -10.0
   leftAt: float
   snapshot: Canvas?
 
@@ -97,6 +131,11 @@ export class Client
   fromW: float
   fromH: float
   glideAt: float
+
+  -- When a floating window was last snapped to a half, made to fill the
+  -- screen, or put back from either (`Os.clock`): it glides there, as a
+  -- tiled window does when the layout moves it. Dragged, it does not.
+  reshapedAt: float
 
   fn init(
     id: integer,
@@ -143,6 +182,7 @@ export class Client
     self.fromW = 0.0
     self.fromH = 0.0
     self.glideAt = -10.0
+    self.reshapedAt = -10.0
   end
 
   -- Move a floating window a step the `direction` way.
@@ -182,12 +222,17 @@ export class Ghost
   height: float
   at: float
 
-  fn init(image: Canvas, x: float, y: float, width: float, height: float, at: float)
+  -- A minimised window's picture, going down into the Dock rather than
+  -- fading where it was.
+  toDock: boolean
+
+  fn init(image: Canvas, x: float, y: float, width: float, height: float, at: float, toDock: boolean = false)
     self.image = image
     self.x = x
     self.y = y
     self.width = width
     self.height = height
     self.at = at
+    self.toDock = toDock
   end
 end

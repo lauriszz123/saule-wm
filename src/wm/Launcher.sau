@@ -151,6 +151,11 @@ export class Launcher
   -- Start `program`, with `arguments` for it when another app asked for
   -- it to open something. False when it could not be started.
   static fn start(program: Program, arguments: table<string> = {}) -> boolean
+    -- A Linux app (`Program.linux`): opened by the Wayland bridge.
+    if String.starts(program.path, Program.linuxPrefix) then
+      Launcher.openLinux(String.sub(program.path, String.len(Program.linuxPrefix) + 1))
+      return true
+    end
     if Launcher.asking != nil then
       return Launcher.ask(program, arguments)
     end
@@ -193,9 +198,20 @@ export class Launcher
     end
     -- What this process sets for the apps it starts, which one started
     -- by init would not have: where the display server is (Shine's
-    -- `Compositor.start` names it) and the size everything is drawn at
-    -- (see `Session`). Init hands on what is named so.
-    for name in {"SAULE_DISPLAY", "SHINE_SCALE"} do
+    -- `Compositor.start` names it), the size everything is drawn at
+    -- (see `Session`), and whether to draw on the processor (Shine sets
+    -- `SHINE_GPU_DRAW=0` when the screen has no working GPU: without it
+    -- each app looks for one itself, and keeps the failed attempt's
+    -- memory). Init hands on what is named so.
+    local names = {
+      "SAULE_DISPLAY",
+      "SHINE_SCALE",
+      "SHINE_GPU_DRAW",
+      "SAULE_DATE_FORMAT",
+      "SAULE_FIRST_WEEKDAY",
+      "SAULE_LOOK",
+    }
+    for name in names do
       local value = Os.getenv(name)
       if value != nil then
         Table.insert(parts, "e:" .. name .. "=" .. Launcher.written(value!))
@@ -208,6 +224,40 @@ export class Launcher
     Launcher.askedFor[id] = program
     Launcher.log.info("app asked for", {name: program.name, path: program.path, id: id})
     return true
+  end
+
+  -- Whether Linux apps were last asked to be on (`linuxApps`): nil
+  -- before anything was asked.
+  static local bridgeOn: boolean? = nil
+
+  -- Have init run the bridge Linux apps' windows come through
+  -- (saule-linux's `wayland/`), or stop it: as Settings has Linux apps
+  -- on or off. Asked again only when that changed. Nested on a desktop
+  -- there is no init to ask, and nothing is done.
+  static fn linuxApps(on: boolean) -> nil
+    if Launcher.bridgeOn == on then
+      return
+    end
+    Launcher.bridgeOn = on
+    local parts = {"linux-apps", "off"}
+    if on then
+      parts[2] = "on"
+    end
+    local display = Os.getenv("SAULE_DISPLAY")
+    if display != nil then
+      Table.insert(parts, "e:SAULE_DISPLAY=" .. Launcher.written(display!))
+    end
+    if Launcher.send(String.join("\t", parts)) then
+      Launcher.log.info("linux apps", {on: on})
+    end
+  end
+
+  -- Have the Wayland bridge open the Linux app whose desktop entry is
+  -- `id` (Spotlight found it): through init, which runs it as the person.
+  static fn openLinux(id: string) -> nil
+    if Launcher.send("linux-app\t" .. Launcher.written(id)) then
+      Launcher.log.info("linux app asked for", {id: id})
+    end
   end
 
   -- A part of a request as it is written: a tab, a new line or a

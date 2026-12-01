@@ -11,10 +11,14 @@
 -- again goes on to its next window. Clicking a minimised window brings
 -- it back.
 
+import shine
 from uikit import *
 from wm import Client, Program, Session
 from Palette import Palette
 from AppIcon import AppIcon
+from Transition import Transition
+from Pinstripes import Pinstripes
+from DockApp import DockApp
 
 export class Dock extends View
   session: Session
@@ -22,6 +26,29 @@ export class Dock extends View
   -- The strip the Dock stands in, and an icon's size.
   static height: float = 62.0
   static icon: float = 38.0
+
+  -- As Settings sets it: its size by name, whether it hides until the
+  -- pointer reaches the foot of the screen (`DockReveal`), and whether
+  -- minimised windows go into their app's icon (clicking it brings them
+  -- back) rather than a place of their own after the divider.
+  static size: string = "medium"
+  static autohide: boolean = false
+  static intoApp: boolean = false
+
+  static fn configure(size: string, autohide: boolean, intoApp: boolean) -> nil
+    Dock.size = size
+    Dock.icon = 38.0
+    if size == "small" then
+      Dock.icon = 30.0
+    elseif size == "large" then
+      Dock.icon = 48.0
+    else
+      Dock.size = "medium"
+    end
+    Dock.height = Dock.icon + 24.0
+    Dock.autohide = autohide
+    Dock.intoApp = intoApp
+  end
 
   fn init(session: Session, key: string? = nil)
     self.super(key)
@@ -34,31 +61,22 @@ export class Dock extends View
   -- stick leave when the stick does, and an empty Dock is a box about
   -- nothing.
   static fn shown(session: Session) -> boolean
-    if #session.minimised() > 0 then
+    if #session.minimised() > 0 and not Dock.intoApp then
       return true
     end
-    for program in session.programs() do
-      if String.lower(program.name) != "about" then
-        return true
-      end
-    end
-    return false
+    return #session.dockPrograms() > 0
   end
 
   fn body(context: BuildContext) -> View
     local session = self.session
     local items: table<View> = {}
 
-    for program in session.programs() do
-      -- About This System is the sun's menu's, not an app to keep at
-      -- hand.
-      if String.lower(program.name) != "about" then
-        Table.insert(items, Dock.app(session, program))
-      end
+    for program in session.dockPrograms() do
+      Table.insert(items, Dock.app(session, program))
     end
 
     local kept = session.minimised()
-    if #kept > 0 then
+    if #kept > 0 and not Dock.intoApp then
       local line = Spacer().frame(width: 1.0, height: Dock.icon).background(
         Palette.launcherOutline
       )
@@ -75,13 +93,23 @@ export class Dock extends View
       children: items
     )
     local inset = EdgeInsets.only(left: 12.0, top: 7.0, right: 12.0, bottom: 3.0)
+    -- The icons are kept as a picture over the glass: drawn again only
+    -- when one of them changes, not whenever a window does.
+    -- Striped in the aqua theme, square in the retro one.
+    local corner = Palette.round(16.0)
+    -- Placed over all of it, the stripes take its size, not the screen's.
+    local content = ZStack(children: {
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Pinstripes()),
+      row.padding(insets: inset).lazy(),
+    })
     local glass = Backdrop(
-      child: row.padding(insets: inset),
+      child: content,
       blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
       tint: Palette.launcher,
-      radius: 16.0
+      radius: corner
     )
-    local pill = glass.background(nil, 16.0, border: Palette.launcherOutline)
+    local pill = glass.background(nil, corner, border: Palette.launcherOutline)
     return VStack(alignment: StackAlignment.Center) do
       Spacer()
       show(pill)
@@ -89,22 +117,10 @@ export class Dock extends View
     end
   end
 
-  -- One app: its icon, and a dot under it while it has a window.
+  -- One app: its icon, and a dot under it while it has a window (see
+  -- `DockApp`, which also has its menu and its dragging).
   static fn app(session: Session, program: Program) -> View
-    local running = #session.windowsOf(program.name) > 0
-    local dot: Color? = nil
-    if running then
-      dot = Palette.text
-    end
-    local size = Dock.icon
-    local tile = VStack(alignment: StackAlignment.Center, spacing: 3.0) do
-      AppIcon(program.name).frame(width: size, height: size)
-      Spacer().frame(width: 4.0, height: 4.0).background(dot, 2.0)
-    end
-    local open = fn()
-      session.dockOpen(program)
-    end
-    return GestureArea(child: tile, onTap: open, key: "app:" .. program.path)
+    return DockApp(session, program, Dock.icon, key: "app:" .. program.path)
   end
 
   -- One minimised window: its app's icon, a little smaller, and the
@@ -126,5 +142,53 @@ export class Dock extends View
       onTap: back,
       key: "window:" .. client.id
     )
+  end
+end
+
+-- The Dock when it hides (`Dock.autohide`): over the windows along the
+-- foot of the screen, coming as the pointer reaches the bottom edge and
+-- going once it has left the Dock. Hidden, it is not there to click.
+export class DockReveal extends View
+  session: Session
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  -- It has a tick to run: see `View.ticks`.
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Where the pointer is says whether it is wanted: at the very foot of
+  -- the screen to come, anywhere over it to stay.
+  fn tick(el: Element, dt: float) -> nil
+    local rawX, rawY = Mouse.getPos()
+    local y = Display.toLogical(rawY)
+    local foot = el.size.height
+    local shown = el.data.scratch.shown == true
+    local wanted = y >= foot - 2.0 or (shown and y >= foot - Dock.height - 6.0)
+    if wanted != shown then
+      el.data.scratch.shown = wanted
+      DockReveal.revealed = wanted
+    end
+  end
+
+  static revealed: boolean = false
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local shown = fn() -> boolean
+      return DockReveal.revealed and Dock.shown(session)
+    end
+    local content = fn() -> View
+      return Dock(session)
+    end
+    local sliding = Transition(shown, content, 0.16, 1.0).frame(height: Dock.height)
+    return VStack(alignment: StackAlignment.Fill) do
+      Spacer()
+      show(sliding)
+    end
   end
 end

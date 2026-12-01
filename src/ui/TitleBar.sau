@@ -7,6 +7,7 @@
 -- size (About) can't be tiled, so on it zoom stays grey. Minimise has
 -- nowhere to put a window yet, so it stays grey.
 
+import shine
 from uikit import *
 from wm import Client, Session
 from Palette import Palette
@@ -48,6 +49,9 @@ export class TitleBar extends View
       show(
         TitleBar.button(Palette.zoomButton, "zoom", lit, client.resizable, tile)
       )
+      if client.onTop then
+        PinMark().frame(width: size, height: size)
+      end
     end
 
     local colour = Palette.titleText
@@ -56,10 +60,50 @@ export class TitleBar extends View
     end
     -- Clear of the buttons on both sides, so a long title stays centred.
     local title = Text(client.title).font(13.0).foregroundStyle(colour)
-    local inset = EdgeInsets.symmetric(horizontal: 76.0)
+    -- Clear of the buttons either side, and of the pin when there is one.
+    local clear = 76.0
+    if client.onTop then
+      clear = 92.0
+    end
+    local inset = EdgeInsets.symmetric(horizontal: clear)
     local middle = title.lineLimit(1).padding(insets: inset)
+    -- Retro: the title stands in a gap in the title bar's lines.
+    -- Retro: bold, and standing in a gap in the title bar's lines, a
+    -- block as high as they are.
+    if Palette.theme == "retro" then
+      local bold = Text(client.title, style: TextStyle(colour, 12.0, Palette.boldFace()))
+      local named = bold.lineLimit(1).padding(insets: EdgeInsets.symmetric(horizontal: 6.0))
+      if lit then
+        named = named.frame(height: Palette.retroBand + 2.0).background(Palette.titleFill(true))
+      end
+      middle = named.centered().padding(insets: inset)
+    end
 
     local top = (Palette.titleHeight - size) / 2.0
+    -- Retro: the close box alone at the left, as those windows had it,
+    -- and the zoom and minimise boxes at the right.
+    if Palette.theme == "retro" then
+      local right = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
+        show(
+          TitleBar.button(Palette.zoomButton, "zoom", lit, client.resizable, tile)
+        )
+        show(TitleBar.button(hide, "minimise", lit, true, away))
+      end
+      local shut = TitleBar.button(Palette.closeButton, "close", lit, true, close)
+      local boxes = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
+        show(shut)
+        if client.onTop then
+          PinMark().frame(width: size, height: size)
+        end
+        Spacer()
+        show(right)
+      end
+      return ZStack(alignment: Alignment.center()) do
+        show(self.mover)
+        show(middle)
+        Positioned(left: 10.0, right: 10.0, top: top, child: boxes.frame(height: size))
+      end
+    end
     return ZStack(alignment: Alignment.center()) do
       show(self.mover)
       show(middle)
@@ -77,5 +121,27 @@ export class TitleBar extends View
     local size = Palette.buttonSize
     local button = WindowButton(colour, mark, lit, enabled, press)
     return button.frame(width: size, height: size)
+  end
+end
+
+-- A pin, in the accent: the window is kept on top of the others.
+class PinMark extends View
+  fn init(key: string? = nil)
+    self.super(key)
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local s = Math.min(el.size.width, el.size.height)
+    local cx = x + el.size.width / 2.0
+    local top = y + (el.size.height - s) / 2.0
+    Palette.accent.apply()
+    Graphics.circle("fill", cx, top + s * 0.3, s * 0.26)
+    Graphics.setLineWidth(Math.max(s * 0.12, 1.2))
+    Graphics.line(cx, top + s * 0.5, cx, top + s * 0.95)
+    Graphics.setLineWidth(1.0)
   end
 end

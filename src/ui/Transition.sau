@@ -31,6 +31,7 @@
 
 import shine
 from uikit import *
+from Palette import Palette
 
 export class Transition extends View
   -- Whether it should be on screen, asked every frame.
@@ -94,7 +95,13 @@ export class Transition extends View
   fn tick(el: Element, dt: float) -> nil
     local motion = self.motion(el.data.scratch)
     if motion.step(Math.min(dt, Transition.maxStep)) then
-      Repaint.request()
+      -- What it shows is inside its own box: only that is drawn again.
+      el.markNeedsPaint()
+    end
+
+    -- Asked to show with nothing built yet: built now, here alone.
+    if el.data.scratch.built != true and self.shown() then
+      el.markNeedsBuild()
     end
 
     -- At rest, all the way in or out: the next motion draws the content
@@ -221,10 +228,14 @@ export class Transition extends View
 
   -- How far it has come, 0 to 1, heading in or out as `shown` says.
   local fn motion(scratch: table) -> AnimationController
+    -- Reduced, it is over as soon as it starts (`Palette.motion`).
+    local duration = Palette.motion(self.duration)
     if self.arrives and scratch.shown == nil then
-      motionOn(scratch, "shown", false, self.duration)
+      motionOn(scratch, "shown", false, duration)
     end
-    return motionOn(scratch, "shown", self.shown(), self.duration)
+    local motion = motionOn(scratch, "shown", self.shown(), duration)
+    motion.duration = duration
+    return motion
   end
 
   -- An image for the motion called `name`, `w` by `h` screen pixels,

@@ -1,0 +1,14 @@
+-- One family of fonts (`Fonts`): what it is called, its regular face's
+-- file, and its bold face's, where it has one.
+
+export class FontFamily
+  name: string
+  path: string
+  bold: string?
+
+  fn init(name: string, path: string, bold: string?)
+    self.name = name
+    self.path = path
+    self.bold = bold
+  end
+end

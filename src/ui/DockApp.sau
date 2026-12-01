@@ -1,0 +1,129 @@
+-- One app in the Dock: its icon, and a dot under it while it has a
+-- window. Clicked, it brings the app's window forward or starts it
+-- (`Session.dockOpen`); right-clicked, its menu opens over it
+-- (`DockMenu`); dragged along the Dock, it moves there, the others making
+-- room as it passes; pulled up off the Dock and let go, it is taken off.
+
+import shine
+from uikit import *
+from wm import Program, Session
+from Palette import Palette
+from AppIcon import AppIcon
+
+export class DockApp extends View
+  session: Session
+  program: Program
+  size: float
+
+  -- How far a press may wander before it is a drag, and how far up off
+  -- the Dock a drag takes it off.
+  static slack: float = 6.0
+  static lift: float = 50.0
+
+  fn init(session: Session, program: Program, size: float, key: string? = nil)
+    self.super(key)
+    self.session = session
+    self.program = program
+    self.size = size
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local name = String.lower(self.program.name)
+    local running = #session.windowsOf(self.program.name) > 0
+    local dot: Color? = nil
+    if running then
+      dot = Palette.text
+    end
+    -- Dragged, it is faint where it is; pulled off, fainter still.
+    local icon: View = AppIcon(self.program.name).frame(width: self.size, height: self.size)
+    if session.dockDragging == name then
+      local faint = 0.55
+      if session.dockLifted then
+        faint = 0.25
+      end
+      icon = icon.opacity(faint)
+    end
+    return VStack(alignment: StackAlignment.Center, spacing: 3.0) do
+      show(icon)
+      Spacer().frame(width: 4.0, height: 4.0).background(dot, 2.0)
+    end
+  end
+
+  fn handleEvent(
+    el: Element,
+    event: PointerEvent,
+    x: float,
+    y: float,
+    inside: boolean
+  ) -> boolean
+    local session = self.session
+    local name = String.lower(self.program.name)
+    local data = el.data
+    local scratch = data.scratch
+    match event.kind
+      case PointerKind.Down then
+        if not inside then
+          return false
+        end
+        if event.button == 2 then
+          session.openDockMenu(name, event.x - x + el.size.width / 2.0)
+          return true
+        end
+        if event.button != 1 then
+          return false
+        end
+        session.closeDockMenu()
+        data.dragging = true
+        scratch.pressX = event.x
+        scratch.pressY = event.y
+        scratch.moved = false
+        scratch.started = session.dockIndex(name)
+        return true
+
+      case PointerKind.Move then
+        if not data.dragging then
+          return false
+        end
+        local dx = event.x - ((scratch.pressX as float?) ?? event.x)
+        local up = ((scratch.pressY as float?) ?? event.y) - event.y
+        local moved = (scratch.moved as boolean?) ?? false
+        if not moved and Math.abs(dx) < DockApp.slack and Math.abs(up) < DockApp.slack then
+          return true
+        end
+        scratch.moved = true
+        local lifted = up > DockApp.lift and session.inDock(name)
+        session.dragInDock(name, lifted)
+        -- Along the Dock a slot at a time: an icon and the room after it.
+        if not lifted then
+          local slot = el.size.width + 8.0
+          local steps = Math.floor(dx / slot + 0.5)
+          local started = (scratch.started as integer?) ?? 1
+          session.moveInDock(name, started + steps)
+        end
+        return true
+
+      case PointerKind.Up then
+        if not data.dragging then
+          return false
+        end
+        data.dragging = false
+        local moved = (scratch.moved as boolean?) ?? false
+        if not moved then
+          if inside then
+            session.dockOpen(self.program)
+          end
+          return true
+        end
+        local lifted = session.dockLifted
+        session.dragInDock("", false)
+        if lifted then
+          session.keepInDock(name, false)
+        end
+        return true
+
+      case _ then
+        return false
+    end
+  end
+end

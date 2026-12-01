@@ -85,6 +85,15 @@ export class MachineInfo
   charge: integer = 0
   charging: boolean = false
 
+  -- How many minutes the battery lasts at the rate it is going now, or
+  -- (charging) until it is full; -1 while that is not known yet.
+  minutesLeft: integer = -1
+
+  -- Whether the computer has a lid, and whether its processor's speed
+  -- can be held down to save power.
+  lid: boolean = false
+  powerSaving: boolean = false
+
   -- The computer's name and the time zone it is in ("Europe/Vilnius"),
   -- and whether they are kept anywhere: without a disk they aren't, and
   -- there is nothing to set.

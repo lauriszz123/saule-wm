@@ -1,0 +1,118 @@
+-- The battery and the lid, as Settings' Battery pane sets them: the
+-- screen a little dimmer while on the battery, the processor held to its
+-- slowest speed to make the battery last, what closing the lid does, and
+-- what the power button does.
+--
+-- The processor's speed and sleeping on the lid are the system's to do
+-- (`System.ask`, "power …"); the rest is the window manager's, seen to
+-- every frame (`frame`).
+
+from System import System
+from Session import Session
+
+export class Power
+  -- How much of its brightness the screen keeps on the battery.
+  static batteryShare: float = 0.75
+
+  static dimOnBattery: boolean = true
+
+  -- "never", "battery" or "always".
+  static saving: string = "never"
+
+  -- "sleep", "lock" or "nothing".
+  static lidAction: string = "sleep"
+
+  -- "ask", "sleep", "shutdown" or "nothing".
+  static powerButton: string = "ask"
+
+  -- What was last seen and done: whether the computer was on the
+  -- battery (nil before the battery has been read), whether the screen
+  -- was dimmed for it, whether the system was asked to hold the speed
+  -- down, and the lid.
+  static local onBattery: boolean? = nil
+  static local dimmed: boolean = false
+  static local held: boolean? = nil
+  static local lid: string = ""
+
+  -- When the system was last told what the lid does: told again while it
+  -- says otherwise (it may not have been running yet), once a second.
+  static local toldLidAt: float = -10.0
+
+  static fn configure(dimOnBattery: boolean, saving: string, lidAction: string, powerButton: string) -> nil
+    Power.dimOnBattery = dimOnBattery
+    Power.saving = Power.oneOf(saving, {"never", "battery", "always"}, "never")
+    Power.lidAction = Power.oneOf(lidAction, {"sleep", "lock", "nothing"}, "sleep")
+    Power.powerButton = Power.oneOf(powerButton, {"ask", "sleep", "shutdown", "nothing"}, "ask")
+    -- Asked on the next frame, as things are now.
+    Power.toldLidAt = -10.0
+    Power.held = nil
+    if not Power.dimOnBattery then
+      Power.undim()
+    end
+  end
+
+  -- Every frame: the screen, the processor and the lid, as the battery
+  -- and the lid now stand.
+  static fn frame(session: Session) -> nil
+    local battery = System.battery and not System.charging
+
+    -- On the battery the screen is a little dimmer, from the moment that
+    -- is known (started on it, unplugged, or the setting turned on);
+    -- plugged in, or the setting off, it is as bright as it was.
+    if System.there and System.backlight and System.batteryRead then
+      local want = battery and Power.dimOnBattery
+      if want and not Power.dimmed then
+        Power.dimmed = true
+        local dim = Math.floor((System.brightness as float) * Power.batteryShare + 0.5)
+        System.setBrightness(Math.max(dim, 5))
+      elseif not want and Power.dimmed then
+        Power.undim()
+      end
+    end
+    Power.onBattery = battery
+
+    local hold = Power.saving == "always" or (Power.saving == "battery" and battery)
+    if System.saving != "none" and (Power.held == nil or Power.held! != hold) then
+      Power.held = hold
+      if hold then
+        System.ask("power saving on")
+      else
+        System.ask("power saving off")
+      end
+    end
+
+    if System.there and System.lidAction != Power.lidAction and Os.clock() - Power.toldLidAt >= 1.0 then
+      Power.toldLidAt = Os.clock()
+      System.ask("power lid " .. Power.lidAction)
+    end
+
+    -- Closed with "Lock Screen": the system does not sleep, the screen
+    -- locks.
+    if System.lid != Power.lid then
+      if System.lid == "closed" and Power.lidAction == "lock" and not session.locked then
+        session.lock()
+      end
+      Power.lid = System.lid
+    end
+  end
+
+  -- The brightness from before the battery dimmed it, as near as the
+  -- brightness now allows (it may have been changed meanwhile).
+  static local fn undim() -> nil
+    if not Power.dimmed then
+      return
+    end
+    Power.dimmed = false
+    local back = Math.floor((System.brightness as float) / Power.batteryShare + 0.5)
+    System.setBrightness(Math.min(back, 100))
+  end
+
+  static local fn oneOf(value: string, choices: table<string>, otherwise: string) -> string
+    for choice in choices do
+      if value == choice then
+        return value
+      end
+    end
+    return otherwise
+  end
+end

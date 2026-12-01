@@ -70,6 +70,7 @@ export class Switcher extends View
     local glass = Backdrop(
       child: column.padding(Switcher.inset),
       blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
       tint: Palette.launcher,
       radius: 24.0
     )

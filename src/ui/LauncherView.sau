@@ -1,7 +1,8 @@
 -- The launcher (Super+Space), after the Mac's Spotlight: a search bar a
--- little way down the screen, over everything. Typing lists the apps whose
--- names match under it; Up and Down pick one, Enter or a click starts it,
--- and Escape or a click anywhere else closes it.
+-- little way down the screen, over everything. Typing lists what it finds
+-- under it (`Search`): the answer to a sum, the apps, the parts of
+-- Settings, and a search through the files. Up and Down pick one, Enter or
+-- a click opens it, and Escape or a click anywhere else closes it.
 --
 --   ╭──────────────────────────────────────────╮
 --   │ 🔍  ter                                   │
@@ -15,7 +16,7 @@
 
 from uikit import *
 -- `Program` too: the list holds them, and their fields need the type.
-from wm import Launcher, Program, Session
+from wm import Search, SearchHit, Session
 from Palette import Palette
 from LauncherRow import LauncherRow
 from SearchGlyph import SearchGlyph
@@ -34,18 +35,18 @@ export class LauncherView extends View
     local picked = context.state("picked", 1)
 
     local typed = String.trim(query.text())
-    local matches = Launcher.matching(session.programs(), typed)
+    local matches = Search.hits(session.programs(), typed)
     local count = #matches
     local index = Math.clamp(picked.int(1), 1, Math.max(count, 1))
 
     local launch = fn(i: integer)
       if i >= 1 and i <= count then
-        session.launch(matches[i])
+        session.openFound(matches[i])
       end
     end
 
     local field = TextField(
-      placeholder: "Search apps",
+      placeholder: "Search",
       style: TextStyle(Palette.text, 22.0),
       placeholderStyle: TextStyle(Palette.dimText, 22.0),
       background: Palette.clear,
@@ -81,6 +82,7 @@ export class LauncherView extends View
     local glass = Backdrop(
       child: VStack(alignment: fill, children: column),
       blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
       tint: Palette.launcher,
       radius: Palette.launcherRadius
     )
@@ -138,7 +140,7 @@ export class LauncherView extends View
   -- The apps that match, at most `Palette.launcherRows` of them: the ones
   -- round the picked one, so moving down a long list keeps it in sight.
   static fn results(
-    matches: table<Program>,
+    matches: table<SearchHit>,
     index: integer,
     typed: string,
     launch: ValueChanged<integer>

@@ -67,6 +67,7 @@ export class Notices extends View
     local glass = Backdrop(
       child: words.padding(insets: inset),
       blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
       tint: Palette.launcher,
       radius: 12.0
     )

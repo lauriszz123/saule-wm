@@ -58,6 +58,7 @@ export class Workspace
     Workspace.arrangedAt = Os.clock()
     if client.floating then
       Table.insert(self.floating, client)
+      self.stack()
       self.focused = client
       return
     end
@@ -272,13 +273,33 @@ export class Workspace
     return top == self.root
   end
 
-  -- Bring a floating window in front of the others.
+  -- Bring a floating window in front of the others: of the others kept
+  -- on top too, if it is; else of the rest, under those.
   fn raise(client: Client) -> nil
     local index = self.floatIndex(client)
     if index > 0 and index < #self.floating then
       Table.remove(self.floating, index)
       Table.insert(self.floating, client)
     end
+    self.stack()
+  end
+
+  -- The floating windows kept on top in front of the rest, each lot in
+  -- the order it was in.
+  fn stack() -> nil
+    local under: table<Client> = {}
+    local over: table<Client> = {}
+    for client in self.floating do
+      if client.onTop then
+        Table.insert(over, client)
+      else
+        Table.insert(under, client)
+      end
+    end
+    for client in over do
+      Table.insert(under, client)
+    end
+    self.floating = under
   end
 
   -- The window next to `client` the `direction` way, i3-style: go up the

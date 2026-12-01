@@ -46,6 +46,15 @@ export class WindowButton extends View
     local cy = y + el.size.height / 2.0
     local hovered = el.data.hovered and self.enabled
 
+    if Palette.theme == "retro" then
+      self.box(cx, cy, s, hovered)
+      return
+    end
+    if Palette.theme == "aqua" then
+      self.gel(cx, cy, s, hovered)
+      return
+    end
+
     if self.enabled and (self.lit or hovered) then
       self.colour.apply()
     else
@@ -71,6 +80,64 @@ export class WindowButton extends View
     end
   end
 
+  -- The retro theme's: a plain square box on the striped title bar of
+  -- the window with the keyboard, and nothing on the others. Close is the
+  -- box alone, zoom has a smaller box in its corner, minimise a line
+  -- across.
+  local fn box(cx: float, cy: float, s: float, hovered: boolean) -> nil
+    if not self.lit or not self.enabled then
+      return
+    end
+    local h = Math.floor(s / 2.0 + 0.5) as float
+    local left = Math.floor(cx - h) as float + 0.5
+    local top = Math.floor(cy - h) as float + 0.5
+    local side = h * 2.0 - 1.0
+    -- A gap in the lines round it, as high as they are and three pixels
+    -- either side: boxes side by side share one gap.
+    local band = Palette.retroBand + 2.0
+    Palette.titleFill(true).apply()
+    Graphics.rectangle("fill", left - 3.5, cy - band / 2.0, side + 7.0, band)
+    if hovered then
+      Palette.titleText.withAlpha(0.25).apply()
+      Graphics.rectangle("fill", left, top, side, side)
+    end
+    Palette.titleText.apply()
+    Graphics.setLineWidth(1.0)
+    Graphics.rectangle("line", left, top, side, side)
+    match self.mark
+      case "zoom" then Graphics.rectangle("line", left, top, side * 0.55, side * 0.55)
+      case "minimise" then Graphics.line(left, cy, left + side, cy)
+      case _ then nil
+    end
+  end
+
+  -- The aqua theme's: a glossy bead of its colour, lighter at the bottom
+  -- than the top, with a shine across its top; grey where it is not lit.
+  local fn gel(cx: float, cy: float, s: float, hovered: boolean) -> nil
+    local r = s / 2.0
+    local c = self.colour
+    if not (self.enabled and (self.lit or hovered)) then
+      c = Color(0.70, 0.71, 0.74)
+    end
+    local dark = Color(c.r * 0.55, c.g * 0.55, c.b * 0.55)
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    Graphics.setLinearGradient(cx, cy - r, cx, cy + r, {
+      0.0, c.r * 0.78, c.g * 0.78, c.b * 0.78, 1.0,
+      1.0, Math.min(c.r * 1.15, 1.0), Math.min(c.g * 1.15, 1.0), Math.min(c.b * 1.15, 1.0), 1.0,
+    })
+    Graphics.circle("fill", cx, cy, r)
+    Graphics.clearGradient()
+    dark.withAlpha(0.8).apply()
+    Graphics.setLineWidth(1.0)
+    Graphics.circle("line", cx, cy, r - 0.5)
+    Graphics.setColor(1.0, 1.0, 1.0, 0.7)
+    Graphics.ellipse("fill", cx, cy - r * 0.42, r * 0.58, r * 0.32)
+    if hovered then
+      Graphics.setColor(0.0, 0.0, 0.0, 0.45)
+      Graphics.circle("fill", cx, cy + r * 0.12, r * 0.22)
+    end
+  end
+
   -- Pressed and let go over it, it does what it does.
   fn handleEvent(
     el: Element,
@@ -84,7 +151,7 @@ export class WindowButton extends View
       case PointerKind.Move then
         if inside != data.hovered then
           data.hovered = inside
-          Repaint.request()
+          el.markNeedsPaint()
         end
         return false
 

@@ -5,8 +5,9 @@
 
 import shine
 from uikit import *
-from wm import Session
+from wm import Ghost, Session
 from WindowMotion import WindowMotion
+from Palette import Palette
 
 export class GhostLayer extends View
   session: Session
@@ -35,11 +36,15 @@ export class GhostLayer extends View
     -- Where the windows' area is: what a window says where it is from.
     WindowMotion.originX = x
     WindowMotion.originY = y
+    WindowMotion.areaW = el.size.width
+    WindowMotion.areaH = el.size.height
     local now = Os.clock()
     local sized = WindowMotion.sizes()
     for ghost in self.session.ghosts do
-      local left = 1.0 - WindowMotion.eased((now - ghost.at) / WindowMotion.leave)
-      if left > 0.0 then
+      local left = 1.0 - WindowMotion.eased((now - ghost.at) / Palette.motion(WindowMotion.leave))
+      if ghost.toDock then
+        GhostLayer.toDock(ghost, x, y, el.size.width, el.size.height, now, sized)
+      elseif left > 0.0 then
         local size = 1.0
         if sized then
           size = WindowMotion.small + (1.0 - WindowMotion.small) * left
@@ -57,5 +62,39 @@ export class GhostLayer extends View
         )
       end
     end
+  end
+
+  -- A minimised window's picture on its way down into the Dock: it shrinks
+  -- toward the middle of the foot of the windows' area, fading at the end.
+  static fn toDock(ghost: Ghost, x: float, y: float, w: float, h: float, now: float, sized: boolean) -> nil
+    local trip = Palette.motion(WindowMotion.leave) * Session.dockTrip
+    local p = WindowMotion.eased((now - ghost.at) / trip)
+    if p >= 1.0 then
+      return
+    end
+    local size = 1.0
+    if sized then
+      size = 1.0 - 0.88 * p
+    end
+    -- From where it was to the foot, its middle going to the middle.
+    local fromX = x + ghost.x
+    local fromY = y + ghost.y
+    local toX = x + w / 2.0 - ghost.width / 2.0
+    local toY = y + h - ghost.height / 2.0
+    local at = p
+    if not sized then
+      at = 0.0
+    end
+    WindowMotion.show(
+      ghost.image,
+      fromX + (toX - fromX) * at,
+      fromY + (toY - fromY) * at,
+      ghost.width,
+      ghost.height,
+      ghost.width,
+      ghost.height,
+      1.0 - p * p,
+      size
+    )
   end
 end

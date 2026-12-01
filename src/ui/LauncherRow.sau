@@ -1,23 +1,25 @@
--- One app in the launcher's list: its name, lit when it is the one Enter
--- would start. Clicking it starts it.
+-- One thing the launcher found: its icon, what it is called, and on the
+-- right what kind of thing it is; lit when it is the one Enter would
+-- open. Clicking it opens it.
 
 from uikit import *
-from wm import Program
+from wm import SearchHit
 from Palette import Palette
+from AppIcon import AppIcon
 
 export class LauncherRow extends View
-  program: Program
+  hit: SearchHit
   selected: boolean
   onLaunch: Action
 
   fn init(
-    program: Program,
+    hit: SearchHit,
     selected: boolean,
     onLaunch: Action,
     key: string? = nil
   )
     self.super(key)
-    self.program = program
+    self.hit = hit
     self.selected = selected
     self.onLaunch = onLaunch
   end
@@ -30,10 +32,11 @@ export class LauncherRow extends View
       text = Palette.text
     end
 
+    local hit = self.hit
     local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
-      LauncherRow.badge(self.program.name)
-      Text(self.program.name).font(15.0).foregroundStyle(text)
-      Spacer()
+      LauncherRow.icon(hit)
+      Text(hit.title).font(15.0).foregroundStyle(text).lineLimit(1).expanded()
+      Text(hit.detail).font(12.0).foregroundStyle(Palette.dimText)
     end
 
     local inset = EdgeInsets.symmetric(horizontal: 12.0, vertical: 7.0)
@@ -41,8 +44,27 @@ export class LauncherRow extends View
     return GestureArea(child: shown, onTap: self.onLaunch)
   end
 
-  -- An app has no icon of its own yet, so it gets a tile with its first
-  -- letter on it.
+  -- An app's own icon; Settings' and Files' for what opens in them; a
+  -- tile with "=" on it for a sum.
+  static fn icon(hit: SearchHit) -> View
+    local name = ""
+    match hit.kind
+      case "app" then
+        if hit.program != nil then
+          name = hit.program!.name
+        end
+      case "setting" then name = "Settings"
+      case "files" then name = "Files"
+      case "linux" then name = hit.title
+      case _ then nil
+    end
+    if name == "" then
+      return LauncherRow.badge("=")
+    end
+    return AppIcon(name).frame(width: 22.0, height: 22.0)
+  end
+
+  -- A tile with the first letter of `name` on it.
   static fn badge(name: string) -> View
     local letter = Text(String.sub(name, 1, 1)).font(12.0)
     local shown = letter.foregroundStyle(Palette.text).centered()

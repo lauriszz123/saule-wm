@@ -6,6 +6,7 @@ import shine
 from uikit import *
 from wm import Client
 from Palette import Palette
+from Shadow import Shadow
 
 export class ClientView extends View
   client: Client
@@ -24,6 +25,22 @@ export class ClientView extends View
   -- The pointer moving onto the window gives it the keyboard, without a
   -- click (Settings' "focus follows the pointer").
   follows: boolean
+
+  -- Where each window is shown, by its id: what a new picture from its
+  -- app has drawn again (`newFrame`).
+  static local shown: table<integer, Element> = {}
+
+  -- The app of window `id` has a new picture: the window's own box is
+  -- drawn again, and nothing else changed for it. Where the window is not
+  -- shown here, the whole screen is drawn again.
+  static fn newFrame(id: integer) -> nil
+    local el = ClientView.shown[id]
+    if el != nil and el!.isMounted() then
+      el!.markNeedsPaint()
+    else
+      Repaint.request()
+    end
+  end
 
   fn init(
     client: Client,
@@ -49,6 +66,7 @@ export class ClientView extends View
   -- pixels then go on the screen one for one, and its text is as sharp
   -- as the bar's.
   fn layout(el: Element, constraints: Constraints) -> Size
+    ClientView.shown[self.client.id] = el
     local size = constraints.biggest()
     local scale = Display.scale()
     local w = Math.floor(size.width * scale + 0.5)
@@ -100,7 +118,7 @@ export class ClientView extends View
       if self.decorated then
         ClientView.squareTop(image!, x * s, y * s, w * s, h * s, r * s)
       else
-        Graphics.drawRounded(image!, x * s, y * s, r * s)
+        Graphics.drawRounded(image!, x * s, y * s, r * s, w * s, h * s)
       end
       Graphics.pop()
       Graphics.pop()
@@ -142,24 +160,21 @@ export class ClientView extends View
     Graphics.intersectScissor(x, y, w, half)
     Graphics.draw(image, x, y)
     Graphics.pop()
+    -- Only as much of the picture as the window has: an app's frame from
+    -- before its window shrank is bigger, and its own corners would be
+    -- cut off, leaving the window's square.
     Graphics.intersectScissor(x, y + half, w, h - half)
-    Graphics.drawRounded(image, x, y, r)
+    Graphics.drawRounded(image, x, y, r, w, h)
   end
 
   -- A soft shadow just outside the window: rings that get fainter going
   -- out. Two pixels, so it fits in the gap between windows.
   static fn shadow(x: float, y: float, w: float, h: float) -> nil
-    Graphics.setLineWidth(1.0)
-
-    for i = 1, 2 do
-      local out = (i as float) - 0.5
-      local alpha = Palette.shadow / (i * i) as float
-      local r = Palette.radius + out
-      local grow = 2.0 * out
-
-      Graphics.setColor(0.0, 0.0, 0.0, alpha)
-      Graphics.rectangle("line", x - out, y - out, w + grow, h + grow, r)
+    if not Palette.shadows or Palette.theme == "retro" then
+      return
     end
+    local reach = Math.max(Math.floor(2.0 * Palette.shadowReach + 0.5), 1)
+    Shadow.draw(Palette.shadow, reach, Palette.radius, 0.0, x, y, w, h)
   end
 
   -- An app's window hides what is behind it.

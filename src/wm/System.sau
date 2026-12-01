@@ -84,6 +84,14 @@ export class System
   static readEvery: float = 0.4
   static local readAt: float = -1.0
 
+  -- The folder's time at the last read of its files (-1: read them
+  -- again), the time of that read, and what the files said, for telling
+  -- what changed.
+  static local stamp: integer = -1
+  static local stampRead: integer = 0
+  static local texts: string = ""
+  static local textsRest: string = ""
+
   -- How often the battery is, which changes by the minute.
   static batteryEvery: float = 10.0
   static local batteryAt: float = -100.0
@@ -111,6 +119,15 @@ export class System
   -- locked when this goes up (see `Desktop.tick`).
   static sleeps: integer = 0
 
+  -- The lid: "open", "closed", or "none" for a computer without one;
+  -- and whether the processor's speed can be held down ("on" or "off"
+  -- when it can, "none" when not).
+  static lid: string = "none"
+  static saving: string = "none"
+
+  -- What closing the lid does, as the system has it now.
+  static lidAction: string = ""
+
   -- A cable: whether the computer has a place for one, whether one is
   -- in, and the address it was given ("" for none).
   static wired: boolean = false
@@ -132,6 +149,21 @@ export class System
   static battery: boolean = false
   static charge: integer = 0
   static charging: boolean = false
+
+  -- How many minutes are left at the rate it is going: until it is empty,
+  -- or while charging until it is full. -1 when the battery does not say
+  -- how fast it is going.
+  static minutesLeft: integer = -1
+
+  -- Whether the battery has been read yet: until it has, whether the
+  -- computer is on it is not known.
+  static batteryRead: boolean = false
+
+  -- Where the battery's level was, and when (`Os.clock`), while it has
+  -- been running down: how fast it goes, for a battery that does not say
+  -- (see `minutesOf`).
+  static local fallingFrom: integer = -1
+  static local fallingAt: float = 0.0
 
   -- The screen's backlight: whether there is one to set, and how bright
   -- from 0 to 100.
@@ -186,6 +218,12 @@ export class System
   static local shown: string = ""
   static local count: integer = 0
 
+  -- Whether what last changed (`refresh` said true) was only the sound's
+  -- level or the screen's brightness: the bar's speaker and nothing else
+  -- shown anywhere but the indicator, which sees to itself.
+  static onlyLevels: boolean = false
+  static local shownRest: string = ""
+
   static fn folder() -> string
     return Os.getenv("SAULE_SYSTEM") ?? "/run/saule/system"
   end
@@ -199,41 +237,57 @@ export class System
     System.readAt = clock
 
     local folder = System.folder()
-    local power = System.read(folder .. "/power")
-    local sound = System.read(folder .. "/sound")
-    local network = System.read(folder .. "/network")
-    local display = System.read(folder .. "/display")
-    local login = System.read(folder .. "/login")
-    local bluetooth = System.read(folder .. "/bluetooth")
-    local clockFile = System.read(folder .. "/clock")
-    local disks = System.read(folder .. "/disks")
-    local update = System.read(folder .. "/update")
-    System.there = power != "" or sound != "" or network != ""
+    -- saule-system writes a file only when what it says changed, and
+    -- renames it in, which changes the folder's time: a folder whose time
+    -- is the same as at the last read has nothing new in it, and its
+    -- files are not opened again. Its time is in whole seconds, and a
+    -- file written in the second of the last read may have come after
+    -- it: that second's folder is read again.
+    local stamp = System.stampOf(folder)
+    local wall = Os.time()
+    local seen = stamp != nil and stamp! == System.stamp and System.stampRead - stamp! >= 2
+    if not seen then
+      System.stamp = stamp ?? -1
+      System.stampRead = wall
+      local power = System.read(folder .. "/power")
+      local sound = System.read(folder .. "/sound")
+      local network = System.read(folder .. "/network")
+      local display = System.read(folder .. "/display")
+      local login = System.read(folder .. "/login")
+      local bluetooth = System.read(folder .. "/bluetooth")
+      local clockFile = System.read(folder .. "/clock")
+      local disks = System.read(folder .. "/disks")
+      local update = System.read(folder .. "/update")
+      System.takeTools(System.read(folder .. "/tools"))
+      System.there = power != "" or sound != "" or network != ""
 
-    System.takePower(power)
-    System.takeSound(sound)
-    System.takeNetwork(network)
-    System.takeDisplay(display)
-    System.takeLogin(login)
-    System.takeBluetooth(bluetooth)
-    System.takeDisks(disks)
-    System.version = System.value(update, "version")
-    local written = String.split(System.value(System.read(folder .. "/report"), "written"), " ")
-    System.reports = Machine.whole(written[1] ?? "")
-    System.reportName = written[2] ?? ""
-    local state = System.value(update, "state")
-    local space = String.indexOf(state, " ")
-    System.updateState = state
-    System.updateDetail = ""
-    if space != nil then
-      System.updateState = String.sub(state, 1, space! - 1)
-      System.updateDetail = String.sub(state, space! + 1)
+      System.takePower(power)
+      System.takeSound(sound)
+      System.takeNetwork(network)
+      System.takeDisplay(display)
+      System.takeLogin(login)
+      System.takeBluetooth(bluetooth)
+      System.takeDisks(disks)
+      System.version = System.value(update, "version")
+      local written = String.split(System.value(System.read(folder .. "/report"), "written"), " ")
+      System.reports = Machine.whole(written[1] ?? "")
+      System.reportName = written[2] ?? ""
+      local state = System.value(update, "state")
+      local space = String.indexOf(state, " ")
+      System.updateState = state
+      System.updateDetail = ""
+      if space != nil then
+        System.updateState = String.sub(state, 1, space! - 1)
+        System.updateDetail = String.sub(state, space! + 1)
+      end
+      if System.updateState == "" then
+        System.updateState = "idle"
+      end
+      local synced = String.split(System.value(clockFile, "synced"), " ")[1] ?? ""
+      System.clockSynced = Machine.whole(synced)
+      System.texts = power .. sound .. network .. display .. login .. bluetooth .. clockFile .. disks .. update
+      System.textsRest = power .. network .. login .. bluetooth .. clockFile .. disks .. update
     end
-    if System.updateState == "" then
-      System.updateState = "idle"
-    end
-    local synced = String.split(System.value(clockFile, "synced"), " ")[1] ?? ""
-    System.clockSynced = Machine.whole(synced)
     if clock - System.batteryAt >= System.batteryEvery then
       System.batteryAt = clock
       System.takeBattery()
@@ -244,19 +298,71 @@ export class System
       System.apps = #Launcher.installed()
     end
 
-    local now = tostring(System.apps) .. power .. sound .. network .. display .. login .. bluetooth .. clockFile .. disks .. update .. tostring(
-      System.charge
-    ) .. tostring(System.charging) .. tostring(System.battery)
+    local now = tostring(System.apps) .. System.texts .. tostring(System.charge) .. tostring(
+      System.charging
+    ) .. tostring(System.battery)
     if now == System.shown then
       return false
     end
     System.shown = now
+    -- All of it but the sound and the screen's files.
+    local rest = tostring(System.apps) .. System.textsRest .. tostring(System.charge) .. tostring(
+      System.charging
+    ) .. tostring(System.battery)
+    System.onlyLevels = rest == System.shownRest
+    System.shownRest = rest
     return true
+  end
+
+  -- The command-line tools (saule-linux's system/src/tools.rs): how their
+  -- installing goes, from `tools`, whose lines have tabs between their
+  -- parts. "" before the system has said.
+  static toolsState: string = ""
+
+  -- What became of an installing of them since it was last asked:
+  -- "done" or "failed", each said once (`takeToolsNews`).
+  static local toolsNews: table<string> = {}
+  static local toolsFailedSaid: boolean = false
+
+  static local fn takeTools(text: string) -> nil
+    local state = ""
+    for line in String.split(text, "\n") do
+      local parts = String.split(line, "\t")
+      if parts[1] == "state" then
+        state = parts[2] ?? ""
+      end
+    end
+    if System.toolsState == "installing" and state != "installing" then
+      if state == "done" then
+        Table.insert(System.toolsNews, "done")
+      elseif state == "failed" and not System.toolsFailedSaid then
+        System.toolsFailedSaid = true
+        Table.insert(System.toolsNews, "failed")
+      end
+    end
+    System.toolsState = state
+  end
+
+  static fn takeToolsNews() -> table<string>
+    local news = System.toolsNews
+    System.toolsNews = {}
+    return news
   end
 
   -- Have the files read again at once: something was just asked for.
   static fn soon() -> nil
     System.readAt = -1.0
+    System.stamp = -1
+  end
+
+  -- When the folder at `path` last changed, in whole seconds; nil
+  -- where it can't be said.
+  static local fn stampOf(path: string) -> integer?
+    local info = Os.fsInfo(path)
+    if info == nil then
+      return nil
+    end
+    return info!.modifiedAt
   end
 
   static fn read(path: string) -> string
@@ -281,6 +387,15 @@ export class System
 
   static local fn takePower(text: string) -> nil
     System.sleeps = Machine.whole(System.value(text, "sleeps"))
+    System.lid = System.value(text, "lid")
+    if System.lid == "" then
+      System.lid = "none"
+    end
+    System.lidAction = System.value(text, "lid-action")
+    System.saving = System.value(text, "saving")
+    if System.saving == "" then
+      System.saving = "none"
+    end
   end
 
   static local fn takeSound(text: string) -> nil
@@ -432,6 +547,7 @@ export class System
     -- battery's picture on a computer without one.
     local supplies = Os.getenv("SAULE_POWER_SUPPLY") ?? "/sys/class/power_supply"
     System.battery = false
+    System.batteryRead = true
     if not Os.exists(supplies) then
       return
     end
@@ -448,10 +564,85 @@ export class System
           System.charge = Machine.whole(full)
           local status = String.trim(System.read(supply .. "/status"))
           System.charging = status == "Charging" or status == "Full"
+          System.minutesLeft = System.minutesOf(supply, status)
         end
       end
     end
     System.takeAdapter()
+  end
+
+  -- How many minutes the battery in `supply` lasts at the rate it is
+  -- going (`status` "Discharging"), or until it is full (charging), from
+  -- what it holds and how fast that is changing: in energy (µWh, µW) or
+  -- in charge (µAh, µA), whichever the battery says. -1 when it does not
+  -- say how fast, or is not changing.
+  static local fn minutesOf(supply: string, status: string) -> integer
+    local now = System.number(supply .. "/energy_now")
+    local full = System.number(supply .. "/energy_full")
+    local rate = System.number(supply .. "/power_now")
+    if now < 0 or rate < 0 then
+      now = System.number(supply .. "/charge_now")
+      full = System.number(supply .. "/charge_full")
+      rate = System.number(supply .. "/current_now")
+    end
+    if now < 0 then
+      -- Nothing but how full it is, in hundredths.
+      now = System.number(supply .. "/capacity")
+      full = 100
+      rate = -1
+    end
+    if status != "Discharging" then
+      System.fallingFrom = -1
+    end
+    -- Running down: at the rate it has gone down since it was unplugged,
+    -- once that is known. What the battery says of its rate is how fast it
+    -- is going this moment, which an idle moment makes look hours longer
+    -- than the battery lasts.
+    if now >= 0 and status == "Discharging" then
+      local seen = System.fromFalling(now)
+      if seen >= 0 or rate <= 0 then
+        return seen
+      end
+    end
+    if now < 0 or rate <= 0 then
+      return -1
+    end
+    if status == "Discharging" then
+      return (now * 60) / rate
+    end
+    if status == "Charging" and full > now then
+      return ((full - now) * 60) / rate
+    end
+    return -1
+  end
+
+  -- How many minutes are left at the rate the battery's level `now` has
+  -- been falling since it began to (unplugged, or the session started):
+  -- worked out once it has fallen for a couple of minutes, -1 until then.
+  static local fn fromFalling(now: integer) -> integer
+    local clock = Os.clock()
+    -- A reading a little up on the last (batteries waver) is not charging.
+    if System.fallingFrom < 0 or (now as float) > (System.fallingFrom as float) * 1.01 then
+      System.fallingFrom = now
+      System.fallingAt = clock
+      return -1
+    end
+    local fallen = System.fallingFrom - now
+    local seconds = clock - System.fallingAt
+    if fallen <= 0 or seconds < 120.0 then
+      return System.minutesLeft
+    end
+    local perMinute = (fallen as float) * 60.0 / seconds
+    return Math.floor((now as float) / perMinute)
+  end
+
+  -- A whole number in the file at `path`, or -1 when there is none.
+  static local fn number(path: string) -> integer
+    local text = String.trim(System.read(path))
+    if text == "" then
+      return -1
+    end
+    return (text as integer?) ?? -1
   end
 
   -- Whether the computer is plugged in, as its adapters say ("1" in, "0"

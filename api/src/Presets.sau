@@ -9,10 +9,16 @@ export class Presets
   -- One colour each.
   static accents: Preset[] = {
     Preset("blue", "Blue", {Rgba(0.48, 0.64, 0.97)}),
+    Preset("indigo", "Indigo", {Rgba(0.52, 0.52, 0.96)}),
     Preset("purple", "Purple", {Rgba(0.69, 0.52, 0.96)}),
     Preset("pink", "Pink", {Rgba(0.96, 0.49, 0.72)}),
+    Preset("red", "Red", {Rgba(0.96, 0.42, 0.42)}),
     Preset("orange", "Orange", {Rgba(0.98, 0.64, 0.33)}),
+    Preset("yellow", "Yellow", {Rgba(0.98, 0.82, 0.30)}),
     Preset("green", "Green", {Rgba(0.45, 0.82, 0.52)}),
+    Preset("mint", "Mint", {Rgba(0.40, 0.86, 0.76)}),
+    Preset("teal", "Teal", {Rgba(0.33, 0.76, 0.84)}),
+    Preset("brown", "Brown", {Rgba(0.74, 0.58, 0.44)}),
     Preset("graphite", "Graphite", {Rgba(0.62, 0.64, 0.68)}),
   }
 

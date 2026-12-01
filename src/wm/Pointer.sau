@@ -7,6 +7,20 @@
 import shine
 
 export class Pointer
+  -- How long a key is held before it repeats, the time between repeats,
+  -- and the longest two clicks can be apart and be a double click, in
+  -- seconds: the window manager's own, and every app's (`Session.tellTiming`).
+  static repeatDelay: float = 0.25
+  static repeatInterval: float = 0.05
+  static doubleClick: float = 0.4
+
+  static fn configureTiming(delay: float, interval: float, doubleClick: float) -> nil
+    Pointer.repeatDelay = Math.clamp(delay, 0.15, 1.5)
+    Pointer.repeatInterval = Math.clamp(interval, 0.015, 0.25)
+    Pointer.doubleClick = Math.clamp(doubleClick, 0.2, 1.2)
+    Keyboard.setKeyRepeatTiming(Pointer.repeatDelay, Pointer.repeatInterval)
+    Mouse.setDoubleClickTime(Pointer.doubleClick)
+  end
   static speed: float = 1.0
   static scrollSpeed: float = 1.0
   static natural: boolean = false

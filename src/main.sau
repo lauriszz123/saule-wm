@@ -17,12 +17,22 @@ The code is layered; each folder only uses the ones above it:
 ]]
 
 -- `App` too: `run` is inherited from it.
-from uikit import App
+from uikit import App, AppLoop
 from WindowManagerApp import WindowManagerApp
 from service import Preferences
 
 class Main
   static fn main()
+    -- A frame is drawn again only where it changed: where an app's window
+    -- has a new picture, say, not the whole screen round it.
+    AppLoop.partial = true
+    -- Left alone, look round twice a second, not ten times: input, an
+    -- app's frame or call, and an animation's next frame wake it at once
+    -- (Shine's console backend waits on all of them), and what only
+    -- ticks here (the clock's minute, the system's files, dimming) is
+    -- none the worse for half a second. Going round ten times a second
+    -- for nothing was a tenth of the netbook's processor.
+    AppLoop.idleWait = 0.5
     local app = WindowManagerApp(Os.args())
     app.run()
 

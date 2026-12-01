@@ -14,6 +14,17 @@ export class Program
     self.name = Program.nameOf(path)
   end
 
+  -- What a Linux app's path is made of: this, and its desktop entry.
+  static linuxPrefix: string = "linux:"
+
+  -- The Linux app whose desktop entry is `entry`, called `name`: opened
+  -- by the Wayland bridge, not started from here (`Launcher.start`).
+  static fn linux(entry: string, name: string) -> Program
+    local program = Program(Program.linuxPrefix .. entry)
+    program.name = name
+    return program
+  end
+
   static fn nameOf(path: string) -> string
     local parts = String.split(path, "/")
     local file = parts[#parts]

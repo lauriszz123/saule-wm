@@ -12,6 +12,8 @@
 --            on the way. A window dragged or resized by hand is where the
 --            hand puts it: only a layout that has just been rearranged
 --            (`Workspace.arrangedAt`) glides.
+--   back     A window brought back out of the Dock grows up out of it to
+--            its place, as it went down into it (`GhostLayer.toDock`).
 --   going    A window that has closed is on screen for one more frame.
 --            That frame is drawn into a picture, which the session keeps
 --            as a `Ghost`, and `GhostLayer` fades it out as it shrinks,
@@ -28,6 +30,7 @@ import shine
 from uikit import *
 from wm import Client, Session, Workspace
 from Transition import Transition
+from Palette import Palette
 
 export class WindowMotion extends View
   client: Client
@@ -83,6 +86,13 @@ export class WindowMotion extends View
   -- which covers it, says).
   static originX: float = 0.0
   static originY: float = 0.0
+  static areaW: float = 0.0
+  static areaH: float = 0.0
+
+  -- How long coming back out of the Dock takes: as long as going down.
+  static fn backTrip() -> float
+    return Palette.motion(WindowMotion.leave) * Session.dockTrip
+  end
 
   fn init(client: Client, tiled: boolean, content: fn() -> View, key: string? = nil)
     self.super(key)
@@ -113,9 +123,11 @@ export class WindowMotion extends View
       end
       return
     end
-    local coming = now - shown! < WindowMotion.appear
-    local gliding = self.tiled and now - client.glideAt < WindowMotion.glide
-    if coming or gliding or (client.leaving and client.snapshot == nil) then
+    local coming = now - shown! < Palette.motion(WindowMotion.appear)
+    local gliding = now - client.glideAt < Palette.motion(WindowMotion.glide)
+    local going = client.leaving or client.minimising
+    local back = now - client.restoredAt < WindowMotion.backTrip()
+    if coming or gliding or back or (going and client.snapshot == nil) then
       Repaint.request()
     end
   end
@@ -137,7 +149,14 @@ export class WindowMotion extends View
     local moved = x != client.goalX or y != client.goalY or w != client.goalW or h != client.goalH
     if moved then
       local arranged = now - Workspace.arrangedAt < 0.3
-      if self.tiled and sized and arranged and client.drawnW > 0.0 then
+      -- Floating windows glide only from the tiles they had, the moment
+      -- the arrangement is switched to windowed, and into a half or the
+      -- whole of the screen and back (dropped at an edge, its title bar
+      -- double-clicked, the keys): dragged, they are where the hand puts
+      -- them.
+      local switched = now - Session.modeChangedAt < 0.3
+      local reshaped = now - client.reshapedAt < 0.3
+      if sized and client.drawnW > 0.0 and ((self.tiled and arranged) or switched or reshaped) then
         client.fromX = client.drawnX
         client.fromY = client.drawnY
         client.fromW = client.drawnW
@@ -155,8 +174,8 @@ export class WindowMotion extends View
     local dy = y
     local dw = w
     local dh = h
-    local on = WindowMotion.eased((now - client.glideAt) / WindowMotion.glide)
-    local gliding = self.tiled and on < 1.0
+    local on = WindowMotion.eased((now - client.glideAt) / Palette.motion(WindowMotion.glide))
+    local gliding = on < 1.0
     if gliding then
       dx = client.fromX + (x - client.fromX) * on
       dy = client.fromY + (y - client.fromY) * on
@@ -176,17 +195,22 @@ export class WindowMotion extends View
     local t = 0.0
     local shown = client.shownAt
     if shown != nil then
-      t = WindowMotion.eased((now - shown!) / WindowMotion.appear)
+      t = WindowMotion.eased((now - shown!) / Palette.motion(WindowMotion.appear))
     end
 
     -- Closed: this frame of it is the picture it goes as.
-    if client.leaving and client.snapshot == nil and t > 0.0 then
+    if (client.leaving or client.minimising) and client.snapshot == nil and t > 0.0 then
       local kept = WindowMotion.pictured(el, x, y, w, h, true)
       client.snapshot = kept
       WindowMotion.show(kept, dx, dy, dw, dh, w, h, 1.0, 1.0)
       return
     end
     if t <= 0.0 then
+      return
+    end
+    local back = (now - client.restoredAt) / WindowMotion.backTrip()
+    if back < 1.0 and not client.leaving and not client.minimising then
+      WindowMotion.fromDock(el, x, y, w, h, WindowMotion.eased(back), sized)
       return
     end
     if t >= 1.0 then
@@ -208,6 +232,34 @@ export class WindowMotion extends View
     end
     local image = WindowMotion.pictured(el, x, y, w, h, false)
     WindowMotion.show(image, dx, dy, dw, dh, w, h, t, size)
+  end
+
+  -- The window `p` (0 to 1) of the way up from the middle of the foot of
+  -- the windows' area to where it is, growing as it comes; where nothing
+  -- changes size, only fading in where it is.
+  static fn fromDock(el: Element, x: float, y: float, w: float, h: float, p: float, sized: boolean) -> nil
+    local image = WindowMotion.pictured(el, x, y, w, h, false)
+    local fromX = WindowMotion.originX + WindowMotion.areaW / 2.0 - w / 2.0
+    local fromY = WindowMotion.originY + WindowMotion.areaH - h / 2.0
+    local at = p
+    local size = 1.0
+    if sized and WindowMotion.areaW > 0.0 then
+      size = 0.12 + 0.88 * p
+    else
+      at = 1.0
+    end
+    local left = 1.0 - p
+    WindowMotion.show(
+      image,
+      fromX + (x - fromX) * at,
+      fromY + (y - fromY) * at,
+      w,
+      h,
+      w,
+      h,
+      1.0 - left * left,
+      size
+    )
   end
 
   -- The window drawn into an image, `margin` in from its edges: one kept

@@ -1,10 +1,12 @@
--- An app's icon, drawn: apps ship none yet. A rounded square in the
--- app's colour with a white mark on it, as a Mac's are; the apps the
+-- An app's icon: the one a Linux app ships with (GNOME Web's for Web),
+-- as the Wayland bridge rendered it; else drawn, a rounded square in the
+-- app's colour with a white mark on it, as a Mac's are: the apps the
 -- system comes with each have their own, and any other its first letter.
 -- It fills the square it is given.
 
 import shine
 from uikit import *
+from wm import Search, System
 
 export class AppIcon extends View
   name: string
@@ -30,7 +32,10 @@ export class AppIcon extends View
       case "preview" then Color(0.18, 0.66, 0.68)
       case "clock" then Color(0.11, 0.11, 0.13)
       case "calculator" then Color(0.98, 0.58, 0.12)
+      case "screenshot" then Color(0.30, 0.31, 0.35)
+      case "disk utility" then Color(0.86, 0.87, 0.90)
       case "calendar" then Color(0.95, 0.95, 0.97)
+      case "web" then Color(0.18, 0.47, 0.92)
       case "gamemaker" then Color(0.86, 0.34, 0.30)
       case _ then AppIcon.tint(name)
     end
@@ -54,10 +59,48 @@ export class AppIcon extends View
     return tints[sum % #tints + 1]
   end
 
+  -- The PNGs of the icons Linux apps ship with, by app name in lower
+  -- case: the bridge's list (`Search.linuxList`, its third column), read
+  -- again after `shippedFor` seconds, so that one installed meanwhile
+  -- comes.
+  static local shipped: table<string, string> = {}
+  static local shippedAt: float = -1000.0
+  static shippedFor: float = 5.0
+
+  -- The PNG of the icon the Linux app called `name` ships with, if there
+  -- is one.
+  static fn shippedIcon(name: string) -> string?
+    local now = Os.clock()
+    if now - AppIcon.shippedAt > AppIcon.shippedFor or now < AppIcon.shippedAt then
+      AppIcon.shippedAt = now
+      local found: table<string, string> = {}
+      for line in String.split(System.read(Search.linuxList), "\n") do
+        local parts = String.split(line, "\t")
+        local file = parts[3] ?? ""
+        if file != "" then
+          found[String.lower(parts[2] ?? "")] = file
+        end
+      end
+      AppIcon.shipped = found
+    end
+    return AppIcon.shipped[String.lower(name)]
+  end
+
   fn paint(el: Element, x: float, y: float) -> nil
     local s = Math.min(el.size.width, el.size.height)
     local left = x + (el.size.width - s) / 2.0
     local top = y + (el.size.height - s) / 2.0
+
+    local file = AppIcon.shippedIcon(self.name)
+    if file != nil and Images.has(file!) then
+      local size = Images.size(file!)
+      if size.width > 0.0 and size.height > 0.0 then
+        Graphics.setColor(1.0, 1.0, 1.0)
+        Images.draw(file!, left, top, s / size.width, s / size.height)
+        return
+      end
+    end
+
     AppIcon.colour(self.name).apply()
     Graphics.rectangle("fill", left, top, s, s, s * 0.23)
 
@@ -72,7 +115,10 @@ export class AppIcon extends View
       case "preview" then AppIcon.preview(left, top, s)
       case "clock" then AppIcon.clock(left, top, s)
       case "calculator" then AppIcon.calculator(left, top, s)
+      case "screenshot" then AppIcon.screenshot(left, top, s)
+      case "disk utility" then AppIcon.diskUtility(left, top, s)
       case "calendar" then AppIcon.calendar(left, top, s)
+      case "web" then AppIcon.web(left, top, s)
       case _ then AppIcon.letter(self.name, left, top, s)
     end
   end
@@ -176,6 +222,21 @@ export class AppIcon extends View
     Graphics.polygon("fill", far)
   end
 
+  -- A globe: its outline, its equator and two lines of longitude.
+  static fn web(x: float, y: float, s: float) -> nil
+    local cx = x + s * 0.5
+    local cy = y + s * 0.5
+    local r = s * 0.3
+    Graphics.setLineWidth(Math.max(s * 0.05, 1.2))
+    Graphics.circle("line", cx, cy, r)
+    Graphics.line(cx - r, cy, cx + r, cy)
+    Graphics.line(cx, cy - r, cx, cy + r)
+    Graphics.ellipse("line", cx, cy, r * 0.45, r)
+    Graphics.line(cx - r * 0.85, cy - r * 0.5, cx + r * 0.85, cy - r * 0.5)
+    Graphics.line(cx - r * 0.85, cy + r * 0.5, cx + r * 0.85, cy + r * 0.5)
+    Graphics.setLineWidth(1.0)
+  end
+
   -- A clock's face at ten past ten, its second hand in orange.
   static fn clock(x: float, y: float, s: float) -> nil
     local cx = x + s * 0.5
@@ -213,6 +274,46 @@ export class AppIcon extends View
     -- Equals, at the bottom right.
     Graphics.line(bx - arm, cy - s * 0.045, bx + arm, cy - s * 0.045)
     Graphics.line(bx - arm, cy + s * 0.045, bx + arm, cy + s * 0.045)
+    Graphics.setLineWidth(1.0)
+  end
+
+  -- A drive, side on, with its light; and the line of a pulse across it.
+  static fn diskUtility(x: float, y: float, s: float) -> nil
+    local w = Math.max(s * 0.05, 1.2)
+    Graphics.setColor(0.36, 0.38, 0.44)
+    Graphics.rectangle("fill", x + s * 0.2, y + s * 0.36, s * 0.6, s * 0.3, s * 0.06)
+    Graphics.setColor(0.40, 0.85, 0.50)
+    Graphics.circle("fill", x + s * 0.7, y + s * 0.51, s * 0.04)
+    Graphics.setColor(0.95, 0.35, 0.33)
+    Graphics.setLineWidth(w)
+    Graphics.line(x + s * 0.22, y + s * 0.51, x + s * 0.36, y + s * 0.51)
+    Graphics.line(x + s * 0.36, y + s * 0.51, x + s * 0.42, y + s * 0.42)
+    Graphics.line(x + s * 0.42, y + s * 0.42, x + s * 0.48, y + s * 0.6)
+    Graphics.line(x + s * 0.48, y + s * 0.6, x + s * 0.53, y + s * 0.51)
+    Graphics.line(x + s * 0.53, y + s * 0.51, x + s * 0.62, y + s * 0.51)
+    Graphics.setLineWidth(1.0)
+  end
+
+  -- The corners of a part of the screen being chosen, in white, round a
+  -- small lens.
+  static fn screenshot(x: float, y: float, s: float) -> nil
+    local w = Math.max(s * 0.06, 1.4)
+    local l = x + s * 0.22
+    local t = y + s * 0.24
+    local r = x + s * 0.78
+    local b = y + s * 0.76
+    local arm = s * 0.14
+    Graphics.setColor(1.0, 1.0, 1.0)
+    Graphics.setLineWidth(w)
+    Graphics.line(l, t + arm, l, t)
+    Graphics.line(l, t, l + arm, t)
+    Graphics.line(r - arm, t, r, t)
+    Graphics.line(r, t, r, t + arm)
+    Graphics.line(l, b - arm, l, b)
+    Graphics.line(l, b, l + arm, b)
+    Graphics.line(r - arm, b, r, b)
+    Graphics.line(r, b, r, b - arm)
+    Graphics.circle("line", x + s * 0.5, y + s * 0.5, s * 0.11)
     Graphics.setLineWidth(1.0)
   end
 

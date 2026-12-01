@@ -1,0 +1,112 @@
+-- The menu a right click on an app in the Dock opens over its icon, as a
+-- Mac's Dock menu: the app's windows by title, to go to one; a new
+-- window of it, or the app started; keeping it in the Dock or taking it
+-- off; and quitting it.
+--
+--   notes.txt — Editor
+--   todo.md
+--   ─────────────────────
+--   New Window
+--   ─────────────────────
+--   Remove from Dock
+--   ─────────────────────
+--   Quit
+
+from uikit import *
+from wm import Launcher, Program, Session
+from Palette import Palette
+from Dock import Dock
+from SystemMenu import SystemMenu
+
+export class DockMenu extends View
+  session: Session
+  width: float = 220.0
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local name = session.dockMenu
+    local program: Program? = nil
+    for each in session.dockPrograms() do
+      if String.lower(each.name) == name then
+        program = each
+      end
+    end
+    local items: table<View> = {}
+    if program != nil then
+      local app = program!
+      local windows = session.windowsOf(app.name)
+      for client in windows do
+        local title = client.title
+        if title == "" then
+          title = app.name
+        end
+        Table.insert(items, SystemMenu.item(title, {}, true, fn()
+          session.closeDockMenu()
+          session.reveal(client)
+        end))
+      end
+      if #windows > 0 then
+        Table.insert(items, SystemMenu.separator())
+      end
+      local start = "Open"
+      if #windows > 0 then
+        start = "New Window"
+      end
+      Table.insert(items, SystemMenu.item(start, {}, true, fn()
+        session.closeDockMenu()
+        Launcher.start(app)
+      end))
+      Table.insert(items, SystemMenu.separator())
+      if session.inDock(name) then
+        Table.insert(items, SystemMenu.item("Remove from Dock", {}, true, fn()
+          session.keepInDock(name, false)
+        end))
+      else
+        Table.insert(items, SystemMenu.item("Keep in Dock", {}, true, fn()
+          session.keepInDock(name, true)
+        end))
+      end
+      if #windows > 0 then
+        Table.insert(items, SystemMenu.separator())
+        Table.insert(items, SystemMenu.item("Quit", {}, true, fn()
+          session.quitApp(app.name)
+        end))
+      end
+    end
+
+    local fill = StackAlignment.Fill
+    local list = VStack(alignment: fill, spacing: 1.0, children: items)
+    local corner = Palette.round(8.0)
+    local glass = Backdrop(
+      child: list.padding(5.0),
+      blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
+      tint: Palette.launcher,
+      radius: corner
+    )
+    local card = glass.background(nil, corner, border: Palette.launcherOutline)
+    local nothing = fn()
+    end
+    local held = GestureArea(child: card.frame(width: self.width), onTap: nothing)
+    -- Over the icon, its middle over the icon's, kept on the screen.
+    local room = context.element().size.width
+    local left = session.dockMenuX - self.width / 2.0
+    if room > 0.0 then
+      left = Math.clamp(left, 6.0, Math.max(room - self.width - 6.0, 6.0))
+    end
+    local placed = VStack(alignment: StackAlignment.Leading) do
+      Spacer()
+      held.padding(insets: EdgeInsets.only(left: left))
+      Spacer().frame(height: Dock.height + 4.0)
+    end
+    local close = fn()
+      session.closeDockMenu()
+    end
+    return GestureArea(child: placed, onTap: close, onSecondaryTap: close)
+  end
+end

@@ -1,0 +1,27 @@
+-- The Wayland bridge (saule-linux's `wayland/`), which Linux apps'
+-- windows come through while Settings has Linux apps on, serves this as
+-- `saule.wayland` (`LinuxAppsService.name`), to the person's own apps:
+--
+--   local bridge = LinuxApps.connect(LinuxAppsService.name)
+--   for line in bridge.apps() do … end      -- "ID<tab>Name"
+--   bridge.open("org.gnome.Epiphany")
+--
+-- Not there while Linux apps are off, or before the bridge has started:
+-- `connect` then fails.
+
+export extern interface LinuxApps
+
+  -- The Linux apps installed (from their desktop entries), a line each:
+  -- the entry's name and the app's, a tab between, A to Z by name.
+  fn apps() -> table<string>
+
+  -- Open the app whose entry is `id`. False when there is none.
+  fn open(id: string) -> boolean
+
+  -- How many Linux apps' windows are open.
+  fn windows() -> integer
+end
+
+export class LinuxAppsService
+  static name: string = "saule.wayland"
+end

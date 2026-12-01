@@ -1,0 +1,204 @@
+-- The fonts there are to choose from, a family each: what Settings'
+-- Appearance offers for the system's text, and what Terminal offers for
+-- its own.
+--
+-- A family is found by its regular face, the file every family has:
+-- `Inter-Regular.otf`, `Ubuntu-R.ttf`, or a name with no style in it at
+-- all (`DejaVuSans.ttf`). Its other weights and slants are not listed;
+-- its bold face, where there is one, is found beside it (`boldOf`).
+-- Variable fonts (`Ubuntu[wdth,wght].ttf`) are left out: Shine draws
+-- only their default instance, and the same families come as plain files
+-- too.
+--
+-- The system's fonts are the ones every account can read, in
+-- /usr/share/fonts and /usr/local/share/fonts: the window manager, which
+-- draws the menu bar and the Dock in the system's font, runs as an
+-- account of its own and cannot see into a person's home. A terminal is
+-- the person's own, and may use their fonts too (`~/.local/share/fonts`).
+
+from FontFamily import FontFamily
+
+export class Fonts
+  static system: table<string> = {"/usr/share/fonts", "/usr/local/share/fonts"}
+
+  -- What a family is called, where its file's name runs words together
+  -- that are written apart, or not as they would be split.
+  static local spelled: table<string, string> = {
+    "Deja Vu": "DejaVu",
+    "Jet Brains": "JetBrains",
+    "Nerd Font Mono NL": "Nerd Font Mono NL",
+  }
+
+  -- Every family in `folders` (and the folders in them), A to Z by name.
+  static fn families(folders: table<string>) -> table<FontFamily>
+    local found: table<FontFamily> = {}
+    local seen: table<string, boolean> = {}
+    for folder in folders do
+      Fonts.gather(folder, 3, found, seen)
+    end
+    Table.sort(found, fn(a: FontFamily, b: FontFamily) -> boolean
+      return String.lower(a.name) < String.lower(b.name)
+    end)
+    return found
+  end
+
+  -- The system's families and, when `home` is given, that home's own.
+  static fn available(home: string?) -> table<FontFamily>
+    local folders: table<string> = {}
+    for folder in Fonts.system do
+      Table.insert(folders, folder)
+    end
+    if home != nil then
+      Table.insert(folders, home! .. "/.local/share/fonts")
+    end
+    return Fonts.families(folders)
+  end
+
+  -- Whether `path` is among the system's fonts, which every account can
+  -- read: what may be the system's font.
+  static fn isSystem(path: string) -> boolean
+    if String.contains(path, "/../") then
+      return false
+    end
+    for folder in Fonts.system do
+      if String.starts(path, folder .. "/") then
+        return true
+      end
+    end
+    return false
+  end
+
+  -- The bold face beside the regular one at `path`, nil when there is
+  -- none.
+  static fn boldOf(path: string) -> string?
+    local dot = Fonts.lastIndex(path, ".")
+    if dot == nil then
+      return nil
+    end
+    local stem = String.sub(path, 1, dot! - 1)
+    local extension = String.sub(path, dot!)
+    local tried: table<string> = {}
+    if String.ends(stem, "-Regular") then
+      Table.insert(tried, String.sub(stem, 1, String.len(stem) - 8) .. "-Bold")
+    elseif String.ends(stem, "-R") then
+      Table.insert(tried, String.sub(stem, 1, String.len(stem) - 2) .. "-B")
+    else
+      Table.insert(tried, stem .. "-Bold")
+    end
+    for candidate in tried do
+      if Os.exists(candidate .. extension) then
+        return candidate .. extension
+      end
+    end
+    return nil
+  end
+
+  static local fn gather(
+    folder: string,
+    depth: integer,
+    found: table<FontFamily>,
+    seen: table<string, boolean>
+  ) -> nil
+    -- A folder that is not there, or a file, has nothing in it: what
+    -- `Os.list` would fail on is not asked of it.
+    if not Fonts.isFolder(folder) then
+      return
+    end
+    local names: table<string> = {}
+    try
+      names = Os.list(folder)
+    catch e: string
+      return
+    end
+    Table.sort(names, fn(a: string, b: string) -> boolean
+      return a < b
+    end)
+    for name in names do
+      local path = folder .. "/" .. name
+      local lower = String.lower(name)
+      if String.ends(lower, ".ttf") or String.ends(lower, ".otf") then
+        local family = Fonts.familyOf(name)
+        if family != nil and seen[family!] == nil then
+          seen[family!] = true
+          Table.insert(found, FontFamily(family!, path, Fonts.boldOf(path)))
+        end
+      elseif depth > 0 and not String.starts(name, ".") and Fonts.isFolder(path) then
+        Fonts.gather(path, depth - 1, found, seen)
+      end
+    end
+  end
+
+  -- The family whose regular face the file `name` is, or nil when it is
+  -- another weight or slant, or a variable font.
+  static fn familyOf(name: string) -> string?
+    if String.contains(name, "[") then
+      return nil
+    end
+    local dot = Fonts.lastIndex(name, ".")
+    if dot == nil then
+      return nil
+    end
+    local stem = String.sub(name, 1, dot! - 1)
+    -- `DejaVuSans.common.ttf`: the part of a font Shine starts with,
+    -- beside the whole one, not a family of its own.
+    if String.contains(stem, ".") then
+      return nil
+    end
+    if String.ends(stem, "-Regular") then
+      stem = String.sub(stem, 1, String.len(stem) - 8)
+    elseif String.ends(stem, "-R") then
+      stem = String.sub(stem, 1, String.len(stem) - 2)
+    elseif String.contains(stem, "-") then
+      return nil
+    end
+    return Fonts.spaced(stem)
+  end
+
+  -- `FiraCodeNerdFontMono` as `FiraCode Nerd Font Mono`: words parted
+  -- where a capital follows a small letter, then the few names written
+  -- otherwise put back (`spelled`).
+  static fn spaced(stem: string) -> string
+    local out = ""
+    local before = ""
+    for i = 1, String.len(stem) do
+      local ch = String.sub(stem, i, i)
+      local capital = ch >= "A" and ch <= "Z"
+      local small = before >= "a" and before <= "z"
+      if capital and small then
+        out = out .. " "
+      end
+      out = out .. ch
+      before = ch
+    end
+    for wrong, right in Fonts.spelled do
+      out = String.replace(out, wrong, right)
+    end
+    return out
+  end
+
+  -- A folder, or a link to one (`/usr/share/fonts/truetype/…` often is).
+  static local fn isFolder(path: string) -> boolean
+    local info = Os.fsInfo(path)
+    if info == nil then
+      return false
+    end
+    if info!.kind == FsKind.Dir then
+      return true
+    end
+    return info!.kind == FsKind.Symlink and Os.exists(path .. "/.")
+  end
+
+  static local fn lastIndex(text: string, mark: string) -> integer?
+    local at: integer? = nil
+    local next = 1
+    while true do
+      local start, stop = String.find(text, mark, next)
+      if start == nil then
+        return at
+      end
+      at = start
+      next = start! + 1
+    end
+    return at
+  end
+end

@@ -97,7 +97,10 @@ export class Preferences
       "dock = " .. tostring(options.dock),
       "scale = " .. tostring(options.scale),
       "accent = " .. options.accent,
+      "theme = " .. options.theme,
+      "appearance = " .. options.appearance,
       "corners = " .. tostring(options.corners),
+      "font = " .. options.font,
       "wallpaper = " .. options.wallpaper,
       "pointerSpeed = " .. tostring(options.pointerSpeed),
       "scrollSpeed = " .. tostring(options.scrollSpeed),
@@ -119,6 +122,42 @@ export class Preferences
       "keyboardLayouts = " .. options.keyboardLayouts,
       "focusFollowsPointer = " .. tostring(options.focusFollowsPointer),
       "modKey = " .. options.modKey,
+      "dimOnBattery = " .. tostring(options.dimOnBattery),
+      "powerSaving = " .. options.powerSaving,
+      "lidAction = " .. options.lidAction,
+      "powerButton = " .. options.powerButton,
+      "reduceMotion = " .. tostring(options.reduceMotion),
+      "reduceTransparency = " .. tostring(options.reduceTransparency),
+      "glassBlur = " .. tostring(options.glassBlur),
+      "glassTint = " .. tostring(options.glassTint),
+      "lockBlur = " .. tostring(options.lockBlur),
+      "windowShadows = " .. tostring(options.windowShadows),
+      "shadowSize = " .. options.shadowSize,
+      "animationSpeed = " .. options.animationSpeed,
+      "clock24 = " .. tostring(options.clock24),
+      "keyRepeatDelay = " .. tostring(options.keyRepeatDelay),
+      "keyRepeatInterval = " .. tostring(options.keyRepeatInterval),
+      "doubleClickTime = " .. tostring(options.doubleClickTime),
+      "alertVolume = " .. tostring(options.alertVolume),
+      "volumeFeedback = " .. tostring(options.volumeFeedback),
+      "loginApps = " .. options.loginApps,
+      "outerGaps = " .. tostring(options.outerGaps),
+      "smartGaps = " .. tostring(options.smartGaps),
+      "titleDoubleClick = " .. options.titleDoubleClick,
+      "cascadeWindows = " .. tostring(options.cascadeWindows),
+      "keepOnScreen = " .. tostring(options.keepOnScreen),
+      "snapWindows = " .. tostring(options.snapWindows),
+      "menuBarTitle = " .. tostring(options.menuBarTitle),
+      "dockSize = " .. options.dockSize,
+      "dockAutohide = " .. tostring(options.dockAutohide),
+      "minimiseIntoApp = " .. tostring(options.minimiseIntoApp),
+      "dockApps = " .. options.dockApps,
+      "dockKept = " .. options.dockKept,
+      "linuxApps = " .. tostring(options.linuxApps),
+      "dateFormat = " .. options.dateFormat,
+      "firstWeekday = " .. options.firstWeekday,
+      "doNotDisturb = " .. tostring(options.doNotDisturb),
+      "noticeSeconds = " .. tostring(options.noticeSeconds),
     }
     local names = Table.keys(options.shortcuts)
     Table.sort(names, fn(a: string, b: string) -> boolean
@@ -162,8 +201,14 @@ export class Preferences
         options.scale = (value as float?) ?? options.scale
       case "accent" then
         options.accent = value
+      case "theme" then
+        options.theme = value
+      case "appearance" then
+        options.appearance = value
       case "corners" then
         options.corners = (value as float?) ?? options.corners
+      case "font" then
+        options.font = value
       case "wallpaper" then
         options.wallpaper = value
       case "pointerSpeed" then
@@ -202,6 +247,78 @@ export class Preferences
         options.focusFollowsPointer = value == "true"
       case "modKey" then
         options.modKey = value
+      case "dimOnBattery" then
+        options.dimOnBattery = value == "true"
+      case "powerSaving" then
+        options.powerSaving = value
+      case "lidAction" then
+        options.lidAction = value
+      case "powerButton" then
+        options.powerButton = value
+      case "reduceMotion" then
+        options.reduceMotion = value == "true"
+      case "reduceTransparency" then
+        options.reduceTransparency = value == "true"
+      case "glassBlur" then
+        options.glassBlur = (value as float?) ?? options.glassBlur
+      case "glassTint" then
+        options.glassTint = (value as float?) ?? options.glassTint
+      case "lockBlur" then
+        options.lockBlur = value == "true"
+      case "windowShadows" then
+        options.windowShadows = value == "true"
+      case "shadowSize" then
+        options.shadowSize = value
+      case "animationSpeed" then
+        options.animationSpeed = value
+      case "clock24" then
+        options.clock24 = value == "true"
+      case "keyRepeatDelay" then
+        options.keyRepeatDelay = (value as float?) ?? options.keyRepeatDelay
+      case "keyRepeatInterval" then
+        options.keyRepeatInterval = (value as float?) ?? options.keyRepeatInterval
+      case "doubleClickTime" then
+        options.doubleClickTime = (value as float?) ?? options.doubleClickTime
+      case "alertVolume" then
+        options.alertVolume = Math.clamp((value as integer?) ?? 50, 0, 100)
+      case "volumeFeedback" then
+        options.volumeFeedback = value == "true"
+      case "loginApps" then
+        options.loginApps = value
+      case "outerGaps" then
+        options.outerGaps = value == "true"
+      case "smartGaps" then
+        options.smartGaps = value == "true"
+      case "titleDoubleClick" then
+        options.titleDoubleClick = value
+      case "cascadeWindows" then
+        options.cascadeWindows = value == "true"
+      case "keepOnScreen" then
+        options.keepOnScreen = value == "true"
+      case "snapWindows" then
+        options.snapWindows = value == "true"
+      case "menuBarTitle" then
+        options.menuBarTitle = value == "true"
+      case "dockSize" then
+        options.dockSize = value
+      case "dockAutohide" then
+        options.dockAutohide = value == "true"
+      case "minimiseIntoApp" then
+        options.minimiseIntoApp = value == "true"
+      case "dockApps" then
+        options.dockApps = value
+      case "dockKept" then
+        options.dockKept = value
+      case "linuxApps" then
+        options.linuxApps = value == "true"
+      case "dateFormat" then
+        options.dateFormat = value
+      case "firstWeekday" then
+        options.firstWeekday = value
+      case "doNotDisturb" then
+        options.doNotDisturb = value == "true"
+      case "noticeSeconds" then
+        options.noticeSeconds = Math.clamp((value as integer?) ?? 5, 2, 30)
       case _ then nil
     end
   end

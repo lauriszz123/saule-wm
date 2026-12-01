@@ -1,0 +1,497 @@
+-- The look the whole desktop shares, as Settings' Appearance chooses it:
+-- a theme ("modern", "aqua" or "retro") and an accent colour. The themes
+-- are the window manager's; every app draws in the one chosen: its
+-- colours are read from here rather than written into the app, and when
+-- the person changes the look, every open app follows.
+--
+-- The window manager writes the look to a small file (named in
+-- `SAULE_LOOK`, which every app it starts is given): `theme NAME`,
+-- `mode light|dark`, `corners PIXELS`, `accent R G B` and, when one was
+-- chosen, `font PATH`: the system's typeface, which uikit draws every
+-- app's text in (`TextStyle.systemFace`). An app reads it when it first
+-- asks (`listen`), and
+-- again four times a second, through uikit's `AppLoop.watch`: a change
+-- brings the new colours in, tells the app, and has uikit build and draw
+-- the whole window again. Without the file (a program run on its own)
+-- the look is Modern with a blue accent.
+--
+-- uikit's own controls are given the colours too, through its `Colors`,
+-- which its `ThemeData` is made from.
+--
+-- The colours are named for what they are used for, the same in every
+-- theme:
+--
+--   window     what a window is filled with
+--   sidebar    a sidebar beside it, a little apart from it
+--   bar        a toolbar across the top
+--   card       a group of rows, on the window
+--   sheet      a panel of its own over the window (a dialog, a popup):
+--              solid
+--   page       where a document is written or read: solid
+--   hairline   a line between bars and the window
+--   rule       a line between rows
+--   edge       a card's or a field's outline
+--   stripe     every other row of a long list
+--   text, dimText, faintText
+--   accent     the chosen accent colour
+--   chosen     what is selected, under its text
+--   button, buttonOn   a plain button, and pressed or on
+--   well       inside a text field
+--   screen     a shade over the window behind a sheet
+--   warning, danger, link
+
+import shine
+from uikit import AppLoop, Color, Colors, TextStyle
+
+export class SystemLook
+  static name: string = "modern"
+  static light: boolean = false
+
+  -- Whether the theme's windows have fine stripes, as Aqua's do.
+  static pinstripes: boolean = false
+
+  -- How round corners are, as a share of the Modern look's.
+  static roundness: float = 1.0
+
+  -- How round corners are as Appearance sets them, in pixels, 8 being
+  -- what the apps' own sizes were made for (`corner`).
+  static corners: float = 8.0
+
+  -- A corner `radius` an app was drawn with, as round as the theme and
+  -- Appearance make it now: retro nearly square, whatever is chosen.
+  static fn corner(radius: float) -> float
+    if SystemLook.name == "retro" then
+      return Math.min(radius, 2.0)
+    end
+    return radius * SystemLook.roundness * SystemLook.corners / 8.0
+  end
+
+  static fn useCorners(corners: float) -> nil
+    SystemLook.corners = Math.clamp(corners, 0.0, 16.0)
+    Colors.roundness = SystemLook.corner(8.0) / 8.0
+  end
+
+  static window: Color = Color(0.15, 0.15, 0.17)
+  static sidebar: Color = Color(0.11, 0.11, 0.13)
+  static bar: Color = Color(0.19, 0.19, 0.21)
+  static card: Color = Color(1.0, 1.0, 1.0, 0.06)
+  static sheet: Color = Color(0.17, 0.17, 0.19)
+  static page: Color = Color(0.13, 0.13, 0.15)
+  static hairline: Color = Color(0.0, 0.0, 0.0, 0.45)
+  static rule: Color = Color(1.0, 1.0, 1.0, 0.09)
+  static edge: Color = Color(1.0, 1.0, 1.0, 0.14)
+  static stripe: Color = Color(1.0, 1.0, 1.0, 0.03)
+  static text: Color = Color(0.95, 0.95, 0.97)
+  static dimText: Color = Color(1.0, 1.0, 1.0, 0.55)
+  static faintText: Color = Color(1.0, 1.0, 1.0, 0.25)
+  static accent: Color = Color(0.25, 0.48, 0.90)
+  static chosen: Color = Color(0.25, 0.48, 0.90)
+  static button: Color = Color(1.0, 1.0, 1.0, 0.10)
+  static buttonOn: Color = Color(1.0, 1.0, 1.0, 0.26)
+  static well: Color = Color(0.0, 0.0, 0.0, 0.25)
+  static screen: Color = Color(0.0, 0.0, 0.0, 0.35)
+  static warning: Color = Color(1.0, 0.72, 0.42)
+  static danger: Color = Color(0.86, 0.30, 0.30)
+  static link: Color = Color(0.45, 0.66, 1.0)
+
+  static local loaded: boolean = false
+  static local said: string = ""
+  static local lookedAt: float = -10.0
+  -- The look file's time and length when it was last read, and when
+  -- that was (`Os.time`): see `poll`.
+  static local stamp: string = ""
+  static local readWall: integer = 0
+  static local listeners: table<fn() -> nil> = {}
+
+  -- `heard` is called whenever the look changes (and once now), to
+  -- bring an app's own colours along: see the top of the file.
+  static fn listen(heard: fn() -> nil) -> nil
+    SystemLook.load()
+    if #SystemLook.listeners == 0 then
+      AppLoop.watch(fn() -> boolean
+        return SystemLook.poll(Timer.getTime())
+      end)
+    end
+    Table.insert(SystemLook.listeners, heard)
+    heard()
+  end
+
+  -- Read the look, if it has not been yet.
+  static fn load() -> nil
+    if SystemLook.loaded then
+      return
+    end
+
+    SystemLook.loaded = true
+    SystemLook.take(SystemLook.read())
+  end
+
+  -- Four times a second (`now` is the clock): whether the look changed
+  -- since it was last read; if it did, its colours are in and the app
+  -- has been told.
+  static fn poll(now: float) -> boolean
+    SystemLook.load()
+
+    if now - SystemLook.lookedAt < 0.25 then
+      return false
+    end
+
+    SystemLook.lookedAt = now
+
+    -- Read only when the file says it may have changed: its time (whole
+    -- seconds) or its length moved since it was last read, or it was last
+    -- read in the second it was written or the next, when a second change
+    -- may have come after the read without moving either. Reading it four
+    -- times a second, in every app, was a part of each frame they drew.
+    local modified: integer = -1
+    local length: integer = -1
+    local path: string? = Os.getenv("SAULE_LOOK")
+    if path != nil and path! != "" then
+      local info = Os.fsInfo(path!)
+      if info != nil then
+        modified = info!.modifiedAt ?? -1
+        length = info!.size
+      end
+    end
+    local stamp: string = tostring(modified) .. ":" .. tostring(length)
+    local settled: boolean = modified >= 0
+      and stamp == SystemLook.stamp
+      and SystemLook.readWall - modified >= 2
+    if settled then
+      return false
+    end
+    SystemLook.stamp = stamp
+    SystemLook.readWall = Os.time()
+    local text: string = SystemLook.read()
+
+    if text == SystemLook.said then
+      return false
+    end
+
+    SystemLook.take(text)
+
+    for heard: fn() -> nil in SystemLook.listeners do
+      heard()
+    end
+
+    return true
+  end
+
+  -- What the window manager wrote, or "" where nothing was.
+  static local fn read() -> string
+    local path: string? = Os.getenv("SAULE_LOOK")
+
+    if path == nil or path! == "" then
+      return ""
+    end
+
+    local file = Io.open(path!, IoMode.Read)
+
+    if file == nil then
+      return ""
+    end
+
+    local text: string = file!.read("a") ?? ""
+    file!.close()
+
+    return text
+  end
+
+  -- Take the look `text` says: its theme, then its accent over it.
+  static local fn take(text: string) -> nil
+    SystemLook.said = text
+    local theme: string = "modern"
+    local dark: boolean = true
+    local corners: float = 8.0
+    local accent: Color? = nil
+    local font: string = ""
+
+    for line: string in String.split(text, "\n") do
+      local words: table<string> = String.split(String.trim(line), " ")
+
+      if words[1] == "font" and #words >= 2 then
+        font = String.trim(String.sub(String.trim(line), 6))
+      elseif words[1] == "theme" and #words >= 2 then
+        theme = words[2]!
+      elseif words[1] == "mode" and #words >= 2 then
+        dark = words[2]! != "light"
+      elseif words[1] == "corners" and #words >= 2 then
+        corners = (words[2]! as float?) ?? 8.0
+      elseif words[1] == "accent" and #words >= 4 then
+        local r: float? = words[2]! as float?
+        local g: float? = words[3]! as float?
+        local b: float? = words[4]! as float?
+
+        if r != nil and g != nil and b != nil then
+          accent = Color(r!, g!, b!)
+        end
+      end
+    end
+
+    SystemLook.use(theme, dark, accent ?? Color(0.25, 0.48, 0.90))
+    SystemLook.useCorners(corners)
+    SystemLook.useFont(font)
+  end
+
+  -- The system's typeface: the font file at `path`, or "" for the one
+  -- the engine has. Every style without a face of its own is drawn in it.
+  static font: string = ""
+
+  static fn useFont(path: string) -> nil
+    SystemLook.font = path
+    if path == "" then
+      TextStyle.systemFace = nil
+    else
+      TextStyle.systemFace = path
+    end
+  end
+
+  -- Use theme `name`, light or `dark`, with `accent`: for a program that
+  -- chooses its own (the window manager, which writes the file the others
+  -- read).
+  static fn use(name: string, dark: boolean, accent: Color) -> nil
+    SystemLook.loaded = true
+    SystemLook.light = not dark
+
+    match name
+      case "aqua" then SystemLook.aqua(dark)
+      case "retro" then SystemLook.retro(dark)
+      case _ then SystemLook.modern(dark)
+    end
+
+    -- The accents are made to stand out on dark; on a light look they
+    -- are a little deeper, to stand out there.
+    local deep: Color = accent
+
+    if SystemLook.light then
+      deep = Color(accent.r * 0.78, accent.g * 0.78, accent.b * 0.82)
+    end
+
+    SystemLook.accent = deep
+
+    if SystemLook.light then
+      SystemLook.chosen = deep.withAlpha(0.30)
+    else
+      SystemLook.chosen = deep
+    end
+
+    -- uikit's own controls, where an app gives them no theme of its own.
+    Colors.surface = SystemLook.window
+    Colors.surfaceLight = SystemLook.bar
+    Colors.border = SystemLook.edge
+    Colors.text = SystemLook.text
+    Colors.textMuted = SystemLook.dimText
+    Colors.primary = deep
+    Colors.roundness = SystemLook.corner(8.0) / 8.0
+  end
+
+  -- Each theme, light or dark (`palette` sets them all).
+
+  -- Glass and soft corners: the look Saule Linux had first.
+  static local fn modern(dark: boolean) -> nil
+    SystemLook.name = "modern"
+    SystemLook.roundness = 1.0
+    SystemLook.pinstripes = false
+    if dark then
+      SystemLook.palette(
+        Color(0.15, 0.15, 0.17),
+        Color(0.11, 0.11, 0.13),
+        Color(0.19, 0.19, 0.21),
+        Color(1.0, 1.0, 1.0, 0.06),
+        Color(0.17, 0.17, 0.19),
+        Color(0.13, 0.13, 0.15),
+        Color(0.0, 0.0, 0.0, 0.45),
+        Color(1.0, 1.0, 1.0, 0.09),
+        Color(1.0, 1.0, 1.0, 0.14),
+        Color(1.0, 1.0, 1.0, 0.03),
+        Color(0.95, 0.95, 0.97),
+        Color(1.0, 1.0, 1.0, 0.55),
+        Color(1.0, 1.0, 1.0, 0.25),
+        Color(1.0, 1.0, 1.0, 0.1),
+        Color(1.0, 1.0, 1.0, 0.26),
+        Color(0.0, 0.0, 0.0, 0.25),
+        Color(0.0, 0.0, 0.0, 0.35),
+        Color(1.0, 0.72, 0.42),
+        Color(0.86, 0.3, 0.3),
+        Color(0.45, 0.66, 1.0)
+      )
+    else
+      SystemLook.palette(
+        Color(0.96, 0.96, 0.97),
+        Color(0.91, 0.91, 0.93),
+        Color(0.94, 0.94, 0.95),
+        Color(1.0, 1.0, 1.0, 0.9),
+        Color(0.98, 0.98, 0.99),
+        Color(1.0, 1.0, 1.0),
+        Color(0.0, 0.0, 0.0, 0.15),
+        Color(0.0, 0.0, 0.0, 0.08),
+        Color(0.0, 0.0, 0.0, 0.12),
+        Color(0.0, 0.0, 0.0, 0.03),
+        Color(0.1, 0.1, 0.12),
+        Color(0.0, 0.0, 0.0, 0.52),
+        Color(0.0, 0.0, 0.0, 0.26),
+        Color(0.0, 0.0, 0.0, 0.06),
+        Color(0.0, 0.0, 0.0, 0.14),
+        Color(1.0, 1.0, 1.0),
+        Color(0.0, 0.0, 0.0, 0.2),
+        Color(0.78, 0.42, 0.04),
+        Color(0.8, 0.16, 0.16),
+        Color(0.1, 0.36, 0.8)
+      )
+    end
+  end
+
+  -- Glossy: pale grey windows, white cards and fields, blue-tinted
+  -- sidebars, rows striped pale blue; dark, the same in graphite.
+  static local fn aqua(dark: boolean) -> nil
+    SystemLook.name = "aqua"
+    SystemLook.roundness = 1.0
+    SystemLook.pinstripes = true
+    if dark then
+      SystemLook.palette(
+        Color(0.17, 0.18, 0.2),
+        Color(0.13, 0.15, 0.19),
+        Color(0.22, 0.23, 0.26),
+        Color(1.0, 1.0, 1.0, 0.07),
+        Color(0.2, 0.21, 0.24),
+        Color(0.12, 0.13, 0.15),
+        Color(0.0, 0.0, 0.0, 0.5),
+        Color(1.0, 1.0, 1.0, 0.09),
+        Color(1.0, 1.0, 1.0, 0.16),
+        Color(0.45, 0.66, 1.0, 0.06),
+        Color(0.94, 0.95, 0.97),
+        Color(1.0, 1.0, 1.0, 0.58),
+        Color(1.0, 1.0, 1.0, 0.28),
+        Color(1.0, 1.0, 1.0, 0.1),
+        Color(1.0, 1.0, 1.0, 0.26),
+        Color(0.0, 0.0, 0.0, 0.3),
+        Color(0.0, 0.0, 0.0, 0.4),
+        Color(1.0, 0.72, 0.42),
+        Color(0.92, 0.36, 0.36),
+        Color(0.5, 0.7, 1.0)
+      )
+    else
+      SystemLook.palette(
+        Color(0.93, 0.93, 0.94),
+        Color(0.85, 0.88, 0.92),
+        Color(0.86, 0.86, 0.88),
+        Color(1.0, 1.0, 1.0, 0.85),
+        Color(0.97, 0.97, 0.98),
+        Color(1.0, 1.0, 1.0),
+        Color(0.0, 0.0, 0.0, 0.22),
+        Color(0.0, 0.0, 0.0, 0.08),
+        Color(0.0, 0.0, 0.0, 0.16),
+        Color(0.25, 0.48, 0.9, 0.06),
+        Color(0.08, 0.08, 0.1),
+        Color(0.0, 0.0, 0.0, 0.55),
+        Color(0.0, 0.0, 0.0, 0.28),
+        Color(0.0, 0.0, 0.0, 0.06),
+        Color(0.0, 0.0, 0.0, 0.16),
+        Color(1.0, 1.0, 1.0),
+        Color(0.0, 0.0, 0.0, 0.2),
+        Color(0.78, 0.42, 0.04),
+        Color(0.8, 0.16, 0.16),
+        Color(0.1, 0.36, 0.8)
+      )
+    end
+  end
+
+  -- Square and plain, black lines and text, nothing see-through: the
+  -- desktop computers of the early nineties; dark, white on black.
+  static local fn retro(dark: boolean) -> nil
+    SystemLook.name = "retro"
+    SystemLook.roundness = 0.25
+    SystemLook.pinstripes = false
+    if dark then
+      SystemLook.palette(
+        Color(0.12, 0.12, 0.12),
+        Color(0.18, 0.18, 0.18),
+        Color(0.22, 0.22, 0.22),
+        Color(0.16, 0.16, 0.16),
+        Color(0.2, 0.2, 0.2),
+        Color(0.1, 0.1, 0.1),
+        Color(1.0, 1.0, 1.0, 0.7),
+        Color(1.0, 1.0, 1.0, 0.2),
+        Color(1.0, 1.0, 1.0, 0.6),
+        Color(1.0, 1.0, 1.0, 0.04),
+        Color(1.0, 1.0, 1.0),
+        Color(1.0, 1.0, 1.0, 0.65),
+        Color(1.0, 1.0, 1.0, 0.35),
+        Color(1.0, 1.0, 1.0, 0.1),
+        Color(1.0, 1.0, 1.0, 0.26),
+        Color(0.0, 0.0, 0.0),
+        Color(0.0, 0.0, 0.0, 0.45),
+        Color(1.0, 0.72, 0.42),
+        Color(1.0, 0.45, 0.45),
+        Color(0.55, 0.7, 1.0)
+      )
+    else
+      SystemLook.palette(
+        Color(1.0, 1.0, 1.0),
+        Color(0.9, 0.9, 0.9),
+        Color(0.87, 0.87, 0.87),
+        Color(1.0, 1.0, 1.0),
+        Color(0.93, 0.93, 0.93),
+        Color(1.0, 1.0, 1.0),
+        Color(0.0, 0.0, 0.0, 0.8),
+        Color(0.0, 0.0, 0.0, 0.25),
+        Color(0.0, 0.0, 0.0, 0.7),
+        Color(0.0, 0.0, 0.0, 0.04),
+        Color(0.0, 0.0, 0.0),
+        Color(0.0, 0.0, 0.0, 0.62),
+        Color(0.0, 0.0, 0.0, 0.35),
+        Color(0.0, 0.0, 0.0, 0.08),
+        Color(0.0, 0.0, 0.0, 0.22),
+        Color(1.0, 1.0, 1.0),
+        Color(0.0, 0.0, 0.0, 0.25),
+        Color(0.6, 0.3, 0.0),
+        Color(0.7, 0.0, 0.0),
+        Color(0.0, 0.0, 0.7)
+      )
+    end
+  end
+
+  static local fn palette(
+    window: Color,
+    sidebar: Color,
+    bar: Color,
+    card: Color,
+    sheet: Color,
+    page: Color,
+    hairline: Color,
+    rule: Color,
+    edge: Color,
+    stripe: Color,
+    text: Color,
+    dimText: Color,
+    faintText: Color,
+    button: Color,
+    buttonOn: Color,
+    well: Color,
+    screen: Color,
+    warning: Color,
+    danger: Color,
+    link: Color
+  ) -> nil
+    SystemLook.window = window
+    SystemLook.sidebar = sidebar
+    SystemLook.bar = bar
+    SystemLook.card = card
+    SystemLook.sheet = sheet
+    SystemLook.page = page
+    SystemLook.hairline = hairline
+    SystemLook.rule = rule
+    SystemLook.edge = edge
+    SystemLook.stripe = stripe
+    SystemLook.text = text
+    SystemLook.dimText = dimText
+    SystemLook.faintText = faintText
+    SystemLook.button = button
+    SystemLook.buttonOn = buttonOn
+    SystemLook.well = well
+    SystemLook.screen = screen
+    SystemLook.warning = warning
+    SystemLook.danger = danger
+    SystemLook.link = link
+  end
+end

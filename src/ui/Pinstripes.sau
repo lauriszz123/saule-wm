@@ -1,0 +1,43 @@
+-- Fine stripes across a box, a line every other pixel: the aqua theme's
+-- title bars, menu bar and Dock (`Palette.stripes`, clear in the others,
+-- where this draws nothing).
+
+import shine
+from uikit import *
+from Palette import Palette
+
+export class Pinstripes extends View
+  fn init(key: string? = nil)
+    self.super(key)
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    Pinstripes.draw(x, y, el.size.width, el.size.height)
+  end
+
+  -- Across the box at (`x`, `y`), `w` by `h`; its top corners `round`,
+  -- the stripes kept inside their curves.
+  static fn draw(x: float, y: float, w: float, h: float, round: float = 0.0) -> nil
+    local c = Palette.stripes
+    if c.a <= 0.0 or w <= 0.0 or h <= 0.0 then
+      return
+    end
+    c.apply()
+    local at = Math.floor(y) as float
+    while at < y + h do
+      -- Inside a corner's curve, in from the side as far as it is.
+      local inset = 0.0
+      local up = at + 0.5 - y
+      if up < round then
+        local d = round - up
+        inset = round - Math.sqrt(Math.max(round * round - d * d, 0.0))
+      end
+      Graphics.rectangle("fill", x + inset, at, w - 2.0 * inset, 1.0)
+      at += 2.0
+    end
+  end
+end

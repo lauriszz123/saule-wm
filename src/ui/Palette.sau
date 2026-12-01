@@ -1,7 +1,7 @@
 -- The window manager's colours and sizes, in one place.
 
 from uikit import Color
-from "wmapi" import Presets, Rgba
+from "wmapi" import Fonts, Presets, Rgba, SystemLook
 
 export class Palette
   -- The accent and the wallpaper, by name (see wmapi's `Presets`): what
@@ -51,6 +51,39 @@ export class Palette
   static zoomButton: Color = Color(0.16, 0.79, 0.25)
   static idleButton: Color = Color(1.0, 1.0, 1.0, 0.22)
   static buttonSize: float = 12.0
+
+  -- How high the band of lines across a retro title bar is, which its
+  -- title and boxes stand clear of.
+  static retroBand: float = 15.0
+
+  -- A typeface with heavier strokes, for retro titles: the system's own
+  -- where it is found, else nil, and the title is drawn as others are.
+  static local boldFaces: table<string> = {
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+  }
+  static local boldLooked: boolean = false
+  static local boldPath: string? = nil
+
+  static fn boldFace() -> string?
+    -- The chosen typeface's own bold, where it has one.
+    if SystemLook.font != "" then
+      local bold = Fonts.boldOf(SystemLook.font)
+      if bold != nil then
+        return bold
+      end
+    end
+    if not Palette.boldLooked then
+      Palette.boldLooked = true
+      for path in Palette.boldFaces do
+        if Palette.boldPath == nil and Os.exists(path) then
+          Palette.boldPath = path
+        end
+      end
+    end
+    return Palette.boldPath
+  end
   static floatShadow: float = 0.30
 
   -- Resize mode's pill in the status bar: warm, so it is not mistaken for
@@ -106,6 +139,20 @@ export class Palette
 
   -- Use the accent called `name`: the lit workspace, the focused window's
   -- outline and the launcher's pick.
+  -- A title bar's colour: the window with the keyboard's takes a tint of
+  -- the accent in the retro theme, as the window colour of those
+  -- computers did (its lines and outline are black, the rest grey).
+  static fn titleFill(lit: boolean) -> Color
+    if Palette.theme != "retro" or not lit then
+      return Palette.titleBar
+    end
+    local share = 0.28
+    if Palette.dark then
+      share = 0.40
+    end
+    return Palette.blend(Palette.titleBar, Palette.accent, share)
+  end
+
   static fn useAccent(name: string) -> nil
     local preset = Presets.find(Presets.accents, name)
     Palette.accentName = preset.name
@@ -113,10 +160,262 @@ export class Palette
     Palette.focusOutline = Palette.accent
   end
 
+  -- Settings' "Reduce motion": windows and menus appear, go and move
+  -- without moving there (see `WindowMotion`, `Transition`).
+  static reduceMotion: boolean = false
+
+  -- Settings' "Reduce transparency": the bar, the Dock and every panel
+  -- solid, not frosted glass: no blur, and tints that cover. What each
+  -- is as glass is kept to go back to.
+  static reduceTransparency: boolean = false
+
+  -- The glass, as Settings' Appearance sets it: how far what is behind a
+  -- panel is blurred, in pixels (the bar a little less), and how much of
+  -- the panels' dark tint covers it, 0 to 1 (the bar a little less);
+  -- whether the lock screen's wallpaper is softened.
+  static glassBlur: float = 30.0
+  static glassTint: float = 0.55
+  static lockSoftened: boolean = true
+
+  -- The theme (Settings' Appearance), by name: "modern", "aqua" or
+  -- "retro". The window manager's own colours follow it here, and every
+  -- app's through uikit's `SystemLook`, which is told it too.
+  static theme: string = "modern"
+
+  -- How round windows' corners were chosen to be: what `radius` is but
+  -- where the theme keeps them square.
+  static cornersChosen: float = 8.0
+
+  -- What the glass of the bar and the panels is tinted with, and what
+  -- covers them where they are solid; and whether the theme has no glass
+  -- at all.
+  static local barBase: Color = Color(0.06, 0.06, 0.10)
+  static local panelBase: Color = Color(0.11, 0.11, 0.14)
+  static local solidBar: Color = Color(0.13, 0.13, 0.16, 1.0)
+  static local solidPanel: Color = Color(0.16, 0.16, 0.19, 1.0)
+  static local glassless: boolean = false
+
+  -- Light or dark (Settings' Appearance), and the stripes and the
+  -- window furniture each theme draws its own way (see `TitleBar`,
+  -- `WindowButton`, `Pinstripes`).
+  static dark: boolean = true
+  static stripes: Color = Color(1.0, 1.0, 1.0, 0.0)
+
+  static fn useTheme(name: string, dark: boolean, accent: Color) -> nil
+    Palette.theme = "modern"
+    if name == "aqua" or name == "retro" then
+      Palette.theme = name
+    end
+    Palette.dark = dark
+    Palette.glassless = Palette.theme == "retro"
+
+    -- What is written on the bar, the Dock and menus, and the lines and
+    -- fills round them.
+    if dark then
+      Palette.text = Color(1.0, 1.0, 1.0)
+      Palette.dimText = Color(1.0, 1.0, 1.0, 0.78)
+      Palette.workspace = Color(1.0, 1.0, 1.0, 0.16)
+      Palette.outline = Color(1.0, 1.0, 1.0, 0.22)
+      Palette.launcherOutline = Color(1.0, 1.0, 1.0, 0.16)
+      Palette.titleText = Color(1.0, 1.0, 1.0, 0.85)
+      Palette.windowBlank = Color(0.12, 0.12, 0.14)
+      Palette.idleButton = Color(1.0, 1.0, 1.0, 0.22)
+      Palette.badge = Color(1.0, 1.0, 1.0, 0.18)
+      Palette.confirmCancel = Color(1.0, 1.0, 1.0, 0.14)
+    else
+      Palette.text = Color(0.08, 0.08, 0.10)
+      Palette.dimText = Color(0.0, 0.0, 0.0, 0.62)
+      Palette.workspace = Color(0.0, 0.0, 0.0, 0.12)
+      Palette.outline = Color(0.0, 0.0, 0.0, 0.22)
+      Palette.launcherOutline = Color(0.0, 0.0, 0.0, 0.14)
+      Palette.titleText = Color(0.0, 0.0, 0.0, 0.80)
+      Palette.windowBlank = Color(0.93, 0.93, 0.94)
+      Palette.idleButton = Color(0.0, 0.0, 0.0, 0.18)
+      Palette.badge = Color(0.0, 0.0, 0.0, 0.10)
+      Palette.confirmCancel = Color(0.0, 0.0, 0.0, 0.08)
+    end
+
+    -- The glass of the bar and the panels (or what covers them where
+    -- there is none), and the windows' title bars.
+    if dark then
+      Palette.barBase = Color(0.06, 0.06, 0.10)
+      Palette.panelBase = Color(0.11, 0.11, 0.14)
+      Palette.solidBar = Color(0.13, 0.13, 0.16, 1.0)
+      Palette.solidPanel = Color(0.16, 0.16, 0.19, 1.0)
+      Palette.titleBar = Color(0.20, 0.20, 0.22)
+    else
+      Palette.barBase = Color(0.98, 0.98, 0.99)
+      Palette.panelBase = Color(0.95, 0.95, 0.96)
+      Palette.solidBar = Color(0.95, 0.95, 0.96, 1.0)
+      Palette.solidPanel = Color(0.93, 0.93, 0.94, 1.0)
+      Palette.titleBar = Color(0.90, 0.90, 0.91)
+    end
+    Palette.stripes = Color(1.0, 1.0, 1.0, 0.0)
+    Palette.closeButton = Color(1.0, 0.37, 0.34)
+    Palette.minimiseButton = Color(1.0, 0.74, 0.18)
+    Palette.zoomButton = Color(0.16, 0.79, 0.25)
+
+    if Palette.theme == "aqua" then
+      -- Fine stripes over the title bars, the menu bar and the Dock.
+      if dark then
+        Palette.titleBar = Color(0.24, 0.25, 0.28)
+        Palette.stripes = Color(1.0, 1.0, 1.0, 0.05)
+      else
+        Palette.titleBar = Color(0.91, 0.91, 0.92)
+        Palette.stripes = Color(1.0, 1.0, 1.0, 0.55)
+      end
+    elseif Palette.theme == "retro" then
+      -- Solid, square and outlined: black on white, or white on black.
+      if dark then
+        Palette.solidBar = Color(0.10, 0.10, 0.10, 1.0)
+        Palette.solidPanel = Color(0.18, 0.18, 0.18, 1.0)
+        Palette.titleBar = Color(0.22, 0.22, 0.22)
+        Palette.outline = Color(1.0, 1.0, 1.0, 0.85)
+        Palette.launcherOutline = Color(1.0, 1.0, 1.0, 0.85)
+        Palette.titleText = Color(1.0, 1.0, 1.0)
+        Palette.windowBlank = Color(0.12, 0.12, 0.12)
+      else
+        Palette.solidBar = Color(1.0, 1.0, 1.0, 1.0)
+        Palette.solidPanel = Color(0.87, 0.87, 0.87, 1.0)
+        Palette.titleBar = Color(0.87, 0.87, 0.87)
+        Palette.outline = Color(0.0, 0.0, 0.0, 0.9)
+        Palette.launcherOutline = Color(0.0, 0.0, 0.0, 0.9)
+        Palette.titleText = Color(0.0, 0.0, 0.0)
+        Palette.windowBlank = Color(1.0, 1.0, 1.0)
+      end
+    end
+    SystemLook.use(Palette.theme, dark, accent)
+  end
+
+  -- How round a panel's corners are (the Dock's, a menu's): `radius`;
+  -- only a little in the aqua theme, whose stripes run to the edges, and
+  -- nearly square in the retro one.
+  static fn round(radius: float) -> float
+    if Palette.theme == "retro" then
+      return Math.min(radius, 2.0)
+    end
+    if Palette.theme == "aqua" then
+      return Math.min(radius, 4.0)
+    end
+    return radius
+  end
+
+  static fn useLook(reduced: boolean, blur: float, tint: float, lockBlur: boolean) -> nil
+    Palette.reduceTransparency = reduced
+    Palette.glassBlur = Math.clamp(blur, 0.0, 40.0)
+    Palette.glassTint = Math.clamp(tint, 0.2, 0.9)
+    Palette.lockSoftened = lockBlur
+    Palette.glassSaturation = 1.0
+    if reduced or Palette.glassless then
+      Palette.barBlur = 0.0
+      Palette.barTint = Palette.solidBar
+      Palette.launcherBlur = 0.0
+      Palette.launcher = Palette.solidPanel
+      Palette.confirmScreenBlur = 0.0
+      Palette.lockWallpaperBlur = 0.0
+      return
+    end
+    -- Light glass is thicker: what is behind shows through less, so that
+    -- dark text on it can be read.
+    local share = Palette.glassTint
+    if Palette.theme == "aqua" then
+      share = Math.min(share + 0.25, 0.95)
+    end
+    local bar = Palette.barBase
+    local panel = Palette.panelBase
+    -- Modern glass takes the wallpaper's colour, and lifts the colour of
+    -- what shows through it, as frosted glass does: a plain grey or white
+    -- over a blur only greys it.
+    if Palette.theme == "modern" then
+      bar = Palette.glassOver(Palette.wallpaperTop, bar)
+      panel = Palette.glassOver(Palette.wallpaperLow, panel)
+      Palette.glassSaturation = 1.6
+    end
+    -- Light glass shows less through, so dark text on it reads; the
+    -- slider still runs it from clear to thick.
+    if not Palette.dark then
+      share = Math.min(0.30 + share * 0.75, 0.95)
+    end
+    Palette.barBlur = Palette.glassBlur * 2.0 / 3.0
+    Palette.barTint = Color(bar.r, bar.g, bar.b, share * 0.76)
+    Palette.launcherBlur = Palette.glassBlur
+    Palette.launcher = Color(panel.r, panel.g, panel.b, share)
+    Palette.confirmScreenBlur = 8.0
+    Palette.lockWallpaperBlur = 0.0
+    if Palette.lockSoftened then
+      Palette.lockWallpaperBlur = 10.0
+    end
+  end
+
+  -- Desktop & Windows, as Settings sets it: see `WmOptions` for each.
+  static outerGaps: boolean = true
+  static smartGaps: boolean = false
+  static titleDoubleClick: string = "zoom"
+  static cascadeWindows: boolean = true
+  static keepOnScreen: boolean = true
+  static snapWindows: boolean = true
+  static menuBarTitle: boolean = true
+
+  -- Windows' shadows: whether they have them, and how far they reach,
+  -- as a share of how far they do by default.
+  static shadows: boolean = true
+  static shadowReach: float = 1.0
+
+  -- How long every motion takes, as a share of its own length: 1.5
+  -- slower, 0.6 faster.
+  static motionPace: float = 1.0
+
+  -- How long a motion of `seconds` takes: at the pace chosen, or
+  -- (reduced) next to nothing, so that it is over at once.
+  static fn motion(seconds: float) -> float
+    if Palette.reduceMotion then
+      return 0.001
+    end
+    return seconds * Palette.motionPace
+  end
+
   -- Use the wallpaper called `name`, of any kind. `Wallpaper` sees the
   -- name change and draws it again.
   static fn useWallpaper(name: string) -> nil
-    Palette.wallpaperName = Presets.wallpaper(name).name
+    local preset = Presets.wallpaper(name)
+    Palette.wallpaperName = preset.name
+    -- What the glass takes its colour from: the top of the wallpaper for
+    -- the bar, its middle and foot for the Dock and the panels.
+    local c = preset.colours
+    if #c >= 3 then
+      Palette.wallpaperTop = Palette.blend(Palette.colour(c[1]!), Palette.colour(c[2]!), 0.35)
+      Palette.wallpaperLow = Palette.blend(Palette.colour(c[2]!), Palette.colour(c[3]!), 0.5)
+    end
+  end
+
+  -- The wallpaper's colours along its top and lower down (`useWallpaper`).
+  static wallpaperTop: Color = Color(0.30, 0.25, 0.50)
+  static wallpaperLow: Color = Color(0.45, 0.30, 0.50)
+
+  -- How much stronger than what is behind the glass its colours are.
+  static glassSaturation: float = 1.0
+
+  -- `a` and `b` mixed, `t` of the way to `b`.
+  static fn blend(a: Color, b: Color, t: float) -> Color
+    return Color(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t)
+  end
+
+  -- Glass for text in `Palette.dark` or light, coloured by `behind`: the
+  -- hue of the wallpaper, kept faint, at the lightness the text needs.
+  -- Light: nearly white with a breath of it. Dark: a deep shade of it.
+  static fn glassOver(behind: Color, neutral: Color) -> Color
+    local grey = behind.r * 0.2126 + behind.g * 0.7152 + behind.b * 0.0722
+    -- Its colour without its lightness, then laid over the neutral.
+    local hue = Color(behind.r - grey, behind.g - grey, behind.b - grey)
+    local share = 0.35
+    if Palette.dark then
+      share = 0.55
+    end
+    return Color(
+      Math.clamp(neutral.r + hue.r * share, 0.0, 1.0),
+      Math.clamp(neutral.g + hue.g * share, 0.0, 1.0),
+      Math.clamp(neutral.b + hue.b * share, 0.0, 1.0)
+    )
   end
 
   static fn colour(c: Rgba) -> Color

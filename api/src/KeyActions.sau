@@ -19,6 +19,9 @@ export class KeyActions
     KeyAction("forceQuit", "Force quit app"),
     KeyAction("layout", "Switch keyboard layout"),
     KeyAction("screenshot", "Take screenshot"),
+    KeyAction("screenshotScreen", "Screenshot of the entire screen"),
+    KeyAction("screenshotArea", "Screenshot of a selected area"),
+    KeyAction("screenshotTools", "Screenshot and recording options"),
     KeyAction("report", "Save system report to USB drive"),
     KeyAction("quit", "Quit window manager"),
   }

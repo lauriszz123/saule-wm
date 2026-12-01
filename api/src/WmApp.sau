@@ -42,6 +42,34 @@ export class WmApp
     end
   end
 
+  -- Show the screenshot toolbar (the Screenshot app's whole job).
+  static fn screenshotTools() -> nil
+    local wm = WmApp.connected()
+    if wm == nil then
+      return
+    end
+    try
+      wm!.screenshotTools()
+    catch e: string
+      WmApp.wm = nil
+    end
+  end
+
+  -- Ask the system about a drive, through the window manager (see
+  -- `WmSettings.driveRequest`). False where there is none to ask.
+  static fn askDrives(request: string) -> boolean
+    local wm = WmApp.connected()
+    if wm == nil then
+      return false
+    end
+    try
+      return wm!.driveRequest(request)
+    catch e: string
+      WmApp.wm = nil
+      return false
+    end
+  end
+
   -- Show a notification for a few seconds.
   static fn notify(title: string, body: string) -> nil
     local wm = WmApp.connected()

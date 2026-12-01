@@ -67,6 +67,26 @@ export class AppMenu extends View
           session.toggleFloating()
         end)
       )
+      local top = "Keep on Top"
+      if client!.onTop and not client!.pip then
+        top = "Stop Keeping on Top"
+      end
+      Table.insert(
+        items,
+        SystemMenu.item(top, {}, client!.resizable and not client!.pip, fn()
+          session.toggleOnTop()
+        end)
+      )
+      local pip = "Picture in Picture"
+      if client!.pip then
+        pip = "Exit Picture in Picture"
+      end
+      Table.insert(
+        items,
+        SystemMenu.item(pip, {}, client!.resizable, fn()
+          session.togglePip()
+        end)
+      )
       Table.insert(items, SystemMenu.separator())
       Table.insert(
         items,
@@ -89,6 +109,7 @@ export class AppMenu extends View
     local glass = Backdrop(
       child: list.padding(5.0),
       blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
       tint: Palette.launcher,
       radius: 8.0
     )

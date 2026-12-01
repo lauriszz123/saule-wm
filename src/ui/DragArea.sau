@@ -17,16 +17,21 @@ export class DragArea extends View
   onStart: DragStep
   onMove: DragStep
 
+  -- Where the pointer was let go, where that matters.
+  onEnd: DragStep?
+
   fn init(
     cursor: string,
     onStart: DragStep,
     onMove: DragStep,
+    onEnd: DragStep? = nil,
     key: string? = nil
   )
     self.super(key)
     self.cursor = cursor
     self.onStart = onStart
     self.onMove = onMove
+    self.onEnd = onEnd
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
@@ -68,6 +73,10 @@ export class DragArea extends View
           return false
         end
         data.dragging = false
+        local ended = self.onEnd
+        if ended != nil then
+          ended!(el, event.x, event.y)
+        end
         return true
 
       case _ then

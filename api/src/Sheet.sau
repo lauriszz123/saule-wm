@@ -1,0 +1,87 @@
+-- A sheet, as a Mac's: a card over the dimmed window, holding a question
+-- or a small form. Nothing behind it is pressed, right-clicked or
+-- scrolled while it is up, and Escape is its Cancel. In the desktop's
+-- look (`SystemLook`), whatever the theme.
+--
+--   Sheet(form, onCancel, width: 360.0)
+--
+-- `Alert` is the sheet that asks a question with buttons.
+
+from uikit import *
+from SystemLook import SystemLook
+
+export class Sheet extends View
+  content: View
+  onCancel: Action
+
+  -- How wide the card is.
+  width: float
+
+  -- What Return does, where it does anything (a form's Done).
+  onReturn: Action?
+
+  -- Whether the window's own keys are held back while it is up, not
+  -- only the clicks: for a sheet with no field of its own to type in.
+  holdKeys: boolean
+
+  -- Whether a click on the dimmed window round it is Cancel too: for a
+  -- sheet of settings, which keeps what was changed either way.
+  cancelOutside: boolean
+
+  fn init(
+    content: View,
+    onCancel: Action,
+    width: float = 400.0,
+    onReturn: Action? = nil,
+    holdKeys: boolean = false,
+    cancelOutside: boolean = false,
+    key: string? = nil
+  )
+    self.super(key)
+    self.content = content
+    self.onCancel = onCancel
+    self.width = width
+    self.onReturn = onReturn
+    self.holdKeys = holdKeys
+    self.cancelOutside = cancelOutside
+  end
+
+  fn body(context: BuildContext) -> View
+    local onCancel = self.onCancel
+    local onReturn = self.onReturn
+    local holdKeys = self.holdKeys
+    local card = self.content.padding(18.0).background(
+      SystemLook.sheet,
+      SystemLook.corner(12.0),
+      border: SystemLook.edge
+    )
+    local nothing = fn()
+    end
+    local held = GestureArea(child: card.frame(width: self.width), onTap: nothing)
+    local over = held.centered().background(SystemLook.screen)
+    local keys = fn(e: KeyEvent) -> boolean
+      if e.key == "escape" then
+        onCancel()
+        return true
+      end
+      if e.key == "return" and onReturn != nil then
+        onReturn!()
+        return true
+      end
+      return holdKeys
+    end
+    local outside = nothing
+    if self.cancelOutside then
+      outside = onCancel
+    end
+    local behind = GestureArea(
+      child: over,
+      onTap: outside,
+      onSecondaryTap: nothing,
+      onScroll: fn(dx: float, dy: float) -> boolean
+        return true
+      end
+    )
+    return Focus(child: behind, modal: true, onKeyDown: keys)
+  end
+end

@@ -31,11 +31,22 @@ export class WmOptions
   -- that were minimised.
   dock: boolean = true
 
+  -- The look of the whole desktop and every app in it: "modern" (dark,
+  -- glass), "aqua" (light, glossy) or "retro" (grey and square).
+  theme: string = "modern"
+
+  -- Light or dark, whatever the theme: "light" or "dark".
+  appearance: string = "dark"
+
   -- The accent colour, by name: see `Presets.accents`.
   accent: string = "blue"
 
   -- How round windows' corners are.
   corners: float = 8.0
+
+  -- The system's typeface: a font file's path among the system's fonts
+  -- (`Fonts`), or "" for the one it comes with.
+  font: string = ""
 
   -- The wallpaper, by name: see `Presets.wallpapers`.
   wallpaper: string = "dusk"
@@ -80,6 +91,107 @@ export class WmOptions
   -- and whether what is on it is blurred a little as well.
   dimTo: integer = 30
   dimBlur: boolean = true
+
+  -- On a battery: the screen a little dimmer than plugged in; the
+  -- processor held to its slowest speed "never", "battery" (while on
+  -- one) or "always"; what closing the lid does, "sleep", "lock" or
+  -- "nothing"; and what the power button does, "ask" (Shut Down?),
+  -- "sleep", "shutdown" or "nothing".
+  dimOnBattery: boolean = true
+  powerSaving: string = "never"
+  lidAction: string = "sleep"
+  powerButton: string = "ask"
+
+  -- Windows open and close, and move between workspaces, without
+  -- moving; and the bar, the Dock and menus are solid rather than
+  -- frosted glass. Each also spares a slow graphics chip.
+  reduceMotion: boolean = false
+  reduceTransparency: boolean = false
+
+  -- The glass of the bar, the Dock and menus: how far what is behind is
+  -- blurred, in pixels, and how much of their tint covers it, 0.2 to
+  -- 0.9; whether the lock screen's wallpaper is softened; windows'
+  -- shadows, and how far they reach ("small", "medium", "large"); and
+  -- how fast things move ("slower", "normal", "faster").
+  glassBlur: float = 30.0
+  glassTint: float = 0.55
+  lockBlur: boolean = true
+  windowShadows: boolean = true
+  shadowSize: string = "medium"
+  animationSpeed: string = "normal"
+
+  -- The bar's clock: 24-hour ("14:05") or 12-hour ("2:05 PM").
+  clock24: boolean = true
+
+  -- How long a key is held before it repeats, and the time between
+  -- repeats, in seconds; and the longest two clicks can be apart and be
+  -- a double click. Every app is told them.
+  keyRepeatDelay: float = 0.25
+  keyRepeatInterval: float = 0.05
+  doubleClickTime: float = 0.4
+
+  -- How loud the system's own sounds are, 0 to 100, 0 for none: the
+  -- sound of a notification; and whether changing the volume with its
+  -- keys plays one, to hear how loud it now is.
+  alertVolume: integer = 50
+  volumeFeedback: boolean = true
+
+  -- Tiled: whether there is a gap at the screen's edges too, and none
+  -- round a window that is alone on its workspace.
+  outerGaps: boolean = true
+  smartGaps: boolean = false
+
+  -- Windowed: what double-clicking a title bar does ("zoom" to fill the
+  -- screen and back, "minimise", "nothing"); whether a new window opens
+  -- a step down from one already where it would go; and whether a
+  -- window is kept all inside the screen, or may be dragged partly off.
+  titleDoubleClick: string = "zoom"
+  cascadeWindows: boolean = true
+  keepOnScreen: boolean = true
+
+  -- Windowed: whether a window dragged by its title bar to the left or
+  -- right edge of the screen fills that half, and to the top, all of it.
+  snapWindows: boolean = true
+
+  -- Either way: the menu bar names the window with the keyboard.
+  menuBarTitle: boolean = true
+
+  -- The Dock: its icons "small", "medium" or "large"; whether it hides
+  -- until the pointer reaches the foot of the screen (the windows then
+  -- have its strip); and whether a minimised window goes into its app's
+  -- icon rather than a place of its own in the Dock.
+  dockSize: string = "medium"
+  dockAutohide: boolean = false
+  minimiseIntoApp: boolean = false
+
+  -- Linux apps (GTK, Qt: GNOME Web, the system's web browser) open in
+  -- windows of their own, through the Wayland bridge, which runs while
+  -- this is on. On to start with: the web browser is one.
+  linuxApps: boolean = true
+
+  -- The Dock as arranged in it: its apps' names (lower case) in their
+  -- order, and those kept in it, each a comma-separated list. Kept: ""
+  -- for the few it starts with (`Session.dockDefault`), "-" for none.
+  -- (`dockRemoved`, the apps once taken off a Dock that had them all, is
+  -- read no more.)
+  dockApps: string = ""
+  dockKept: string = ""
+  dockRemoved: string = ""
+
+  -- How dates are written, "dmy" ("Tue 4 Nov"), "mdy" ("Tue Nov 4") or
+  -- "ymd" ("2026-11-04"); and the day a week starts on, "monday" or
+  -- "sunday". Apps opened after a change are told it.
+  dateFormat: string = "dmy"
+  firstWeekday: string = "monday"
+
+  -- Notifications: none shown, and no sound, while Do Not Disturb is
+  -- on; and how many seconds one stays up.
+  doNotDisturb: boolean = false
+  noticeSeconds: integer = 5
+
+  -- The apps opened when someone logs in, by name, joined with commas:
+  -- "Files,Terminal".
+  loginApps: string = ""
 
   -- The keyboard layouts typed with, by XKB's names, joined with commas:
   -- "lt,us". The first is the one in use when the computer starts; a

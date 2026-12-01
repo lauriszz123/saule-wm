@@ -15,13 +15,21 @@ from ClientWindow import ClientWindow
 from DragArea import DragArea
 from TitleBar import TitleBar
 from WindowDrag import WindowDrag
+from Shadow import Shadow
+from Pinstripes import Pinstripes
+from WindowMotion import WindowMotion
 
 export class FloatingWindow extends View
   client: Client
   session: Session
 
-  -- How big the corner that resizes it is.
+  -- How far into the window its sides and bottom corners can be grabbed
+  -- to resize it; and along the top, where the title bar is for moving
+  -- it, how far its edge and corners can.
   static corner: float = 16.0
+  static edge: float = 5.0
+  static topEdge: float = 3.0
+  static topCorner: float = 8.0
 
   fn init(client: Client, session: Session, key: string? = nil)
     self.super(key)
@@ -33,7 +41,7 @@ export class FloatingWindow extends View
     local client = self.client
     local session = self.session
 
-    local title = TitleBar(client, session, self.drag("arrow", false))
+    local title = TitleBar(client, session, self.drag("arrow", ""))
     local bar = title.frame(height: Palette.titleHeight)
     local app = ClientWindow(client, session, decorated: true)
     local window = VStack(alignment: StackAlignment.Fill) do
@@ -45,12 +53,23 @@ export class FloatingWindow extends View
       Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: window),
     }
     if client.resizable then
-      local size = FloatingWindow.corner
-      -- The corner is sized, and then placed: a frame round the placing
-      -- would be a box of its own at the window's top left, over the
-      -- close button.
-      local corner = self.drag("resizeall", true).frame(width: size, height: size)
-      Table.insert(layers, Positioned(right: 0.0, bottom: 0.0, child: corner))
+      -- Each side moves itself, each corner its two sides, with the
+      -- pointer saying which. Each is sized, and then placed: a frame
+      -- round the placing would be a box of its own at the window's top
+      -- left, over the close button. Along the top only a thin edge, and
+      -- small corners: the title bar below is for moving the window.
+      local c = FloatingWindow.corner
+      local e = FloatingWindow.edge
+      local t = FloatingWindow.topEdge
+      local top = FloatingWindow.topCorner
+      Table.insert(layers, Positioned(left: c, right: c, bottom: 0.0, child: self.drag("resizeupdown", "b").frame(height: e)))
+      Table.insert(layers, Positioned(left: top, right: top, top: 0.0, child: self.drag("resizeupdown", "t").frame(height: t)))
+      Table.insert(layers, Positioned(left: 0.0, top: top, bottom: c, child: self.drag("resizeleftright", "l").frame(width: e)))
+      Table.insert(layers, Positioned(right: 0.0, top: top, bottom: c, child: self.drag("resizeleftright", "r").frame(width: e)))
+      Table.insert(layers, Positioned(right: 0.0, bottom: 0.0, child: self.drag("resizenwse", "rb").frame(width: c, height: c)))
+      Table.insert(layers, Positioned(left: 0.0, bottom: 0.0, child: self.drag("resizenesw", "lb").frame(width: c, height: c)))
+      Table.insert(layers, Positioned(left: 0.0, top: 0.0, child: self.drag("resizenwse", "lt").frame(width: top, height: top)))
+      Table.insert(layers, Positioned(right: 0.0, top: 0.0, child: self.drag("resizenesw", "rt").frame(width: top, height: top)))
     end
     return ZStack(children: layers)
   end
@@ -66,12 +85,25 @@ export class FloatingWindow extends View
     FloatingWindow.shadow(x, y, w, h)
 
     -- Down past the bar by a corner's height, under the app's square top.
-    Palette.titleBar.apply()
+    local focused = self.session.focused == self.client
+    Palette.titleFill(focused).apply()
     Graphics.rectangle("fill", x, y, w, Palette.titleHeight + r, r)
+    FloatingWindow.titleLines(x, y, w, focused)
 
     el.paintChildren(x, y)
 
-    if self.session.focused == self.client then
+    if Palette.theme == "retro" then
+      -- A black line round it, and one more along its right and bottom,
+      -- as a shadow.
+      Palette.outline.apply()
+      Graphics.setLineWidth(1.0)
+      Graphics.rectangle("line", x + 0.5, y + 0.5, w - 1.0, h - 1.0)
+      Graphics.rectangle("fill", x + 2.0, y + h, w - 1.0, 1.0)
+      Graphics.rectangle("fill", x + w, y + 2.0, 1.0, h - 1.0)
+      return
+    end
+
+    if focused then
       Palette.focusOutline.apply()
     else
       Palette.outline.apply()
@@ -85,15 +117,49 @@ export class FloatingWindow extends View
     return true
   end
 
-  -- What dragging the title bar (`resizing` false) or the corner (true)
-  -- does. Pressing either gives the window the keyboard.
-  local fn drag(cursor: string, resizing: boolean) -> View
+  -- What dragging the title bar (`sides` "") or a side or corner does:
+  -- `sides` says which sides move, "l", "r", "t" and "b". Pressing any
+  -- gives the window the keyboard.
+  local fn drag(cursor: string, sides: string) -> View
     local client = self.client
     local session = self.session
+    local resizing = sides != ""
 
     local start = fn(el: Element, x: float, y: float)
       if session.focused != client then
         session.focus(client)
+      end
+      -- The title bar pressed twice, soon enough and near enough: what
+      -- Settings says (fill the screen, minimise, or nothing).
+      if not resizing then
+        local now = Timer.getTime()
+        local last = (el.data.scratch.pressedAt as float?) ?? -10.0
+        local lx = (el.data.scratch.pressedX as float?) ?? -1000.0
+        local ly = (el.data.scratch.pressedY as float?) ?? -1000.0
+        el.data.scratch.pressedAt = now
+        el.data.scratch.pressedX = x
+        el.data.scratch.pressedY = y
+        local twice = now - last <= Mouse.getDoubleClickTime() and Math.abs(x - lx) <= 4.0 and Math.abs(y - ly) <= 4.0
+        if twice and Palette.titleDoubleClick != "nothing" then
+          el.data.scratch.pressedAt = -10.0
+          el.data.scratch.drag = nil
+          if Palette.titleDoubleClick == "minimise" then
+            session.minimise(client)
+          else
+            session.toggleZoom(client)
+          end
+          return
+        end
+      end
+      -- Resized, a window filling the screen or snapped to half of it
+      -- keeps the place and size it is shown at; moved, it is its own size
+      -- again once it is moved (`move`), not when it is only pressed.
+      if resizing then
+        FloatingWindow.keepShown(client)
+      end
+      el.data.scratch.moved = false
+      if not resizing then
+        client.held = true
       end
       el.data.scratch.drag = WindowDrag(
         x,
@@ -113,33 +179,187 @@ export class FloatingWindow extends View
       local dx = x - drag!.startX
       local dy = y - drag!.startY
       if resizing then
-        client.width = Math.max(drag!.width + dx, Client.smallest)
-        client.height = Math.max(drag!.height + dy, Client.smallest)
+        -- The far side stays where it is: moving the left or the top side
+        -- moves the window as much as it shrinks or grows.
+        if String.contains(sides, "r") then
+          client.width = Math.max(drag!.width + dx, Client.smallest)
+        end
+        if String.contains(sides, "l") then
+          client.width = Math.max(drag!.width - dx, Client.smallest)
+          client.x = drag!.x + drag!.width - client.width
+        end
+        if String.contains(sides, "b") then
+          client.height = Math.max(drag!.height + dy, Client.smallest)
+        end
+        if String.contains(sides, "t") then
+          client.height = Math.max(drag!.height - dy, Client.smallest)
+          client.y = drag!.y + drag!.height - client.height
+        end
       else
+        -- A press that wanders a pixel or two is not a move.
+        if not ((el.data.scratch.moved as boolean?) ?? false) then
+          if Math.abs(dx) < 4.0 and Math.abs(dy) < 4.0 then
+            return
+          end
+          el.data.scratch.moved = true
+          if client.zoomed or client.snapped != "" then
+            FloatingWindow.release(client, drag!.startX, drag!.startY)
+            drag!.x = client.x
+            drag!.y = client.y
+          end
+        end
         client.x = drag!.x + dx
         client.y = drag!.y + dy
+        FloatingWindow.hintAt(client, session, x, y)
       end
+      -- Laid out again, the window is somewhere else: where it was and
+      -- where it is are what is drawn again (the layer places it).
       el.markNeedsLayout()
-      Repaint.request()
+      Repaint.requestMarked()
     end
 
-    return DragArea(cursor, start, move)
+    -- Let go at an edge, it goes where the hint showed; in picture in
+    -- picture, into the corner nearest.
+    local finish = fn(el: Element, x: float, y: float)
+      client.held = false
+      if client.pip then
+        FloatingWindow.nearestCorner(client)
+        session.refresh()
+        return
+      end
+      local hint = session.snapHint
+      if hint != "" then
+        session.snapHint = ""
+        session.snap(client, hint)
+        Repaint.request()
+      end
+    end
+
+    if resizing then
+      return DragArea(cursor, start, move)
+    end
+    return DragArea(cursor, start, move, onEnd: finish)
+  end
+
+  -- The corner of the windows' area nearest the middle of `client`.
+  static fn nearestCorner(client: Client) -> nil
+    local cx = client.x + client.width / 2.0
+    local cy = client.y + (client.height + Palette.titleHeight) / 2.0
+    local side = "l"
+    if cx > WindowMotion.areaW / 2.0 then
+      side = "r"
+    end
+    local edge = "t"
+    if cy > WindowMotion.areaH / 2.0 then
+      edge = "b"
+    end
+    client.pipCorner = edge .. side
+  end
+
+  -- Where `client`, dragged by its title bar with the pointer at (`x`,
+  -- `y`), goes if it is let go now: the pointer at the left or right edge
+  -- of the windows' area snaps it to that half, at the top it fills the
+  -- screen (Settings can turn this off).
+  static fn hintAt(client: Client, session: Session, x: float, y: float) -> nil
+    local hint = ""
+    local left = WindowMotion.originX
+    local top = WindowMotion.originY
+    if Palette.snapWindows and client.resizable and not client.pip and WindowMotion.areaW > 0.0 then
+      if y <= top + 1.0 then
+        hint = "full"
+      elseif x <= left + 1.0 then
+        hint = "left"
+      elseif x >= left + WindowMotion.areaW - 2.0 then
+        hint = "right"
+      end
+    end
+    if hint != session.snapHint then
+      session.snapHint = hint
+      Repaint.request()
+    end
+  end
+
+  -- Where a window filling the screen or snapped to a half is shown, in
+  -- the windows' area; its own place and size where it is neither.
+  static fn shown(client: Client) -> Rect
+    local room = Size(WindowMotion.areaW, WindowMotion.areaH)
+    if client.zoomed then
+      return Rect(0.0, 0.0, room.width, room.height)
+    end
+    if client.snapped != "" then
+      return FloatingWindow.half(client.snapped, room)
+    end
+    return Rect(client.x, client.y, client.width, client.height + Palette.titleHeight)
+  end
+
+  -- A window filling the screen or snapped, dragged away by its title bar
+  -- pressed at (`x`, `y`): its own size again, under the pointer at the
+  -- same share of the way along its title bar.
+  static fn release(client: Client, x: float, y: float) -> nil
+    local box = FloatingWindow.shown(client)
+    local px = x - WindowMotion.originX
+    local py = y - WindowMotion.originY
+    local share = Math.clamp((px - box.x) / Math.max(box.width, 1.0), 0.0, 1.0)
+    client.x = Math.floor(px - share * client.width) as float
+    client.y = Math.floor(py - Math.min(py - box.y, Palette.titleHeight - 4.0)) as float
+    client.zoomed = false
+    client.snapped = ""
+  end
+
+  -- A window filling the screen or snapped, about to be resized: the
+  -- place and size it is shown at become its own.
+  static fn keepShown(client: Client) -> nil
+    if not client.zoomed and client.snapped == "" then
+      return
+    end
+    local box = FloatingWindow.shown(client)
+    client.x = box.x
+    client.y = box.y
+    client.width = box.width
+    client.height = Math.max(box.height - Palette.titleHeight, Client.smallest)
+    client.zoomed = false
+    client.snapped = ""
+  end
+
+  -- The half of `room` a window snapped to `side` ("left" or "right")
+  -- fills, in whole pixels; the right half takes the odd one.
+  static fn half(side: string, room: Size) -> Rect
+    local left = Math.floor(room.width / 2.0) as float
+    if side == "left" then
+      return Rect(0.0, 0.0, left, room.height)
+    end
+    return Rect(left, 0.0, room.width - left, room.height)
+  end
+
+
+  -- What the theme draws across a title bar: aqua's fine stripes; on the
+  -- window with the keyboard, retro's ruled lines, which the title and
+  -- the boxes stand clear of (`TitleBar`, `WindowButton`).
+  static fn titleLines(x: float, y: float, w: float, focused: boolean) -> nil
+    local bar = Palette.titleHeight
+    if Palette.theme == "aqua" then
+      Pinstripes.draw(x, y, w, bar, Palette.radius)
+      return
+    end
+    if Palette.theme != "retro" or not focused then
+      return
+    end
+    -- Seven lines, a pixel apart, round the middle of the bar: the title
+    -- and the boxes clear a block exactly as high (`retroBand`).
+    Palette.titleText.withAlpha(0.6).apply()
+    local top = (Math.floor(y + bar / 2.0 - Palette.retroBand / 2.0) as float) + 1.0
+    for i = 0, 6 do
+      Graphics.rectangle("fill", x + 3.0, top + ((i * 2) as float), w - 6.0, 1.0)
+    end
   end
 
   -- A soft shadow round the window, a little lower than it, as light from
-  -- above would cast: rings that get fainter going out.
+  -- above would cast: rings that get fainter going out (see `Shadow`).
   static fn shadow(x: float, y: float, w: float, h: float) -> nil
-    local rings = 8
-    Graphics.setLineWidth(1.0)
-    for i = 1, rings do
-      local out = (i as float) - 0.5
-      local fade = 1.0 - ((i - 1) as float) / (rings as float)
-      local alpha = Palette.floatShadow * fade * fade / 3.0
-      local r = Palette.radius + out
-      local grow = 2.0 * out
-
-      Graphics.setColor(0.0, 0.0, 0.0, alpha)
-      Graphics.rectangle("line", x - out, y - out + 2.0, w + grow, h + grow, r)
+    if not Palette.shadows or Palette.theme == "retro" then
+      return
     end
+    local reach = Math.max(Math.floor(8.0 * Palette.shadowReach + 0.5), 1)
+    Shadow.draw(Palette.floatShadow / 3.0, reach, Palette.radius, 2.0, x, y, w, h)
   end
 end

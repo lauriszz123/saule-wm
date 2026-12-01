@@ -1,0 +1,171 @@
+-- Choosing what to take a picture of, as a Mac's Shift-Command-4: over
+-- the whole screen, which dims. Dragged out, a part of it is chosen and
+-- shows clear, with its size beside it, and is taken when the button is
+-- let go. With Space (`Session.shooting` "window"), the window under the
+-- pointer is lit instead, and a click takes it. Escape or a right click
+-- puts it all away.
+
+import shine
+from uikit import *
+from wm import Client, Session
+from Palette import Palette
+
+export class ShotOverlay extends View
+  session: Session
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  -- The window under (`x`, `y`) on the workspace shown, the front one
+  -- first: where it was last drawn, whole.
+  static fn windowAt(session: Session, x: float, y: float) -> Client?
+    local workspace = session.workspace()
+    for i = #workspace.floating, 1, -1 do
+      local client = workspace.floating[i]!
+      if ShotOverlay.inside(client, x, y) then
+        return client
+      end
+    end
+    for client in session.clients do
+      if client.workspace == session.current and not client.floating and not client.minimised and ShotOverlay.inside(client, x, y) then
+        return client
+      end
+    end
+    return nil
+  end
+
+  static fn inside(client: Client, x: float, y: float) -> boolean
+    return not client.minimised and client.drawnW > 0.0 and x >= client.drawnX and y >= client.drawnY and x < client.drawnX + client.drawnW and y < client.drawnY + client.drawnH
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local session = self.session
+    local scratch = el.data.scratch
+    local w = el.size.width
+    local h = el.size.height
+    local px = (scratch.px as float?) ?? -1.0
+    local py = (scratch.py as float?) ?? -1.0
+    local shade = Color(0.0, 0.0, 0.0, 0.28)
+
+    if session.shooting == "window" then
+      shade.apply()
+      Graphics.rectangle("fill", x, y, w, h)
+      local client = ShotOverlay.windowAt(session, px, py)
+      if client != nil then
+        local c = client!
+        local a = Palette.accent
+        Graphics.setColor(a.r, a.g, a.b, 0.30)
+        Graphics.rectangle("fill", c.drawnX, c.drawnY, c.drawnW, c.drawnH)
+      end
+      return
+    end
+
+    -- A part being dragged out: clear, the rest dimmed round it.
+    local dragging = (scratch.dragging as boolean?) ?? false
+    if not dragging then
+      shade.apply()
+      Graphics.rectangle("fill", x, y, w, h)
+      ShotOverlay.crosshair(px, py)
+      return
+    end
+    local sx = (scratch.sx as float?) ?? px
+    local sy = (scratch.sy as float?) ?? py
+    local left = Math.min(sx, px)
+    local top = Math.min(sy, py)
+    local right = Math.max(sx, px)
+    local bottom = Math.max(sy, py)
+    shade.apply()
+    Graphics.rectangle("fill", x, y, w, top - y)
+    Graphics.rectangle("fill", x, bottom, w, y + h - bottom)
+    Graphics.rectangle("fill", x, top, left - x, bottom - top)
+    Graphics.rectangle("fill", right, top, x + w - right, bottom - top)
+    Graphics.setColor(1.0, 1.0, 1.0, 0.9)
+    Graphics.setLineWidth(1.0)
+    Graphics.rectangle("line", left + 0.5, top + 0.5, right - left - 1.0, bottom - top - 1.0)
+    -- Its size, as the screen's pixels, beside the pointer.
+    local s = Display.scale()
+    local said = tostring(Math.floor((right - left) * s + 0.5)) .. " × " .. tostring(Math.floor((bottom - top) * s + 0.5))
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    Graphics.print(said, px + 12.0, py + 10.0)
+  end
+
+  -- A thin cross at the pointer, where a part would start from.
+  static fn crosshair(px: float, py: float) -> nil
+    if px < 0.0 then
+      return
+    end
+    Graphics.setColor(1.0, 1.0, 1.0, 0.85)
+    Graphics.setLineWidth(1.0)
+    Graphics.line(px - 9.0, py + 0.5, px + 10.0, py + 0.5)
+    Graphics.line(px + 0.5, py - 9.0, px + 0.5, py + 10.0)
+  end
+
+  fn handleEvent(
+    el: Element,
+    event: PointerEvent,
+    x: float,
+    y: float,
+    inside: boolean
+  ) -> boolean
+    local session = self.session
+    local data = el.data
+    local scratch = data.scratch
+    scratch.px = event.x
+    scratch.py = event.y
+    if session.shooting == "area" then
+      Cursors.request("crosshair")
+    end
+    match event.kind
+      case PointerKind.Move then
+        Repaint.request()
+        return true
+
+      case PointerKind.Down then
+        if event.button == 2 then
+          session.cancelShot()
+          return true
+        end
+        if session.shooting == "window" then
+          local client = ShotOverlay.windowAt(session, event.x, event.y)
+          if client != nil then
+            local c = client!
+            session.queueShot(c.drawnX, c.drawnY, c.drawnW, c.drawnH)
+          end
+          return true
+        end
+        data.dragging = true
+        scratch.dragging = true
+        scratch.sx = event.x
+        scratch.sy = event.y
+        Repaint.request()
+        return true
+
+      case PointerKind.Up then
+        if not ((scratch.dragging as boolean?) ?? false) then
+          return true
+        end
+        data.dragging = false
+        scratch.dragging = false
+        local sx = (scratch.sx as float?) ?? event.x
+        local sy = (scratch.sy as float?) ?? event.y
+        local w = Math.abs(event.x - sx)
+        local h = Math.abs(event.y - sy)
+        -- A click, not a drag: nothing is chosen yet.
+        if w < 4.0 or h < 4.0 then
+          Repaint.request()
+          return true
+        end
+        session.queueShot(Math.min(sx, event.x), Math.min(sy, event.y), w, h)
+        return true
+
+      case _ then
+        return true
+    end
+  end
+end

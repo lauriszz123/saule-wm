@@ -1,0 +1,316 @@
+-- What the launcher (Super+Space) finds for what is typed, as a Mac's
+-- Spotlight does: the answer to a sum, the apps, the parts of Settings,
+-- and a search through the person's files.
+--
+--   12*(3+4)        = 84                         Calculator
+--   term            Terminal                     App
+--   dark            Appearance                   Settings
+--   notes           Search Files for “notes”     Files
+--   fire            Firefox                      Linux App
+--
+-- The files are searched by Files ("search:…"), which runs as the
+-- person whose files they are: the window manager does not read them.
+
+from Launcher import Launcher
+from Program import Program
+from System import System
+
+-- One thing found: what kind it is ("sum", "app", "setting", "files"),
+-- what it is called, a word on what it is, and what it opens: the app,
+-- the Settings pane by name, or what Files is to search for.
+export class SearchHit
+  kind: string
+  title: string
+  detail: string
+  program: Program?
+  value: string
+
+  fn init(kind: string, title: string, detail: string, program: Program? = nil, value: string = "")
+    self.kind = kind
+    self.title = title
+    self.detail = detail
+    self.program = program
+    self.value = value
+  end
+end
+
+-- A part of Settings, and the words it is found by besides its name.
+class SettingsTopic
+  pane: string
+  words: table<string>
+
+  fn init(pane: string, words: table<string>)
+    self.pane = pane
+    self.words = words
+  end
+end
+
+export class Search
+  static local topics: table<SettingsTopic> = {
+    SettingsTopic("Wi-Fi", {"wifi", "wireless", "internet", "network", "hidden"}),
+    SettingsTopic("Bluetooth", {"bluetooth", "headphones", "pair"}),
+    SettingsTopic("Network", {"ethernet", "cable", "ip address", "internet"}),
+    SettingsTopic("Sound", {"volume", "speaker", "mute", "alert", "audio"}),
+    SettingsTopic("Battery", {"power", "energy", "lid", "charge", "dim"}),
+    SettingsTopic("Notifications", {"do not disturb", "alerts", "banners"}),
+    SettingsTopic("General", {"login items", "open at login", "startup"}),
+    SettingsTopic("Language & Region", {"language", "region", "date format", "week", "locale"}),
+    SettingsTopic("Displays", {"brightness", "resolution", "scale", "screen", "monitor"}),
+    SettingsTopic("Appearance", {"theme", "dark", "light", "accent", "colour", "color", "aqua", "retro", "modern", "blur", "transparency", "motion", "shadow", "corners", "font", "typeface", "text"}),
+    SettingsTopic("Desktop & Windows", {"tiled", "windowed", "dock", "gaps", "snap", "tile", "cascade", "minimise"}),
+    SettingsTopic("Linux Apps", {"linux", "wayland", "gtk", "qt", "firefox", "browser", "web", "gnome"}),
+    SettingsTopic("Wallpaper", {"background", "picture", "desktop picture"}),
+    SettingsTopic("Login Password", {"password", "lock", "security"}),
+    SettingsTopic("Keyboard", {"layout", "key repeat", "shortcuts", "modifier", "typing"}),
+    SettingsTopic("Mouse", {"pointer", "cursor", "scroll", "double-click", "speed"}),
+    SettingsTopic("Trackpad", {"tap to click", "touchpad", "scrolling"}),
+    SettingsTopic("Date & Time", {"clock", "time", "date", "time zone", "24-hour"}),
+    SettingsTopic("Storage", {"disk", "space", "trash", "free space"}),
+    SettingsTopic("Software Update", {"update", "upgrade", "version"}),
+    SettingsTopic("About", {"about", "system", "computer", "memory", "processor"}),
+  }
+
+  -- Where the Wayland bridge says which Linux apps there are (saule-linux's
+  -- `wayland/src/apps.rs`): a line each, the desktop entry's name and the
+  -- app's, a tab between.
+  static linuxList: string = "/tmp/saule-linux-apps"
+
+  -- What there is for `typed`, in the order the launcher lists it.
+  static fn hits(programs: table<Program>, typed: string) -> table<SearchHit>
+    local out: table<SearchHit> = {}
+    local wanted = String.lower(String.trim(typed))
+    if wanted == "" then
+      return out
+    end
+
+    local answer = Search.calculate(wanted)
+    if answer != nil then
+      Table.insert(out, SearchHit("sum", "= " .. answer!, "Calculator", nil, answer!))
+    end
+
+    for program in Launcher.matching(programs, wanted) do
+      Table.insert(out, SearchHit("app", program.name, "App", program))
+    end
+
+    -- Linux apps (the Wayland bridge's list): by name, but not one called
+    -- as an app here is (GNOME Web is "Web", which is here already).
+    for line in String.split(System.read(Search.linuxList), "\n") do
+      local parts = String.split(line, "\t")
+      local id = parts[1] ?? ""
+      local name = parts[2] ?? ""
+      if id != "" and name != "" and String.contains(String.lower(name), wanted) then
+        local taken = false
+        for program in programs do
+          if String.lower(program.name) == String.lower(name) then
+            taken = true
+          end
+        end
+        if not taken then
+          Table.insert(out, SearchHit("linux", name, "Linux App", nil, id))
+        end
+      end
+    end
+
+    -- Settings: by the pane's name first, then by the words it is known
+    -- by; and only once a word is long enough to mean something.
+    if #wanted >= 2 then
+      for topic in Search.topics do
+        if Search.about(topic, wanted) then
+          Table.insert(out, SearchHit("setting", topic.pane, "Settings", nil, topic.pane))
+        end
+      end
+      if answer == nil then
+        local said = "Search Files for “" .. String.trim(typed) .. "”"
+        Table.insert(out, SearchHit("files", said, "Files", nil, String.trim(typed)))
+      end
+    end
+    return out
+  end
+
+  static local fn about(topic: SettingsTopic, wanted: string) -> boolean
+    local name = String.lower(topic.pane)
+    if String.starts(name, wanted) or String.contains(name, " " .. wanted) then
+      return true
+    end
+    for word in topic.words do
+      if String.starts(word, wanted) then
+        return true
+      end
+    end
+    return false
+  end
+
+  -- The answer to `text` as a sum ("12*(3+4)", "2^10", "7 / 2"), or nil
+  -- when it is not one: it has a number and something done to it, and
+  -- nothing else.
+  static fn calculate(text: string) -> string?
+    -- Commas are thousands' separators: "1,000".
+    local shown = String.join("", String.split(String.trim(text), ","))
+    local digits = false
+    local done = false
+    for i = 1, #shown do
+      local c = String.sub(shown, i, i)
+      if String.contains("0123456789.", c) then
+        digits = true
+      elseif String.contains("+-*/%^x×÷()", c) then
+        if c != "(" and c != ")" then
+          done = true
+        end
+      elseif c != " " then
+        return nil
+      end
+    end
+    if not digits or not done then
+      return nil
+    end
+    local sum = Sum(shown)
+    local value = sum.whole()
+    if value == nil or not sum.finished() then
+      return nil
+    end
+    -- No answer to dividing by nothing.
+    local v = value!
+    if v != v or v == Math.huge or v == -Math.huge then
+      return nil
+    end
+    return Search.written(v)
+  end
+
+  -- `value` as a person writes it: whole numbers without a point, the
+  -- rest to at most six places with the trailing noughts left off.
+  static fn written(value: float) -> string
+    if Math.abs(value - (Math.floor(value + 0.5) as float)) < 0.0000001 and Math.abs(value) < 1.0e15 then
+      return tostring(Math.floor(value + 0.5))
+    end
+    local text = String.format("%.6f", value)
+    while String.ends(text, "0") do
+      text = String.sub(text, 1, #text - 1)
+    end
+    if String.ends(text, ".") then
+      text = String.sub(text, 1, #text - 1)
+    end
+    return text
+  end
+end
+
+-- Reading a sum, by the usual rules: brackets first, then powers, then
+-- times and divide, then plus and minus; a minus before a number makes it
+-- negative.
+class Sum
+  text: string
+  at: integer
+  failed: boolean
+
+  fn init(text: string)
+    self.text = String.trim(text)
+    self.at = 1
+    self.failed = false
+  end
+
+  fn whole() -> float?
+    local value = self.added()
+    if self.failed then
+      return nil
+    end
+    return value
+  end
+
+  -- Whether all of it was read.
+  fn finished() -> boolean
+    self.skip()
+    return self.at > #self.text
+  end
+
+  local fn skip() -> nil
+    while self.at <= #self.text and String.sub(self.text, self.at, self.at) == " " do
+      self.at += 1
+    end
+  end
+
+  local fn peek() -> string
+    self.skip()
+    if self.at > #self.text then
+      return ""
+    end
+    return String.sub(self.text, self.at, self.at)
+  end
+
+  local fn added() -> float
+    local value = self.multiplied()
+    while not self.failed do
+      local c = self.peek()
+      if c == "+" then
+        self.at += 1
+        value = value + self.multiplied()
+      elseif c == "-" then
+        self.at += 1
+        value = value - self.multiplied()
+      else
+        return value
+      end
+    end
+    return value
+  end
+
+  local fn multiplied() -> float
+    local value = self.raised()
+    while not self.failed do
+      local c = self.peek()
+      if c == "*" or c == "x" or c == "×" then
+        self.at += #c
+        value = value * self.raised()
+      elseif c == "/" or c == "÷" then
+        self.at += #c
+        value = value / self.raised()
+      elseif c == "%" then
+        self.at += 1
+        local by = self.raised()
+        value = value - by * (Math.floor(value / by) as float)
+      else
+        return value
+      end
+    end
+    return value
+  end
+
+  local fn raised() -> float
+    local value = self.single()
+    if self.peek() == "^" then
+      self.at += 1
+      return value ^ self.raised()
+    end
+    return value
+  end
+
+  local fn single() -> float
+    local c = self.peek()
+    if c == "-" then
+      self.at += 1
+      return -self.single()
+    end
+    if c == "+" then
+      self.at += 1
+      return self.single()
+    end
+    if c == "(" then
+      self.at += 1
+      local value = self.added()
+      if self.peek() != ")" then
+        self.failed = true
+        return 0.0
+      end
+      self.at += 1
+      return value
+    end
+    local start = self.at
+    while self.at <= #self.text and String.contains("0123456789.", String.sub(self.text, self.at, self.at)) do
+      self.at += 1
+    end
+    local number = String.sub(self.text, start, self.at - 1) as float?
+    if number == nil then
+      self.failed = true
+      return 0.0
+    end
+    return number!
+  end
+end

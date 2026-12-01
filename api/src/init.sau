@@ -3,9 +3,12 @@
 -- cross between them, and the presets both sides name.
 --
 -- Its own package, so an app can depend on it without depending on the
--- window manager. Nothing in here knows about uikit; the one thing that
--- draws, `WallpaperArt`, draws with Shine alone, so Settings' pictures of
--- the wallpapers are drawn by the same code as the screen's.
+-- window manager. The one thing that draws, `WallpaperArt`, draws with
+-- Shine alone, so Settings' pictures of the wallpapers are drawn by the
+-- same code as the screen's. The desktop's themes (`SystemLook`) are here
+-- too, so that every app draws in the one chosen: in uikit's colours;
+-- and the pieces every app's window has in that look, the toolbar's
+-- buttons (`BarButton`) and the sheets (`Sheet`, `Alert`).
 
 export from WmOptions import *
 export from GraphicsDevice import *
@@ -27,3 +30,10 @@ export from BluetoothDevice import *
 export from MachineInfo import *
 export from WmSettings import *
 export from WmApp import *
+export from SystemLook import *
+export from BarButton import *
+export from Sheet import *
+export from Alert import *
+export from FontFamily import *
+export from Fonts import *
+export from LinuxApps import *
