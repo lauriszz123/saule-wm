@@ -15,15 +15,9 @@
 --   │ Copied 3 items           ✕   │
 --   ╰──────────────────────────────╯
 --
--- Control Centre: Wi-Fi and silence as two large tiles, brightness and
--- volume as sliders, the battery, and the networks in range.
---
---   ╭─────────╮ ╭─────────╮
---   │  Wi-Fi  │ │  Mute   │
---   ╰─────────╯ ╰─────────╯
---   ☀ ────────●──────
---   🔊 ──────●────────
+-- Control Centre: modules on a grid, as an iPad's (see `control`).
 
+import shine
 from uikit import *
 from wm import Notice, Session, System
 from Clock import Clock
@@ -32,6 +26,92 @@ from StatusGlyph import StatusGlyph
 from StatusItems import StatusItems
 from StatusPanel import StatusPanel
 from Pull import Pull
+from AppIcon import AppIcon
+from StatusBar import StatusBar
+
+-- A tall slider's fill: the module's glass, and over it a lighter fill
+-- up from the foot, `share` of the way, inside the same round corners.
+class LevelFill extends View
+  share: float
+  there: boolean
+
+  fn init(share: float, there: boolean)
+    self.super(nil)
+    self.share = share
+    self.there = there
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local w = el.size.width
+    local h = el.size.height
+    local r = TabletPanel.corner
+    Palette.tabletField.apply()
+    Graphics.rectangle("fill", x, y, w, h, r)
+    if not self.there then
+      return
+    end
+    local up = h * Math.clamp(self.share, 0.0, 1.0)
+    Graphics.push("all")
+    Graphics.intersectScissor(x, y + h - up, w, up)
+    Graphics.setColor(1.0, 1.0, 1.0, 0.92)
+    Graphics.rectangle("fill", x, y, w, h, r)
+    Graphics.pop()
+  end
+end
+
+-- Brightness or volume, as an iPad's Control Centre has them: a tall
+-- module filled as far as it is up, its picture at the foot (dark where
+-- the fill is under it). A finger sets it where it touches, and as it
+-- moves.
+class LevelModule extends View
+  kind: string
+  glyphLevel: integer
+  percent: integer
+  there: boolean
+  changed: ValueChanged<integer>
+
+  fn init(kind: string, glyphLevel: integer, percent: integer, there: boolean, changed: ValueChanged<integer>)
+    self.super(nil)
+    self.kind = kind
+    self.glyphLevel = glyphLevel
+    self.percent = percent
+    self.there = there
+    self.changed = changed
+  end
+
+  fn body(context: BuildContext) -> View
+    local share = (self.percent as float) / 100.0
+    local ink = Palette.text
+    if not self.there then
+      ink = Palette.text.withAlpha(0.35)
+    elseif share > 0.2 then
+      ink = Color(0.32, 0.32, 0.36)
+    end
+    local glyph = StatusGlyph(self.kind, self.glyphLevel, ink).frame(width: 28.0, height: 26.0)
+    local face = ZStack(children: {
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: LevelFill(share, self.there)),
+      VStack(alignment: StackAlignment.Center) do
+        Spacer().expanded()
+        show(glyph)
+        Spacer().frame(height: 14.0)
+      end,
+    })
+    local changed = self.changed
+    local there = self.there
+    local tall = TabletPanel.unit * 2.0 + TabletPanel.gap
+    local set = fn(x: float, y: float)
+      if there then
+        local up = Math.clamp(1.0 - y / tall, 0.0, 1.0)
+        changed((up * 100.0 + 0.5) as integer)
+      end
+    end
+    return GestureArea(child: face, onTapAt: set, onDragTo: set)
+  end
+end
 
 export class TabletPanel extends View
   session: Session
@@ -121,7 +201,7 @@ export class TabletPanel extends View
       slide = 60.0
     end
     local layers = ZStack(children: {
-      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: glass),
+      Spacer(),
       Positioned(left: 0.0, top: -(1.0 - shown) * slide, right: 0.0, bottom: (1.0 - shown) * slide, child: themed),
     })
 
@@ -145,10 +225,16 @@ export class TabletPanel extends View
     )
     -- The bar is left to the bar: a pull down on its other end goes on
     -- to the other panel.
-    return VStack(alignment: StackAlignment.Fill) do
-      Spacer().frame(height: Palette.barHeight)
+    -- The glass is over the whole screen, the bar too, as an iPad's; the
+    -- bar's time and pictures are drawn again over it.
+    local placed = VStack(alignment: StackAlignment.Fill) do
+      StatusBar(session).opacity(shown)
       pulled.expanded()
     end
+    return ZStack(children: {
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: glass),
+      placed,
+    })
   end
 
   -- uikit's controls (the slider, the switch) larger, for a finger.
@@ -236,55 +322,119 @@ export class TabletPanel extends View
     return TabletPanel.card(HStack(alignment: StackAlignment.Center, spacing: 8.0, children: {said.expanded(), clear}))
   end
 
-  -- Control Centre, at the screen's right as an iPad's.
+  -- Control Centre, at the screen's right as an iPad's: modules on a
+  -- grid of squares `unit` wide with `gap` between them.
+  --
+  --   ╭─────────────╮ ╭───╮ ╭───╮
+  --   │ (Wi-Fi) (ᛒ) │ │   │ │   │
+  --   │ (🔈)    (☾) │ │ ☀ │ │ 🔊│
+  --   ╰─────────────╯ ╰───╯ ╰───╯
+  --   ╭───╮ ╭───╮ ╭───╮ ╭───╮
+  --   │ 🔒│ │ + │ │ ◷ │ │ ⚙ │      Lock, and apps to open
+  --   ╰───╯ ╰───╯ ╰───╯ ╰───╯
+  --
+  -- Then the battery, and the networks in range to join one.
+  static unit: float = 66.0
+  static gap: float = 14.0
+  static corner: float = 20.0
+  static apps: table<string> = {"Calculator", "Clock", "Camera", "Settings"}
+
   static fn control(session: Session, picked: Binding) -> View
+    local unit = TabletPanel.unit
+    local gap = TabletPanel.gap
+    local tall = unit * 2.0 + gap
     local column: table<View> = {}
 
-    local tiles: table<View> = {}
-    if System.radio != "none" then
-      local on = System.radio == "on"
-      local kind, level = StatusItems.network()
-      local said = "Off"
-      if on and System.wifi == "joined" then
-        said = System.wifiName
-      elseif on then
-        said = "Not Connected"
+    -- The connections and the sound's switches, four round buttons in
+    -- one module. What this computer has not got is there, dimmed.
+    local wifiOn = System.radio == "on"
+    local wifiKind, wifiLevel = StatusItems.network()
+    if System.radio == "none" or System.radio == "off" then
+      wifiKind = "wifi"
+      wifiLevel = 3
+    end
+    local wifi = TabletPanel.round(wifiKind, wifiLevel, wifiOn, Palette.accent, System.radio != "none", fn()
+      System.setRadio(not wifiOn)
+      picked.set("")
+      session.refresh()
+    end)
+    local blueOn = System.bluetooth == "on"
+    local blue = TabletPanel.round("bluetooth", 0, blueOn, Palette.accent, System.bluetooth != "none", fn()
+      if blueOn then
+        System.askBluetooth("off", "")
+      else
+        System.askBluetooth("on", "")
       end
-      Table.insert(tiles, TabletPanel.toggle("Wi-Fi", said, kind, level, on, fn()
-        System.setRadio(not on)
-        picked.set("")
-        session.refresh()
-      end).expanded())
+      session.refresh()
+    end)
+    local muted = System.muted
+    local soundKind = "sound"
+    if muted then
+      soundKind = "muted"
     end
-    if System.there and System.card then
-      local muted = System.muted
-      local kind, level = StatusItems.sound()
-      local said = "Off"
-      if muted then
-        said = "On"
+    local mute = TabletPanel.round(soundKind, 3, muted, Color(1.0, 0.27, 0.23), System.there and System.card, fn()
+      System.setMuted(not muted)
+      session.refresh()
+    end)
+    local quiet = Session.doNotDisturb
+    local moon = TabletPanel.round("moon", 0, quiet, Color(0.37, 0.36, 0.90), true, fn()
+      Session.doNotDisturb = not quiet
+      -- Saved with the other settings.
+      session.lookChanged = true
+      session.refresh()
+    end)
+    local cluster = VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 14.0) do
+      HStack(sizing: StackSize.Fit, spacing: 14.0) do
+        show(wifi)
+        show(blue)
       end
-      Table.insert(tiles, TabletPanel.toggle("Mute", said, kind, level, muted, fn()
-        System.setMuted(not muted)
-        session.refresh()
-      end).expanded())
+      HStack(sizing: StackSize.Fit, spacing: 14.0) do
+        show(mute)
+        show(moon)
+      end
     end
-    if #tiles > 0 then
-      Table.insert(column, HStack(spacing: 12.0, children: tiles))
-    end
+    local middle = HStack(alignment: StackAlignment.Center, children: {
+      Spacer().expanded(),
+      cluster,
+      Spacer().expanded(),
+    })
+    local first: table<View> = {TabletPanel.module(middle).frame(width: tall, height: tall)}
 
-    if System.backlight then
-      Table.insert(column, TabletPanel.slider("brightness", 3, System.brightness, fn(next: integer)
-        System.setBrightness(Math.max(next, 5))
-        session.refresh()
-      end))
+    -- Brightness and volume, tall, filled from the foot as far as they
+    -- are up.
+    Table.insert(first, TabletPanel.level("brightness", 0, System.brightness, System.backlight, fn(next: integer)
+      System.setBrightness(Math.max(next, 5))
+      session.refresh()
+    end).frame(width: unit, height: tall))
+    local kind, level = StatusItems.sound()
+    Table.insert(first, TabletPanel.level(kind, level, System.volume, System.there and System.card, fn(next: integer)
+      System.setVolume(next)
+      session.refresh()
+    end).frame(width: unit, height: tall))
+    Table.insert(column, HStack(spacing: gap, children: first))
+
+    -- Lock, and the apps an iPad keeps here, those that are installed.
+    local second: table<View> = {
+      TabletPanel.square(StatusGlyph("lock", 0, Palette.text).frame(width: 30.0, height: 30.0), fn()
+        session.dismissPanel()
+        session.lock()
+      end),
+    }
+    local have: table<string, boolean> = {}
+    for program in session.programs() do
+      have[String.lower(program.name)] = true
     end
-    if System.there and System.card then
-      local kind, level = StatusItems.sound()
-      Table.insert(column, TabletPanel.slider(kind, level, System.volume, fn(next: integer)
-        System.setVolume(next)
-        session.refresh()
-      end))
+    for name in TabletPanel.apps do
+      local there: boolean? = have[String.lower(name)]
+      if there != nil and #second < 4 then
+        Table.insert(second, TabletPanel.square(AppIcon(name).frame(width: 40.0, height: 40.0), fn()
+          session.dismissPanel()
+          session.open(name)
+        end))
+      end
     end
+    Table.insert(column, HStack(spacing: gap, children: second))
+
     if System.battery then
       local rows = StatusPanel.battery()
       Table.insert(column, TabletPanel.card(VStack(alignment: StackAlignment.Fill, children: rows)))
@@ -298,39 +448,55 @@ export class TabletPanel extends View
       end
     end
 
-    local list = VStack(alignment: StackAlignment.Fill, spacing: 12.0, children: column)
+    local width = unit * 4.0 + gap * 3.0
+    local list = VStack(alignment: StackAlignment.Leading, spacing: gap, children: column)
     return VStack(alignment: StackAlignment.Trailing) do
-      list.frame(width: TabletPanel.width)
+      Spacer().frame(height: 8.0)
+      list.frame(width: width)
       Spacer().expanded()
     end
   end
 
-  -- A large tile that turns something on and off: its picture and name,
-  -- and how it is under them; lit when on.
-  static fn toggle(name: string, said: string, kind: string, level: integer, on: boolean, tapped: Action) -> View
-    local fill = Palette.tabletField
-    if on then
-      fill = Palette.accent
+  -- A module's rounded glass, its own: a tap on it does not close the
+  -- panel.
+  static fn module(child: View) -> View
+    local nothing = fn()
     end
-    local column = VStack(alignment: StackAlignment.Leading, spacing: 2.0, children: {
-      StatusGlyph(kind, level, Palette.text).frame(width: 26.0, height: 22.0),
-      Spacer().expanded(),
-      Text(name).font(15.0).foregroundStyle(Palette.text),
-      Text(said).font(13.0).foregroundStyle(Palette.dimText).lineLimit(1),
-    })
-    local inset = EdgeInsets.all(14.0)
-    return GestureArea(child: column.padding(insets: inset).frame(height: TabletPanel.tile).background(fill, 18.0), onTap: tapped)
+    return GestureArea(child: child.background(Palette.tabletField, TabletPanel.corner), onTap: nothing)
   end
 
-  -- A wide slider, with the picture of what it sets at its left.
-  static fn slider(kind: string, level: integer, percent: integer, changed: ValueChanged<integer>) -> View
-    local moved = fn(next: float)
-      changed((next * 100.0 + 0.5) as integer)
+  -- A square module that does one thing when tapped.
+  static fn square(face: View, tapped: Action) -> View
+    local inner = face.centered().frame(width: TabletPanel.unit, height: TabletPanel.unit)
+    return GestureArea(child: inner.background(Palette.tabletField, TabletPanel.corner), onTap: tapped)
+  end
+
+  -- A round button in the connections module: lit in `lit` when on,
+  -- dimmed where the computer has not got it.
+  static fn round(kind: string, level: integer, on: boolean, lit: Color, there: boolean, tapped: Action) -> View
+    local fill = Color(1.0, 1.0, 1.0, 0.18)
+    if on then
+      fill = lit
     end
-    local row = HStack(alignment: StackAlignment.Center, spacing: 14.0, children: {
-      StatusGlyph(kind, level, Palette.text).frame(width: 26.0, height: 22.0),
-      Slider(value: (percent as float) / 100.0, onChanged: moved).expanded(),
-    })
-    return TabletPanel.card(row.frame(height: 36.0))
+    local ink = Color(1.0, 1.0, 1.0)
+    if not there then
+      ink = Color(1.0, 1.0, 1.0, 0.35)
+      fill = Color(1.0, 1.0, 1.0, 0.08)
+    end
+    local glyph = StatusGlyph(kind, level, ink).frame(width: 26.0, height: 24.0).centered()
+    local disc = glyph.frame(width: 52.0, height: 52.0).background(fill, 26.0)
+    if not there then
+      local nothing = fn()
+      end
+      return GestureArea(child: disc, onTap: nothing)
+    end
+    return GestureArea(child: disc, onTap: tapped)
+  end
+
+  -- A tall slider, as an iPad's: the module filled from its foot as far
+  -- as it is up, with the picture of what it sets at the foot. A finger
+  -- on it sets it where it is.
+  static fn level(kind: string, glyphLevel: integer, percent: integer, there: boolean, changed: ValueChanged<integer>) -> View
+    return LevelModule(kind, glyphLevel, percent, there, changed)
   end
 end

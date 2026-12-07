@@ -82,10 +82,10 @@ export class FloatingWindow extends View
     local h = el.size.height
     local r = Palette.radius
 
-    FloatingWindow.shadow(x, y, w, h)
-
     -- Down past the bar by a corner's height, under the app's square top.
     local focused = self.session.focused == self.client
+    FloatingWindow.shadow(x, y, w, h, focused)
+
     Palette.titleFill(focused).apply()
     Graphics.rectangle("fill", x, y, w, Palette.titleHeight + r, r)
     FloatingWindow.titleLines(x, y, w, focused)
@@ -103,11 +103,10 @@ export class FloatingWindow extends View
       return
     end
 
-    if focused then
-      Palette.focusOutline.apply()
-    else
-      Palette.outline.apply()
-    end
+    -- A hairline round it, as a Mac's: the window with the keyboard is
+    -- told apart by its buttons' colours and its deeper shadow, not by
+    -- its edge.
+    Palette.outline.apply()
     Graphics.setLineWidth(1.0)
     Graphics.rectangle("line", x + 0.5, y + 0.5, w - 1.0, h - 1.0, r)
   end
@@ -355,11 +354,27 @@ export class FloatingWindow extends View
 
   -- A soft shadow round the window, a little lower than it, as light from
   -- above would cast: rings that get fainter going out (see `Shadow`).
-  static fn shadow(x: float, y: float, w: float, h: float) -> nil
+  -- The window with the keyboard casts a deeper one, as a Mac's does: it
+  -- stands over the rest.
+  static fn shadow(x: float, y: float, w: float, h: float, focused: boolean = false) -> nil
     if not Palette.shadows or Palette.theme == "retro" then
       return
     end
-    local reach = Math.max(Math.floor(8.0 * Palette.shadowReach + 0.5), 1)
-    Shadow.draw(Palette.floatShadow / 3.0, reach, Palette.radius, 2.0, x, y, w, h)
+    local far = 12.0
+    local dark = Palette.floatShadow * 0.6
+    local drop = 3.0
+    if focused then
+      far = 24.0
+      dark = Palette.floatShadow * 1.2
+      drop = 8.0
+    end
+    local reach = Math.max(Math.floor(far * Palette.shadowReach + 0.5), 1)
+    Shadow.draw(dark, reach, Palette.radius, drop, x, y, w, h)
+    -- The shadow's rings start at its edge: lowered, the strip between
+    -- the window's foot and it is filled as dark as the edge, the round
+    -- corners matching (its top is under the window).
+    local r = Palette.radius
+    Graphics.setColor(0.0, 0.0, 0.0, dark)
+    Graphics.rectangle("fill", x, y + h - 2.0 * r, w, drop + 2.0 * r, r)
   end
 end

@@ -7,11 +7,13 @@ from uikit import *
 from wm import Notice, Session
 from Palette import Palette
 from Transition import Transition
+from AppIcon import AppIcon
+from SunLogo import SunLogo
 
 export class Notices extends View
   session: Session
 
-  static width: float = 300.0
+  static width: float = 340.0
 
   fn init(session: Session, key: string? = nil)
     self.super(key)
@@ -43,6 +45,15 @@ export class Notices extends View
       show(stack)
       Spacer()
     end
+    -- At the top right, as a Mac's; a tablet's in the middle, as an
+    -- iPad's.
+    if session.tablet() then
+      return HStack(alignment: StackAlignment.Fill) do
+        Spacer().expanded()
+        column.frame(width: Notices.tabletWidth)
+        Spacer().expanded()
+      end
+    end
     return HStack(alignment: StackAlignment.Fill) do
       Spacer()
       column.frame(width: Notices.width)
@@ -50,28 +61,44 @@ export class Notices extends View
     end
   end
 
+  static tabletWidth: float = 400.0
+
+  -- A banner, as a Mac's: the app's icon, its title in bold with "now"
+  -- at the right, and what it said under it.
   static fn card(session: Session, notice: Notice) -> View
-    local title = Text(notice.title).font(13.0).foregroundStyle(Palette.text)
-    local parts: table<View> = {title.lineLimit(1)}
+    local title = Text(notice.title, style: TextStyle(Palette.text, 13.0, Palette.boldFace()))
+    local head = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      title.lineLimit(1).expanded()
+      Text("now").font(11.0).foregroundStyle(Palette.dimText)
+    end
+    local parts: table<View> = {head}
     if notice.body != "" then
-      local body = Text(notice.body).font(12.0).foregroundStyle(Palette.dimText)
+      local body = Text(notice.body).font(12.5).foregroundStyle(Palette.text.withAlpha(0.85))
       Table.insert(parts, body.lineLimit(3))
     end
     local words = VStack(
-      alignment: StackAlignment.Leading,
+      alignment: StackAlignment.Fill,
       sizing: StackSize.Fit,
-      spacing: 3.0,
+      spacing: 2.0,
       children: parts
     )
-    local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0)
+    local icon: View = SunLogo(Palette.text).frame(width: 22.0, height: 22.0).centered().background(Palette.badge, 8.0)
+    if notice.app != "" then
+      icon = AppIcon(notice.app)
+    end
+    local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      icon.frame(width: 34.0, height: 34.0)
+      words.expanded()
+    end
+    local inset = EdgeInsets.symmetric(horizontal: 12.0, vertical: 11.0)
     local glass = Backdrop(
-      child: words.padding(insets: inset),
+      child: row.padding(insets: inset),
       blur: Palette.launcherBlur,
       saturation: Palette.glassSaturation,
       tint: Palette.launcher,
-      radius: 12.0
+      radius: 16.0
     )
-    local shown = glass.background(nil, 12.0, border: Palette.launcherOutline)
+    local shown = glass.background(nil, 16.0, border: Palette.launcherOutline)
     local away = fn()
       session.dismiss(notice)
     end

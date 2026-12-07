@@ -62,7 +62,8 @@ export class TabletSearch extends View
         Spacer().expanded(),
       })
     end
-    local inset = EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0)
+    -- From the screen's top: the glass is under the status bar too.
+    local inset = EdgeInsets.only(left: 16.0, top: Palette.barHeight + 12.0, right: 16.0, bottom: 12.0)
     -- Over the home screen blurred and darkened, as an iPad's: frosted
     -- glass, as the launcher's on a desktop.
     local shown = Backdrop(

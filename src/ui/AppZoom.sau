@@ -17,8 +17,6 @@ from uikit import *
 from wm import Session
 from Palette import Palette
 from AppIcon import AppIcon
-from HomeBar import HomeBar
-from TabletApps import TabletApps
 
 export class AppZoom extends View
   session: Session
@@ -120,10 +118,12 @@ export class AppZoom extends View
       iy = icon![2]
       iconSize = icon![3]
     end
+    -- The whole screen: an iPad's app runs on under the status bar and
+    -- the home bar.
     local ax = x
-    local ay = y + Palette.barHeight
+    local ay = y
     local aw = wide
-    local ah = high - Palette.barHeight - HomeBar.height
+    local ah = high
 
     -- The home screen darkens a little as the app comes over it.
     Graphics.setColor(0.0, 0.0, 0.0, 0.18 * t)
@@ -162,7 +162,7 @@ export class AppZoom extends View
       return
     end
     local k = rw / iw
-    local strip = TabletApps.strip * rw / aw
+    local strip = Palette.barHeight * rw / aw
     Graphics.push("all")
     Graphics.intersectScissor(rx, ry, rw, rh)
     Graphics.setColor(1.0, 1.0, 1.0, come)

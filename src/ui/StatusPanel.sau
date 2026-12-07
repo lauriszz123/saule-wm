@@ -116,8 +116,9 @@ export class StatusPanel extends View
     )
   end
 
+  -- In bold, as a Mac's Control Centre heads its modules.
   static fn title(text: string) -> Text
-    return Text(text).font(13.0).foregroundStyle(Palette.text)
+    return Text(text, style: TextStyle(Palette.text, 13.0, Palette.boldFace()))
   end
 
   static fn note(text: string) -> Text

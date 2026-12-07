@@ -65,13 +65,15 @@ export class LockScreen extends View
 
   fn body(context: BuildContext) -> View
     local session = self.session
-    local time = Text(Clock.time()).font(72.0).foregroundStyle(Palette.text)
-    local date = Text(Clock.today()).font(16.0).foregroundStyle(Palette.dimText)
+    -- As a Mac's: the day written out over the time, the time large and
+    -- bold.
+    local date = Text(Clock.longToday(), style: TextStyle(Palette.text.withAlpha(0.85), 20.0, Palette.boldFace()))
+    local time = Text(Clock.time(), style: TextStyle(Palette.text.withAlpha(0.92), 96.0, Palette.boldFace()))
 
     local items: table<View> = {
-      Spacer().frame(height: 90.0),
-      time,
+      Spacer().frame(height: 60.0),
       date,
+      time,
       Spacer(),
     }
     if session.needsPassword() then

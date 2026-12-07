@@ -736,6 +736,9 @@ export class Session
   splitRight: Client? = nil
   splitPending: Client? = nil
   splitShare: float = 0.5
+  -- One above the other instead, on a screen held upright: `splitLeft`
+  -- is then the top one, `splitShare` its share of the height.
+  splitStacked: boolean = false
 
   -- Slide Over: an app in a narrow panel over the others' right edge.
   slideOver: Client? = nil
@@ -792,7 +795,15 @@ export class Session
 
   -- `client` waits on the left for the next app chosen; the home screen
   -- comes to choose it from.
-  fn startSplit(client: Client) -> nil
+  fn startSplit(client: Client, stacked: boolean = false) -> nil
+    self.splitStacked = stacked
+    -- Already two: only the way they are laid out changes.
+    if self.splitPartner(client) != nil then
+      self.paneMenu = 0
+      self.splitShare = 0.5
+      self.sync()
+      return
+    end
     self.paneMenu = 0
     if self.isSlideOver(client) then
       self.setSlideOver(nil)

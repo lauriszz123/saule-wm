@@ -28,13 +28,17 @@ from SunLogo import SunLogo
 from StatusItems import StatusItems
 from AppButton import AppButton
 from Pull import Pull
+from TabletApps import TabletApps
 
 export class StatusBar extends View
   session: Session
+  -- A tablet's app in front, which the bar is over (see `body`).
+  front: Client?
 
-  fn init(session: Session, key: string? = nil)
+  fn init(session: Session, front: Client? = nil, key: string? = nil)
     self.super(key)
     self.session = session
+    self.front = front
   end
 
   -- It has a tick to run: see `View.ticks`.
@@ -77,18 +81,10 @@ export class StatusBar extends View
       StatusItems(session)
       StatusBar.clock(session)
     end
-    -- A tablet's bar, as an iPad's, is only to be seen: the time and the
-    -- date at the left, the network, the sound and the battery at the
-    -- right, and nothing to tap (no menu, no workspaces, no app's name).
-    if session.tablet() then
-      row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
-        Clock(timeFirst: true)
-        Spacer()
-        StatusItems(session, still: true)
-      end
-    end
-
     local inset = EdgeInsets.symmetric(horizontal: Palette.padding)
+    if session.tablet() then
+      return StatusBar.tablet(session, self.front, inset)
+    end
     -- What is on the bar is kept as a picture over the glass: drawn again
     -- only when some of it changes, not whenever a window does.
     -- Modern's bar melts into the wallpaper; aqua's is striped and ends
@@ -122,10 +118,29 @@ export class StatusBar extends View
         show(line)
       end.frame(height: Palette.barHeight)
     end
-    if session.tablet() then
-      return StatusBar.pulled(session, glass.frame(height: Palette.barHeight))
-    end
     return glass.frame(height: Palette.barHeight)
+  end
+
+  -- A tablet's bar, as an iPad's: no glass and no band of its own, only
+  -- the time and the date at the left, the network, the sound and the
+  -- battery at the right, and nothing to tap (no menu, no workspaces, no
+  -- app's name). Over an app it is the app's: its top carried on up
+  -- under the bar (`AppEdge`), with its ••• button in the middle.
+  static fn tablet(session: Session, front: Client?, inset: EdgeInsets) -> View
+    local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      Clock(timeFirst: true, brief: front != nil and not session.splitStacked and session.splitPartner(front!) != nil)
+      Spacer()
+      StatusItems(session, still: true)
+    end
+    local layers: table<View> = {}
+    if front != nil then
+      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: TabletApps.edges(session, front!, true)))
+    end
+    Table.insert(layers, row.padding(insets: inset).lazy())
+    if front != nil then
+      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: TabletApps.dotsRow(session, front!)))
+    end
+    return StatusBar.pulled(session, ZStack(children: layers).frame(height: Palette.barHeight))
   end
 
   -- A tablet's bar, as an iPad's: a finger pulling down from its left or

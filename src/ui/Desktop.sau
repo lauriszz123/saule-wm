@@ -4,7 +4,7 @@
 -- open, goes over all of it.
 
 from uikit import *
-from wm import Changed, Direction, Keymap, Node, Power, Session, SessionEnd, Split, System
+from wm import Changed, Client, Direction, Keymap, Node, Power, Session, SessionEnd, Split, System
 from Palette import Palette
 from Wallpaper import Wallpaper
 from StatusBar import StatusBar
@@ -200,26 +200,46 @@ export class Desktop extends View
     elseif full != nil then
       -- A tablet: the app in front under the status bar, and the home
       -- bar along the foot.
+      -- The app's own edges run on under both, as an iPad's do; under
+      -- the keyboard the home bar is the keyboard's glass.
+      local keyboard = session.showsKeyboard()
+      local foot: View = TabletApps.edges(session, full!, false)
+      if keyboard then
+        foot = Backdrop(
+          child: Spacer(),
+          blur: Palette.launcherBlur,
+          saturation: Palette.glassSaturation,
+          tint: Palette.keyboardGlass
+        )
+      end
+      local homeBar = ZStack(children: {
+        Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: foot),
+        HomeBar(session, key: "homeBar"),
+      })
       screen = VStack(alignment: StackAlignment.Fill) do
-        StatusBar(session)
+        StatusBar(session, front: Desktop.under(session, full!))
         TabletApps(session, full!, key: "tabletApps").expanded()
-        if session.showsKeyboard() then
+        if keyboard then
           TouchKeyboard(session, key: "keyboard").frame(height: TouchKeyboard.height())
         end
-        HomeBar(session, key: "homeBar")
+        show(homeBar)
       end
     elseif session.tablet() then
       -- A tablet's home screen: every app, and the Dock to open or go
       -- back to one. A swipe down on it opens the search, over it, with
       -- the keyboard under it.
       if session.searching then
-        screen = VStack(alignment: StackAlignment.Fill) do
-          StatusBar(session)
+        -- Its glass over the whole screen, the status bar's strip too.
+        local search = VStack(alignment: StackAlignment.Fill) do
           TabletSearch(session, key: "search").expanded()
           if session.showsKeyboard() then
             TouchKeyboard(session, key: "keyboard").frame(height: TouchKeyboard.height())
           end
         end
+        screen = ZStack(children: {
+          search,
+          Positioned(left: 0.0, top: 0.0, right: 0.0, height: Palette.barHeight, child: StatusBar(session)),
+        })
       else
         local home = Swipe(HomeGrid(session), Desktop.searchSwipe, onSwipe: fn()
           session.openSearch()
@@ -874,11 +894,23 @@ export class Desktop extends View
       end
     )
     local said = "Choose an app to open beside " .. session.appName(waiting)
+    if session.splitStacked then
+      said = "Choose an app to open below " .. session.appName(waiting)
+    end
     return HStack(children: {
       Text(said).font(15.0).foregroundStyle(Palette.text).padding(insets: EdgeInsets.symmetric(horizontal: 16.0)),
       Spacer().expanded(),
       cancel,
     }).background(Palette.tabletPanel, radius: 12.0).padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0))
+  end
+
+  -- The app a tablet's status bar is over: none while the switcher is
+  -- open, whose cards are over the wallpaper.
+  static fn under(session: Session, front: Client) -> Client?
+    if session.switcherOpen then
+      return nil
+    end
+    return front
   end
 
   -- How far down a swipe on a tablet's home screen goes to open search.

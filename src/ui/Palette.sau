@@ -432,9 +432,12 @@ export class Palette
     local grey = behind.r * 0.2126 + behind.g * 0.7152 + behind.b * 0.0722
     -- Its colour without its lightness, then laid over the neutral.
     local hue = Color(behind.r - grey, behind.g - grey, behind.b - grey)
-    local share = 0.35
+    -- Faint: the blur under it brings the colour of what is behind, as a
+    -- Mac's glass does; a strong tint would colour a menu over a grey
+    -- window with the wallpaper.
+    local share = 0.25
     if Palette.dark then
-      share = 0.55
+      share = 0.30
     end
     return Color(
       Math.clamp(neutral.r + hue.r * share, 0.0, 1.0),

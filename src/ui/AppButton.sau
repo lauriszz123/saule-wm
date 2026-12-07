@@ -25,7 +25,8 @@ export class AppButton extends View
     if session.appMenuOpen then
       fill = Palette.workspace
     end
-    local name = Text(session.appName(client!)).font(13.0)
+    -- In bold, as a Mac's menu bar has the app's name.
+    local name = Text(session.appName(client!), style: TextStyle(Palette.text, 13.0, Palette.boldFace()))
     local inset = EdgeInsets.symmetric(horizontal: 7.0, vertical: 2.0)
     local shown = name.foregroundStyle(Palette.text).lineLimit(1).padding(
       insets: inset

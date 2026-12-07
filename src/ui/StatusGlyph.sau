@@ -12,6 +12,8 @@
 --   "battery"   a cell filled to `level` (0 to 100)
 --   "charging"  the same, with a bolt through it
 --   "lock"      a padlock: a network that wants a password
+--   "bluetooth" the rune
+--   "moon"      a crescent: Do Not Disturb
 
 import shine
 from uikit import *
@@ -48,6 +50,8 @@ export class StatusGlyph extends View
       case "charging" then self.battery(x, y, w, h, true)
       case "lock" then self.lock(x, y, w, h)
       case "brightness" then self.sun(x, y, w, h)
+      case "bluetooth" then self.rune(x, y, w, h)
+      case "moon" then self.moon(x, y, w, h)
       case _ then nil
     end
   end
@@ -279,5 +283,57 @@ export class StatusGlyph extends View
     )
     Graphics.setLineWidth(Math.max(s * 0.09, 1.2))
     Graphics.arc("line", cx, cy - s * 0.04, s * 0.17, -Math.pi, 0.0, "open")
+  end
+
+  local fn rune(x: float, y: float, w: float, h: float) -> nil
+    local s = Math.min(w, h)
+    local cx = x + w / 2.0
+    local top = y + h / 2.0 - s * 0.42
+    local foot = y + h / 2.0 + s * 0.42
+    local reach = s * 0.20
+    self.ink(true)
+    Graphics.setLineWidth(Math.max(s * 0.08, 1.2))
+    Graphics.line(cx, top, cx, foot)
+    Graphics.line(cx, top, cx + reach, top + s * 0.21)
+    Graphics.line(cx + reach, top + s * 0.21, cx - reach, top + s * 0.63)
+    Graphics.line(cx, foot, cx + reach, foot - s * 0.21)
+    Graphics.line(cx + reach, foot - s * 0.21, cx - reach, foot - s * 0.63)
+  end
+
+  -- A crescent: the circle's rows less those of another a little up and
+  -- to its right, a half point at a time.
+  local fn moon(x: float, y: float, w: float, h: float) -> nil
+    local s = Math.min(w, h)
+    local cx = x + w / 2.0
+    local cy = y + h / 2.0
+    local r = s * 0.38
+    local bx = cx + r * 0.55
+    local by = cy - r * 0.45
+    local br = r * 0.85
+    self.ink(true)
+    local step = 0.5
+    local row = cy - r
+    while row < cy + r do
+      local mid = row + step / 2.0
+      local dy = mid - cy
+      local half = Math.sqrt(Math.max(r * r - dy * dy, 0.0))
+      local left = cx - half
+      local right = cx + half
+      local ey = mid - by
+      if Math.abs(ey) < br then
+        local bite = Math.sqrt(br * br - ey * ey)
+        local bl = bx - bite
+        local brr = bx + bite
+        if bl > left then
+          Graphics.rectangle("fill", left, row, Math.min(bl, right) - left, step)
+        end
+        if brr < right then
+          Graphics.rectangle("fill", Math.max(brr, left), row, right - Math.max(brr, left), step)
+        end
+      else
+        Graphics.rectangle("fill", left, row, right - left, step)
+      end
+      row += step
+    end
   end
 end

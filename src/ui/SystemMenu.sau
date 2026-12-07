@@ -38,7 +38,7 @@ export class SystemMenu extends View
     local quitting = "Force Quit"
     local focused = session.focused
     if focused != nil then
-      quitting = "Force Quit " .. focused!.title
+      quitting = "Force Quit " .. session.appName(focused!)
     end
 
     -- The shortcuts as `Desktop.shortcut` takes them here.
@@ -93,9 +93,9 @@ export class SystemMenu extends View
       blur: Palette.launcherBlur,
       saturation: Palette.glassSaturation,
       tint: Palette.launcher,
-      radius: 8.0
+      radius: 10.0
     )
-    local card = glass.background(nil, 8.0, border: Palette.launcherOutline)
+    local card = glass.background(nil, 10.0, border: Palette.launcherOutline)
 
     -- A press on the menu's own background is the menu's, and does
     -- nothing; anywhere else closes it.
@@ -126,7 +126,7 @@ export class SystemMenu extends View
   -- A hairline between groups of items.
   static fn separator() -> View
     local line = Spacer().frame(height: 1.0).background(Palette.launcherOutline)
-    local inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: 3.0)
+    local inset = EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0)
     return line.padding(insets: inset)
   end
 end

@@ -24,8 +24,8 @@ export class Dock extends View
   session: Session
 
   -- The strip the Dock stands in, and an icon's size.
-  static height: float = 62.0
-  static icon: float = 38.0
+  static height: float = 70.0
+  static icon: float = 46.0
 
   -- As Settings sets it: its size by name, whether it hides until the
   -- pointer reaches the foot of the screen (`DockReveal`), and whether
@@ -37,11 +37,11 @@ export class Dock extends View
 
   static fn configure(size: string, autohide: boolean, intoApp: boolean) -> nil
     Dock.size = size
-    Dock.icon = 38.0
+    Dock.icon = 46.0
     if size == "small" then
-      Dock.icon = 30.0
+      Dock.icon = 34.0
     elseif size == "large" then
-      Dock.icon = 48.0
+      Dock.icon = 58.0
     else
       Dock.size = "medium"
     end
@@ -52,12 +52,12 @@ export class Dock extends View
     Dock.fit(Dock.forFingers)
   end
 
-  -- On a tablet the icons are larger, for a finger to tap: 56 points at
+  -- On a tablet the icons are larger, for a finger to tap: 60 points at
   -- Settings' medium, as an iPad's Dock. The size Settings chose is kept
   -- (`chosen`) for when a keyboard comes and it is a laptop again.
-  static chosen: float = 38.0
+  static chosen: float = 46.0
   static forFingers: boolean = false
-  static fingerScale: float = 1.5
+  static fingerScale: float = 1.3
 
   static fn fit(fingers: boolean) -> nil
     Dock.forFingers = fingers
@@ -114,7 +114,8 @@ export class Dock extends View
     -- The icons are kept as a picture over the glass: drawn again only
     -- when one of them changes, not whenever a window does.
     -- Striped in the aqua theme, square in the retro one.
-    local corner = Palette.round(16.0)
+    -- Its corners as round as a Mac's and an iPad's: with the icons.
+    local corner = Palette.round(Math.floor(Dock.icon * 0.4 + 2.0) as float)
     -- Placed over all of it, the stripes take its size, not the screen's.
     local content = ZStack(children: {
       Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Pinstripes()),

@@ -1,7 +1,7 @@
 -- The day and the time, the way a Mac's menu bar shows them: "Tue 4 Nov
 -- 14:05". Kept current, and in the computer's time zone (`Machine.now`).
 
-from uikit import BuildContext, Element, Text, View
+from uikit import *
 from wm import Machine
 from Palette import Palette
 
@@ -36,10 +36,14 @@ export class Clock extends View
   -- A tablet's way, as an iPad's: the time first, a little larger
   -- ("14:05  Tue 4 Nov").
   timeFirst: boolean
+  -- Only the time, where the bar is short of room (an iPad's in Split
+  -- View).
+  brief: boolean
 
-  fn init(timeFirst: boolean = false, key: string? = nil)
+  fn init(timeFirst: boolean = false, brief: boolean = false, key: string? = nil)
     self.super(key)
     self.timeFirst = timeFirst
+    self.brief = brief
   end
 
   -- It has a tick to run: see `View.ticks`.
@@ -58,8 +62,15 @@ export class Clock extends View
 
   fn body(context: BuildContext) -> View
     if self.timeFirst then
-      local said = Clock.time() .. "  " .. Clock.today()
-      return Text(said).font(15.0).foregroundStyle(Palette.text)
+      -- The time in bold, as an iPad's.
+      local time = Text(Clock.time(), style: TextStyle(Palette.text, 15.0, Palette.boldFace()))
+      if self.brief then
+        return time
+      end
+      return HStack(alignment: StackAlignment.Center, spacing: 7.0) do
+        show(time)
+        Text(Clock.today()).font(15.0).foregroundStyle(Palette.text)
+      end
     end
     local time = (context.data().scratch.time as string?) ?? Clock.now()
     return Text(time).font(13.0).foregroundStyle(Palette.text)

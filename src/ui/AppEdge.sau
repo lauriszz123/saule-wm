@@ -1,0 +1,60 @@
+-- An app's edge carried on past its window, as an iPad's app runs on under
+-- the status bar and the home bar: a row of the app's own pixels near its
+-- top (or its foot) drawn stretched over the strip. A sidebar goes on up
+-- as the sidebar, a toolbar as the toolbar.
+--
+-- Before the app has drawn anything, the window's own blank.
+
+import shine
+from uikit import *
+from wm import Client
+from Palette import Palette
+
+export class AppEdge extends View
+  client: Client
+  top: boolean
+
+  -- Which row: a little way in, past a line an app may draw along its
+  -- edge.
+  static inset: integer = 2
+
+  fn init(client: Client, top: boolean, key: string? = nil)
+    self.super(key)
+    self.client = client
+    self.top = top
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local w = el.size.width
+    local h = el.size.height
+    local image = Compositor.image(self.client.id) ?? self.client.picture
+    if image == nil then
+      Palette.windowBlank.apply()
+      Graphics.rectangle("fill", x, y, w, h)
+      return
+    end
+    local iw, ih = image!.getDimensions()
+    if iw <= 0 or ih <= 0 then
+      Palette.windowBlank.apply()
+      Graphics.rectangle("fill", x, y, w, h)
+      return
+    end
+    local row = Math.min(AppEdge.inset, ih - 1)
+    if not self.top then
+      row = Math.max(ih - 1 - AppEdge.inset, 0)
+    end
+    -- In the screen's own pixels, as the app's window is drawn.
+    local s = Display.scale()
+    local quad = Graphics.newQuad(0.0, row as float, iw as float, 1.0, iw as float, ih as float)
+    Graphics.push("all")
+    Graphics.intersectScissor(x, y, w, h)
+    Graphics.setColor(1.0, 1.0, 1.0)
+    Graphics.scale(1.0 / s, 1.0 / s)
+    Graphics.drawq(image!, quad, x * s, y * s, 0.0, w * s / (iw as float), h * s)
+    Graphics.pop()
+  end
+end

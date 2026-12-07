@@ -123,7 +123,7 @@ export class AppSwitcher extends View
     p.high = (h as float) / scale
     local gap = AppSwitcher.gap
     local label = AppSwitcher.label
-    p.appY = Palette.barHeight + TabletApps.strip
+    p.appY = Palette.barHeight
     p.appH = p.high - p.appY - HomeBar.height
     local top = Palette.barHeight + 8.0
     local foot = Dock.height + HomeBar.height + 16.0
@@ -480,7 +480,7 @@ export class AppSwitcher extends View
       end
       Table.insert(labels, label.expanded())
       if #pictures > 0 then
-        Table.insert(pictures, Spacer().frame(width: 3.0))
+        Table.insert(pictures, Spacer().frame(width: 3.0, height: 3.0))
       end
       Table.insert(pictures, WindowPicture(client, radius: radius, key: "card" .. tostring(client.id)).expanded())
     end
@@ -489,7 +489,11 @@ export class AppSwitcher extends View
         .opacity(labelled)
         .frame(height: AppSwitcher.label - 10.0)
       Spacer().frame(height: 10.0)
-      HStack(alignment: StackAlignment.Fill, children: pictures).expanded()
+      if #group > 1 and session.splitStacked then
+        VStack(alignment: StackAlignment.Fill, children: pictures).expanded()
+      else
+        HStack(alignment: StackAlignment.Fill, children: pictures).expanded()
+      end
     end
     local first = group[1]
     return AppSwitcher.dragging(session, face, slot, fn()
