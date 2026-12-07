@@ -74,7 +74,7 @@ export class Launcher
 
   -- The program the process `pid` was started as, if it was started here.
   static fn programOf(pid: integer) -> Program?
-    local known = Launcher.started[pid]
+    local known: Program? = Launcher.started[pid]
     -- A window can be here before init's answer was read: read now.
     if known == nil and Launcher.asking != nil and Launcher.waiting() then
       Launcher.hear(Launcher.awaited)
@@ -332,7 +332,7 @@ export class Launcher
     for line in String.split(text, "\n") do
       local parts = String.split(line, "\t")
       local id = Launcher.meant(parts[1] ?? "")
-      local program = Launcher.askedFor[id]
+      local program: Program? = Launcher.askedFor[id]
       if program != nil and #parts >= 3 then
         local pid = (parts[2] as integer?) ?? 0
         Launcher.heard(id, program!, pid, parts[3], Launcher.meant(parts[4] ?? ""))
@@ -410,7 +410,7 @@ export class Launcher
         -- Ended already, so this does not wait. Not 0: it gave up with
         -- an error, or (-1) the system ended it.
         local code = process.wait()
-        local program = Launcher.started[process.pid()]
+        local program: Program? = Launcher.started[process.pid()]
         if code != 0 and program != nil and not Launcher.asked(code) then
           Launcher.log.warn("app failed", {name: program!.name, pid: process.pid(), code: code})
           Table.insert(Launcher.failed, program!.name)
@@ -437,7 +437,7 @@ export class Launcher
   -- Quit. False when it is not one started here.
   static fn forceQuit(pid: integer) -> boolean
     if Launcher.asking != nil then
-      local id = Launcher.numberOf[pid]
+      local id: string? = Launcher.numberOf[pid]
       if id == nil then
         return false
       end

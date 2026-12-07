@@ -107,7 +107,7 @@ export class Fonts
     local names: table<string> = {}
     try
       names = Os.list(folder)
-    catch e: string
+    catch e: Error
       return
     end
     Table.sort(names, fn(a: string, b: string) -> boolean

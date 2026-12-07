@@ -1,0 +1,54 @@
+-- The Dock's icons bouncing while their apps start, as a Mac's do: drawn
+-- here, over the windows, at the place each was last drawn in the Dock
+-- (`AppIcon.places`), as high up as `DockApp.bouncing` says.
+
+import shine
+from uikit import *
+from AppIcon import AppIcon
+from DockApp import DockApp
+
+export class DockBounce extends View
+  fn init(key: string? = nil)
+    self.super(key)
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    -- (A name taken out of the table may still be in it, as nil.)
+    local any = false
+    for name, _up in DockApp.bouncing do
+      local up: float? = DockApp.bouncing[name]
+      if up != nil then
+        any = true
+        break
+      end
+    end
+    -- A frame each frame while one bounces, and one more as it lands.
+    local was = (el.data.scratch.any as boolean?) ?? false
+    if any or was then
+      el.markNeedsPaint()
+    end
+    el.data.scratch.any = any
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    for name, _up in DockApp.bouncing do
+      local up: float? = DockApp.bouncing[name]
+      local place: table<float>? = AppIcon.places["dock:" .. String.lower(name)]
+      if up != nil and place != nil then
+        AppIcon.draw(name, place![1], place![2] - up!, place![3])
+      end
+    end
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    return false
+  end
+end

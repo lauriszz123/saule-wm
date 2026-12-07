@@ -1,0 +1,336 @@
+-- A tablet's panels, as an iPad's, pulled down from the status bar:
+-- Notification Centre from its left and middle, Control Centre from its
+-- right. Each follows the finger as it is pulled, what is behind
+-- blurring and darkening the further down it comes; let go past a third
+-- of the way, it comes all the way, else it goes back up. A pull up, or
+-- a tap on nothing, puts it away.
+--
+-- Notification Centre: the time, large, and the date, then what was said,
+-- newest first, each card with a button to clear it.
+--
+--                 14:05
+--          Monday 7 December
+--   ╭──────────────────────────────╮
+--   │ Files                  14:02 │
+--   │ Copied 3 items           ✕   │
+--   ╰──────────────────────────────╯
+--
+-- Control Centre: Wi-Fi and silence as two large tiles, brightness and
+-- volume as sliders, the battery, and the networks in range.
+--
+--   ╭─────────╮ ╭─────────╮
+--   │  Wi-Fi  │ │  Mute   │
+--   ╰─────────╯ ╰─────────╯
+--   ☀ ────────●──────
+--   🔊 ──────●────────
+
+from uikit import *
+from wm import Notice, Session, System
+from Clock import Clock
+from Palette import Palette
+from StatusGlyph import StatusGlyph
+from StatusItems import StatusItems
+from StatusPanel import StatusPanel
+from Pull import Pull
+
+export class TabletPanel extends View
+  session: Session
+
+  -- How wide Control Centre is at most, and how tall a tile is.
+  static width: float = 380.0
+  static tile: float = 100.0
+  -- The most notifications listed.
+  static shown: integer = 12
+
+  -- What was open last: as the panel fades away it is closed already,
+  -- and should still show what it showed.
+  static local last: string = "notifications"
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  -- It has a tick to run: it follows the finger, and once let go goes
+  -- on down or back up by itself (see `View.ticks`).
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    if session.panel == "" then
+      return
+    end
+    if not session.panelHeld then
+      local target = session.panelTarget
+      local now = session.panelReveal
+      -- Eased: quick at first, slowing as it arrives, as an iPad's.
+      local next = now + (target - now) * Math.min(1.0, dt * TabletPanel.ease)
+      if Math.abs(target - next) < 0.01 then
+        next = target
+      end
+      session.panelReveal = next
+      if next == 0.0 and target == 0.0 then
+        session.closePanel()
+        return
+      end
+    end
+    local shown = session.panelReveal
+    if shown != ((el.data.scratch.shown as float?) ?? -1.0) then
+      el.data.scratch.shown = shown
+      el.markNeedsBuild()
+    end
+  end
+
+  -- How quickly it settles once let go, and how far a finger pulls it for
+  -- it to come all the way.
+  static ease: float = 14.0
+  static reach: float = 260.0
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    if session.panel == "" then
+      return Spacer()
+    end
+    local asked = session.panel
+    TabletPanel.last = asked
+    local shown = session.panelReveal
+    -- The network being given a password: its name, or "".
+    local picked = context.state("picked", "")
+
+    local content: View = TabletPanel.notifications(session)
+    if asked == "control" then
+      content = TabletPanel.control(session, picked)
+    end
+    local themed = Theme(data: TabletPanel.theme(), child: content.padding(16.0)).opacity(shown)
+
+    -- What is behind blurs and darkens the further down it is pulled, as
+    -- an iPad's: the blur and the tint both grow with it.
+    local tint = Palette.tabletPanel
+    local glass = Backdrop(
+      child: Spacer(),
+      blur: Palette.launcherBlur * shown,
+      saturation: Palette.glassSaturation,
+      tint: Color(tint.r, tint.g, tint.b, tint.a * shown)
+    )
+    -- What is on it comes down with the finger: Notification Centre from
+    -- above the screen, Control Centre a little way.
+    local slide = TabletPanel.reach
+    if asked == "control" then
+      slide = 60.0
+    end
+    local layers = ZStack(children: {
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: glass),
+      Positioned(left: 0.0, top: -(1.0 - shown) * slide, right: 0.0, bottom: (1.0 - shown) * slide, child: themed),
+    })
+
+    -- A tap on nothing puts it away; a finger pulling up takes it back up
+    -- with it.
+    local pulled = Pull(
+      layers,
+      onStart: fn(x: float, y: float)
+      end,
+      onMove: fn(x: float, dy: float)
+        if dy < 0.0 then
+          session.pullPanel(asked, 1.0 + dy / TabletPanel.reach)
+        end
+      end,
+      onEnd: fn()
+        session.letGoPanel()
+      end,
+      onTap: fn()
+        session.dismissPanel()
+      end
+    )
+    -- The bar is left to the bar: a pull down on its other end goes on
+    -- to the other panel.
+    return VStack(alignment: StackAlignment.Fill) do
+      Spacer().frame(height: Palette.barHeight)
+      pulled.expanded()
+    end
+  end
+
+  -- uikit's controls (the slider, the switch) larger, for a finger.
+  static fn theme() -> ThemeData
+    return ThemeData(
+      background: Palette.launcher,
+      surface: Palette.tabletField,
+      border: Palette.launcherOutline,
+      text: Palette.text,
+      textMuted: Palette.dimText,
+      primary: Palette.accent,
+      body: TextStyle(Palette.text, 16.0)
+    )
+  end
+
+  -- A rounded card, as Control Centre's and the notifications are.
+  static fn card(child: View) -> View
+    local inset = EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0)
+    -- Its own background is its own: a tap on it does not close the panel.
+    local nothing = fn()
+    end
+    return GestureArea(child: child.padding(insets: inset).background(Palette.tabletField, 16.0), onTap: nothing)
+  end
+
+  -- Notification Centre.
+  static fn notifications(session: Session) -> View
+    local column: table<View> = {
+      Spacer().frame(height: 12.0),
+      Text(Clock.time()).font(56.0).foregroundStyle(Palette.text).centered(),
+      Text(Clock.longToday()).font(18.0).foregroundStyle(Palette.dimText).centered(),
+      Spacer().frame(height: 18.0),
+    }
+    if #session.history == 0 then
+      Table.insert(column, Text("No Notifications").font(17.0).foregroundStyle(Palette.dimText).centered())
+    else
+      local clearAll = GestureArea(
+        child: Text("Clear All").font(15.0).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 10.0)),
+        onTap: fn()
+          session.clearHistory(0)
+        end
+      )
+      Table.insert(column, HStack(alignment: StackAlignment.Center, children: {
+        Text("Notifications").font(20.0).foregroundStyle(Palette.text),
+        Spacer().expanded(),
+        clearAll,
+      }))
+      local count = 0
+      for notice in session.history do
+        if count < TabletPanel.shown then
+          count += 1
+          Table.insert(column, TabletPanel.notice(session, notice))
+        end
+      end
+    end
+    local list = VStack(alignment: StackAlignment.Fill, spacing: 10.0, children: column)
+    return VStack(alignment: StackAlignment.Center) do
+      list.frame(width: TabletPanel.width * 1.4)
+      Spacer().expanded()
+    end
+  end
+
+  -- One notification: the app it came from and when, its title and what
+  -- it said, and a large ✕ to clear it.
+  static fn notice(session: Session, notice: Notice) -> View
+    local id = notice.id
+    local app = notice.app
+    if app == "" then
+      app = "Saule"
+    end
+    local clear = GestureArea(
+      child: Text("✕").font(17.0).foregroundStyle(Palette.dimText).centered().frame(width: 40.0, height: 40.0),
+      onTap: fn()
+        session.clearHistory(id)
+      end
+    )
+    local head = HStack(alignment: StackAlignment.Center, spacing: 8.0, children: {
+      Text(app).font(13.0).foregroundStyle(Palette.dimText).lineLimit(1).expanded(),
+      Text(Clock.timeOf(notice.stamp)).font(13.0).foregroundStyle(Palette.dimText),
+    })
+    local words: table<View> = {head, Text(notice.title).font(17.0).foregroundStyle(Palette.text).lineLimit(1)}
+    if notice.body != "" then
+      Table.insert(words, Text(notice.body).font(15.0).foregroundStyle(Palette.dimText).lineLimit(3))
+    end
+    local said = VStack(alignment: StackAlignment.Fill, spacing: 3.0, children: words)
+    return TabletPanel.card(HStack(alignment: StackAlignment.Center, spacing: 8.0, children: {said.expanded(), clear}))
+  end
+
+  -- Control Centre, at the screen's right as an iPad's.
+  static fn control(session: Session, picked: Binding) -> View
+    local column: table<View> = {}
+
+    local tiles: table<View> = {}
+    if System.radio != "none" then
+      local on = System.radio == "on"
+      local kind, level = StatusItems.network()
+      local said = "Off"
+      if on and System.wifi == "joined" then
+        said = System.wifiName
+      elseif on then
+        said = "Not Connected"
+      end
+      Table.insert(tiles, TabletPanel.toggle("Wi-Fi", said, kind, level, on, fn()
+        System.setRadio(not on)
+        picked.set("")
+        session.refresh()
+      end).expanded())
+    end
+    if System.there and System.card then
+      local muted = System.muted
+      local kind, level = StatusItems.sound()
+      local said = "Off"
+      if muted then
+        said = "On"
+      end
+      Table.insert(tiles, TabletPanel.toggle("Mute", said, kind, level, muted, fn()
+        System.setMuted(not muted)
+        session.refresh()
+      end).expanded())
+    end
+    if #tiles > 0 then
+      Table.insert(column, HStack(spacing: 12.0, children: tiles))
+    end
+
+    if System.backlight then
+      Table.insert(column, TabletPanel.slider("brightness", 3, System.brightness, fn(next: integer)
+        System.setBrightness(Math.max(next, 5))
+        session.refresh()
+      end))
+    end
+    if System.there and System.card then
+      local kind, level = StatusItems.sound()
+      Table.insert(column, TabletPanel.slider(kind, level, System.volume, fn(next: integer)
+        System.setVolume(next)
+        session.refresh()
+      end))
+    end
+    if System.battery then
+      local rows = StatusPanel.battery()
+      Table.insert(column, TabletPanel.card(VStack(alignment: StackAlignment.Fill, children: rows)))
+    end
+    -- The networks in range, to join one: Wi-Fi's list from the bar's
+    -- own panel.
+    if System.radio == "on" then
+      local rows = StatusPanel.wifi(session, picked)
+      if #rows > 0 then
+        Table.insert(column, TabletPanel.card(VStack(alignment: StackAlignment.Fill, spacing: 6.0, children: rows)))
+      end
+    end
+
+    local list = VStack(alignment: StackAlignment.Fill, spacing: 12.0, children: column)
+    return VStack(alignment: StackAlignment.Trailing) do
+      list.frame(width: TabletPanel.width)
+      Spacer().expanded()
+    end
+  end
+
+  -- A large tile that turns something on and off: its picture and name,
+  -- and how it is under them; lit when on.
+  static fn toggle(name: string, said: string, kind: string, level: integer, on: boolean, tapped: Action) -> View
+    local fill = Palette.tabletField
+    if on then
+      fill = Palette.accent
+    end
+    local column = VStack(alignment: StackAlignment.Leading, spacing: 2.0, children: {
+      StatusGlyph(kind, level, Palette.text).frame(width: 26.0, height: 22.0),
+      Spacer().expanded(),
+      Text(name).font(15.0).foregroundStyle(Palette.text),
+      Text(said).font(13.0).foregroundStyle(Palette.dimText).lineLimit(1),
+    })
+    local inset = EdgeInsets.all(14.0)
+    return GestureArea(child: column.padding(insets: inset).frame(height: TabletPanel.tile).background(fill, 18.0), onTap: tapped)
+  end
+
+  -- A wide slider, with the picture of what it sets at its left.
+  static fn slider(kind: string, level: integer, percent: integer, changed: ValueChanged<integer>) -> View
+    local moved = fn(next: float)
+      changed((next * 100.0 + 0.5) as integer)
+    end
+    local row = HStack(alignment: StackAlignment.Center, spacing: 14.0, children: {
+      StatusGlyph(kind, level, Palette.text).frame(width: 26.0, height: 22.0),
+      Slider(value: (percent as float) / 100.0, onChanged: moved).expanded(),
+    })
+    return TabletPanel.card(row.frame(height: 36.0))
+  end
+end

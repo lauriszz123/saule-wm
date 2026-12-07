@@ -60,7 +60,7 @@ class ShotPicture extends View
       scratch.image = nil
       try
         scratch.image = Graphics.newImage(self.path)
-      catch e: string
+      catch e: Error
         scratch.image = nil
       end
     end

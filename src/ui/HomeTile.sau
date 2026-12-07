@@ -1,0 +1,121 @@
+-- One app on a tablet's home screen: its icon, large, and its name under
+-- it. A tap opens it, or brings it back where it is open already (as the
+-- Dock does); a finger held on it opens its menu under it, as an iPad's
+-- (`DockMenu`: its windows, a new one, the Dock, quitting it).
+
+import shine
+from uikit import *
+from wm import Program, Session
+from Palette import Palette
+from AppIcon import AppIcon
+
+export class HomeTile extends View
+  session: Session
+  program: Program
+  icon: float
+
+  -- How long a finger is held for the menu, and how far it may wander
+  -- before it is not a tap or a hold.
+  static hold: float = 0.5
+  static slack: float = 10.0
+
+  fn init(session: Session, program: Program, icon: float, key: string? = nil)
+    self.super(key)
+    self.session = session
+    self.program = program
+    self.icon = icon
+  end
+
+  fn body(context: BuildContext) -> View
+    local name = Text(self.program.name).font(13.0).foregroundStyle(Palette.text).lineLimit(1)
+    local column = VStack(alignment: StackAlignment.Center, spacing: 8.0, children: {
+      AppIcon(self.program.name, place: "home").frame(width: self.icon, height: self.icon),
+      name.centered().frame(height: 18.0),
+    })
+    -- Held, it shrinks a little, as an iPad's does before its menu.
+    if (context.data().scratch.lit as boolean?) ?? false then
+      return column.opacity(0.6)
+    end
+    return column
+  end
+
+  -- It has a tick to run while held: see `View.ticks`.
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local scratch = el.data.scratch
+    if not el.data.pressed or ((scratch.moved as boolean?) ?? false) or ((scratch.held as boolean?) ?? false) then
+      return
+    end
+    local held = ((scratch.heldFor as float?) ?? 0.0) + dt
+    scratch.heldFor = held
+    if held >= HomeTile.hold then
+      scratch.held = true
+      scratch.lit = false
+      el.markNeedsBuild()
+      self.session.openDockMenu(
+        String.lower(self.program.name),
+        (scratch.middle as float?) ?? 0.0,
+        (scratch.foot as float?) ?? 0.0
+      )
+    end
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local data = el.data
+    local scratch = data.scratch
+    match event.kind
+      case PointerKind.Down then
+        if not inside or event.button != 1 then
+          return false
+        end
+        data.pressed = true
+        scratch.pressX = event.x
+        scratch.pressY = event.y
+        scratch.moved = false
+        scratch.held = false
+        scratch.heldFor = 0.0
+        scratch.lit = true
+        -- Where its icon is on the screen, for the menu to stand under.
+        scratch.middle = event.x - x + el.size.width / 2.0
+        scratch.foot = event.y - y + el.size.height
+        el.markNeedsBuild()
+        return true
+
+      case PointerKind.Move then
+        if not data.pressed then
+          return false
+        end
+        local dx = event.x - ((scratch.pressX as float?) ?? event.x)
+        local dy = event.y - ((scratch.pressY as float?) ?? event.y)
+        if Math.abs(dx) > HomeTile.slack or Math.abs(dy) > HomeTile.slack then
+          if not ((scratch.moved as boolean?) ?? false) then
+            scratch.moved = true
+            scratch.lit = false
+            el.markNeedsBuild()
+          end
+        end
+        return true
+
+      case PointerKind.Up then
+        if not data.pressed then
+          return false
+        end
+        data.pressed = false
+        local tapped = inside and not ((scratch.moved as boolean?) ?? false) and not ((scratch.held as boolean?) ?? false)
+        if (scratch.lit as boolean?) ?? false then
+          scratch.lit = false
+          el.markNeedsBuild()
+        end
+        if tapped then
+          self.session.dockOpen(self.program, origin: "home")
+        end
+        return true
+
+      case _ then
+        return false
+    end
+  end
+end

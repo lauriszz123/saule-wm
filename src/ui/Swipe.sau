@@ -1,0 +1,72 @@
+-- A swipe on `child`: the finger (or the pointer, held) moved `distance`
+-- points from where it went down, down for a positive distance and up for
+-- a negative one. `onSwipe` runs once a swipe, as soon as it has gone that
+-- far. A tap that does not move is `onTap`.
+--
+-- `GestureArea.onDragTo` says where the finger is, not how far it has
+-- come: where it was when the drag began is kept here.
+
+from uikit import *
+
+export class Swipe extends View
+  child: View
+  distance: float
+  onSwipe: Action
+  onTap: Action?
+  -- Where the swipe began, for one that does something else from each
+  -- end (the status bar's): run before `onSwipe`.
+  onSwipeFrom: PointAction?
+
+  fn init(
+    child: View,
+    distance: float,
+    onSwipe: Action,
+    onTap: Action? = nil,
+    onSwipeFrom: PointAction? = nil,
+    key: string? = nil
+  )
+    self.super(key)
+    -- Claimed: built in a `do` block, it is this view's, not a sibling of it.
+    self.child = claimed(child) ?? child
+    self.distance = distance
+    self.onSwipe = onSwipe
+    self.onTap = onTap
+    self.onSwipeFrom = onSwipeFrom
+  end
+
+  fn body(context: BuildContext) -> View
+    local distance = self.distance
+    local swiped = self.onSwipe
+    local began = self.onSwipeFrom
+    -- Whether the drag has begun (and where), and whether it has swiped
+    -- already: kept on the element, which outlives this view as what is
+    -- under the finger is built again.
+    local track = context.data().scratch
+    return GestureArea(
+      child: self.child,
+      onTap: self.onTap,
+      onTapDown: fn()
+        track.begun = false
+        track.done = false
+      end,
+      onDragTo: fn(x: float, y: float)
+        if not ((track.begun as boolean?) ?? false) then
+          track.begun = true
+          track.x = x
+          track.from = y
+          return
+        end
+        local start = (track.from as float?) ?? y
+        local moved = y - start
+        local far = (distance > 0.0 and moved > distance) or (distance < 0.0 and moved < distance)
+        if far and not ((track.done as boolean?) ?? false) then
+          track.done = true
+          if began != nil then
+            began!((track.x as float?) ?? x, start)
+          end
+          swiped()
+        end
+      end
+    )
+  end
+end

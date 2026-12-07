@@ -4,7 +4,7 @@
 
 import shine
 from uikit import *
-from wm import Client
+from wm import Client, System
 from Palette import Palette
 from Shadow import Shadow
 
@@ -34,7 +34,7 @@ export class ClientView extends View
   -- drawn again, and nothing else changed for it. Where the window is not
   -- shown here, the whole screen is drawn again.
   static fn newFrame(id: integer) -> nil
-    local el = ClientView.shown[id]
+    local el: Element? = ClientView.shown[id]
     if el != nil and el!.isMounted() then
       el!.markNeedsPaint()
     else
@@ -90,6 +90,13 @@ export class ClientView extends View
     local w = el.size.width
     local h = el.size.height
     local r = Palette.radius
+    -- Filling the screen, it is square, with nothing round it.
+    -- So is a tablet's app, but for one in Slide Over, a panel with its
+    -- corners round.
+    local plain = self.client.fullscreen or (System.form == "tablet" and not self.client.overlaid)
+    if plain then
+      r = 0.0
+    end
     -- The app's latest picture, or the last there was of a window that
     -- has closed and is on its way off the screen.
     local image = Compositor.image(self.client.id)
@@ -99,7 +106,7 @@ export class ClientView extends View
       image = self.client.picture
     end
 
-    if not self.decorated then
+    if not self.decorated and not plain then
       ClientView.shadow(x, y, w, h)
     end
 
@@ -130,7 +137,7 @@ export class ClientView extends View
       Graphics.rectangle("fill", x, y, w, h, r)
     end
 
-    if self.decorated then
+    if self.decorated or plain then
       return
     end
 

@@ -1,5 +1,6 @@
--- The menu a right click on an app in the Dock opens over its icon, as a
--- Mac's Dock menu: the app's windows by title, to go to one; a new
+-- The menu a right click on an app in the Dock opens over its icon (or a
+-- press held on it), as a Mac's Dock menu; on a tablet, a finger held on
+-- an app in the Dock or on the home screen, as an iPad's, in larger rows: the app's windows by title, to go to one; a new
 -- window of it, or the app started; keeping it in the Dock or taking it
 -- off; and quitting it.
 --
@@ -31,7 +32,7 @@ export class DockMenu extends View
     local session = self.session
     local name = session.dockMenu
     local program: Program? = nil
-    for each in session.dockPrograms() do
+    for each in session.programs() do
       if String.lower(each.name) == name then
         program = each
       end
@@ -45,68 +46,127 @@ export class DockMenu extends View
         if title == "" then
           title = app.name
         end
-        Table.insert(items, SystemMenu.item(title, {}, true, fn()
+        Table.insert(items, DockMenu.item(session, title, {}, true, fn()
           session.closeDockMenu()
           session.reveal(client)
         end))
       end
       if #windows > 0 then
-        Table.insert(items, SystemMenu.separator())
+        Table.insert(items, DockMenu.separator(session))
       end
       local start = "Open"
       if #windows > 0 then
         start = "New Window"
       end
-      Table.insert(items, SystemMenu.item(start, {}, true, fn()
+      Table.insert(items, DockMenu.item(session, start, {}, true, fn()
         session.closeDockMenu()
         Launcher.start(app)
       end))
-      Table.insert(items, SystemMenu.separator())
+      Table.insert(items, DockMenu.separator(session))
       if session.inDock(name) then
-        Table.insert(items, SystemMenu.item("Remove from Dock", {}, true, fn()
+        Table.insert(items, DockMenu.item(session, "Remove from Dock", {}, true, fn()
           session.keepInDock(name, false)
         end))
       else
-        Table.insert(items, SystemMenu.item("Keep in Dock", {}, true, fn()
+        Table.insert(items, DockMenu.item(session, "Keep in Dock", {}, true, fn()
           session.keepInDock(name, true)
         end))
       end
       if #windows > 0 then
-        Table.insert(items, SystemMenu.separator())
-        Table.insert(items, SystemMenu.item("Quit", {}, true, fn()
+        Table.insert(items, DockMenu.separator(session))
+        Table.insert(items, DockMenu.item(session, "Quit", {}, true, fn()
           session.quitApp(app.name)
         end))
       end
     end
 
+    local tablet = session.tablet()
+    local width = self.width
+    local corner = Palette.round(8.0)
+    if tablet then
+      width = DockMenu.tabletWidth
+      corner = 14.0
+    end
+    local tint = Palette.launcher
+    if tablet then
+      tint = Palette.tabletPanel
+    end
     local fill = StackAlignment.Fill
     local list = VStack(alignment: fill, spacing: 1.0, children: items)
-    local corner = Palette.round(8.0)
     local glass = Backdrop(
       child: list.padding(5.0),
       blur: Palette.launcherBlur,
       saturation: Palette.glassSaturation,
-      tint: Palette.launcher,
+      tint: tint,
       radius: corner
     )
     local card = glass.background(nil, corner, border: Palette.launcherOutline)
     local nothing = fn()
     end
-    local held = GestureArea(child: card.frame(width: self.width), onTap: nothing)
+    local held = GestureArea(child: card.frame(width: width), onTap: nothing)
     -- Over the icon, its middle over the icon's, kept on the screen.
     local room = context.element().size.width
-    local left = session.dockMenuX - self.width / 2.0
+    local left = session.dockMenuX - width / 2.0
     if room > 0.0 then
-      left = Math.clamp(left, 6.0, Math.max(room - self.width - 6.0, 6.0))
+      left = Math.clamp(left, 6.0, Math.max(room - width - 6.0, 6.0))
     end
-    local placed = VStack(alignment: StackAlignment.Leading) do
+    local shifted = held.padding(insets: EdgeInsets.only(left: left))
+    local placed: View = VStack(alignment: StackAlignment.Leading) do
       Spacer()
-      held.padding(insets: EdgeInsets.only(left: left))
+      show(shifted)
       Spacer().frame(height: Dock.height + 4.0)
+    end
+    -- Under an icon on a tablet's home screen, as an iPad's; over it when
+    -- there is no room under it.
+    if session.dockMenuY > 0.0 then
+      local high = context.element().size.height
+      local under = session.dockMenuY + 6.0
+      local count = #items
+      local tall = (count as float) * DockMenu.tabletRow + 12.0
+      if high > 0.0 and under + tall > high - Dock.height then
+        under = Math.max(session.dockMenuY - tall - 120.0, 6.0)
+      end
+      placed = VStack(alignment: StackAlignment.Leading, children: {
+        Spacer().frame(height: under),
+        shifted,
+        Spacer().expanded(),
+      })
     end
     local close = fn()
       session.closeDockMenu()
     end
+    -- On a tablet the rest of the screen dims round it, as an iPad's.
+    if tablet then
+      placed = placed.background(Palette.tabletDim)
+    end
     return GestureArea(child: placed, onTap: close, onSecondaryTap: close)
+  end
+
+  -- On a tablet, as an iPad's: wider, with rows tall enough for a finger.
+  static tabletWidth: float = 250.0
+  static tabletRow: float = 44.0
+  -- What ends something, in red, as an iPad's menus have it.
+  static danger: Color = Color(1.0, 0.27, 0.23)
+
+  -- One of its items: the system menu's, or on a tablet a large row.
+  static fn item(session: Session, label: string, keys: table<string>, enabled: boolean, chosen: Action) -> View
+    if not session.tablet() then
+      return SystemMenu.item(label, keys, enabled, chosen)
+    end
+    local colour = Palette.text
+    if label == "Quit" then
+      colour = DockMenu.danger
+    end
+    local text = Text(label).font(17.0).foregroundStyle(colour).lineLimit(1)
+    local inset = EdgeInsets.symmetric(horizontal: 14.0)
+    local row = HStack(alignment: StackAlignment.Center, children: {text.expanded()})
+    return GestureArea(child: row.padding(insets: inset).frame(height: DockMenu.tabletRow), onTap: chosen)
+  end
+
+  static fn separator(session: Session) -> View
+    if not session.tablet() then
+      return SystemMenu.separator()
+    end
+    return Spacer().frame(height: 1.0).background(Palette.launcherOutline)
   end
 end

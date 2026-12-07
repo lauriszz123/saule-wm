@@ -16,10 +16,14 @@ from StatusGlyph import StatusGlyph
 
 export class StatusItems extends View
   session: Session
+  -- Only to be seen, as on a tablet's bar: nothing opens a panel, and
+  -- there is no keyboard layout to change.
+  still: boolean
 
-  fn init(session: Session, key: string? = nil)
+  fn init(session: Session, still: boolean = false, key: string? = nil)
     self.super(key)
     self.session = session
+    self.still = still
   end
 
   fn body(context: BuildContext) -> View
@@ -28,17 +32,17 @@ export class StatusItems extends View
 
     -- The keyboard layout, where there is more than one to be in: its
     -- two letters, and a click goes on to the next.
-    if #Layouts.chosen > 1 and Layouts.offered() then
+    if not self.still and #Layouts.chosen > 1 and Layouts.offered() then
       Table.insert(items, StatusItems.keyboard(session))
     end
 
     if System.there and (System.wired or System.radio != "none") then
       local kind, level = StatusItems.network()
-      Table.insert(items, StatusItems.item(session, "network", kind, level, ""))
+      Table.insert(items, StatusItems.item(session, "network", kind, level, "", self.still))
     end
     if System.there and System.card then
       local kind, level = StatusItems.sound()
-      Table.insert(items, StatusItems.item(session, "sound", kind, level, ""))
+      Table.insert(items, StatusItems.item(session, "sound", kind, level, "", self.still))
     end
     if System.battery then
       local kind = "battery"
@@ -48,7 +52,7 @@ export class StatusItems extends View
       local said = tostring(System.charge) .. "%"
       Table.insert(
         items,
-        StatusItems.item(session, "battery", kind, System.charge, said)
+        StatusItems.item(session, "battery", kind, System.charge, said, self.still)
       )
     end
 
@@ -123,7 +127,8 @@ export class StatusItems extends View
     panel: string,
     kind: string,
     level: integer,
-    said: string
+    said: string,
+    still: boolean
   ) -> View
     local fill: Color? = nil
     if session.panel == panel then
@@ -143,6 +148,9 @@ export class StatusItems extends View
       children: parts
     )
     local inset = EdgeInsets.symmetric(horizontal: 5.0, vertical: 2.0)
+    if still then
+      return row.padding(insets: inset)
+    end
     local open = fn()
       session.togglePanel(panel)
     end

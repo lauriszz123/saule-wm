@@ -1,0 +1,20 @@
+-- The app in Slide Over on a tablet, over the others (see
+-- `TabletApps.slideOver`): a view of its own, so the grabber's drag is
+-- kept on its own element.
+
+from uikit import *
+from wm import Session
+from TabletApps import TabletApps
+
+export class SlideOver extends View
+  session: Session
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn body(context: BuildContext) -> View
+    return TabletApps.slideOver(self.session, context)
+  end
+end

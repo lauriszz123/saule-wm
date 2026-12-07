@@ -1,0 +1,75 @@
+-- The workspace on screen's windows, and, for a moment after another is
+-- shown, the two sliding across together as a Mac's Spaces do: the one
+-- left going off one side as the one shown comes in from the other
+-- (`Session.slideFrom`, `slideWay`). `build` makes a workspace's windows
+-- (`Desktop.space`).
+
+import shine
+from uikit import *
+from wm import Session
+
+export class SpaceSlide extends View
+  session: Session
+  build: fn(integer) -> View
+
+  -- How long a slide takes, in seconds.
+  static takes: float = 0.4
+
+  fn init(session: Session, build: fn(integer) -> View, key: string? = nil)
+    self.super(key)
+    self.session = session
+    self.build = build
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    if session.slideFrom == 0 then
+      return
+    end
+    session.slideAt = session.slideAt + dt / SpaceSlide.takes
+    if session.slideAt >= 1.0 then
+      session.slid()
+    end
+    el.markNeedsBuild()
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local shown = Positioned(
+      left: 0.0, top: 0.0, right: 0.0, bottom: 0.0,
+      child: self.build(session.current),
+      key: "space" .. tostring(session.current)
+    )
+    if session.slideFrom == 0 then
+      return ZStack(children: {shown})
+    end
+    -- Eased in and out, as a Mac's slide is: slow to start and to stop.
+    local p = Math.clamp(session.slideAt, 0.0, 1.0)
+    local e = 4.0 * p * p * p
+    if p >= 0.5 then
+      local q = 2.0 - 2.0 * p
+      e = 1.0 - q * q * q / 2.0
+    end
+    local w, _h = Window.getSize()
+    local wide = (w as float) / Window.getScale()
+    local way = session.slideWay
+    local gone = -way * wide * e
+    local coming = way * wide * (1.0 - e)
+    return ZStack(children: {
+      Positioned(
+        left: gone, top: 0.0, right: -gone, bottom: 0.0,
+        child: self.build(session.slideFrom),
+        key: "space" .. tostring(session.slideFrom)
+      ),
+      Positioned(
+        left: coming, top: 0.0, right: -coming, bottom: 0.0,
+        child: self.build(session.current),
+        key: "space" .. tostring(session.current)
+      ),
+    })
+  end
+end

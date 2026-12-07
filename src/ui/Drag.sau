@@ -1,0 +1,124 @@
+-- A drag on `child` that is either across or up and down, decided by
+-- which way the finger first goes, as an iPad's lists and cards decide:
+-- `onStart` with "x" or "y" once it has gone `slack` points, `onMove`
+-- with how far it has come each way since it went down, and `onEnd` with
+-- how fast it was going when it let go (points a second), for the
+-- momentum to carry on with. A press that does not move is `onTap`.
+--
+-- Measured on the screen, not in the view: what it is on moves with the
+-- finger (a card lifted, the cards scrolled), and the finger is always
+-- where it was in the view. What it keeps of the finger is on the
+-- element, which outlives this view as the screen is built again.
+
+from uikit import *
+
+export class Drag extends View
+  child: View
+  onStart: ValueChanged<string>
+  onMove: PointAction
+  onEnd: PointAction
+  onTap: Action?
+
+  static slack: float = 8.0
+  -- A finger that stops before letting go has no speed left.
+  static still: float = 0.1
+
+  fn init(
+    child: View,
+    onStart: ValueChanged<string>,
+    onMove: PointAction,
+    onEnd: PointAction,
+    onTap: Action? = nil,
+    key: string? = nil
+  )
+    self.super(key)
+    self.child = claimed(child) ?? child
+    self.onStart = onStart
+    self.onMove = onMove
+    self.onEnd = onEnd
+    self.onTap = onTap
+  end
+
+  fn body(context: BuildContext) -> View
+    return self.child
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local data = el.data
+    local track = data.scratch
+    local now = Os.clock()
+    match event.kind
+      case PointerKind.Down then
+        if not inside or event.button != 1 then
+          return false
+        end
+        data.pressed = true
+        track.x = event.x
+        track.y = event.y
+        track.lastX = event.x
+        track.lastY = event.y
+        track.lastAt = now
+        track.vx = 0.0
+        track.vy = 0.0
+        track.dragging = false
+        return true
+
+      case PointerKind.Move then
+        if not data.pressed then
+          return false
+        end
+        local dx = event.x - ((track.x as float?) ?? event.x)
+        local dy = event.y - ((track.y as float?) ?? event.y)
+        -- The speed, smoothed over the last few moves.
+        local since = now - ((track.lastAt as float?) ?? now)
+        if since > 0.004 then
+          local vx = (event.x - ((track.lastX as float?) ?? event.x)) / since
+          local vy = (event.y - ((track.lastY as float?) ?? event.y)) / since
+          track.vx = ((track.vx as float?) ?? 0.0) * 0.4 + vx * 0.6
+          track.vy = ((track.vy as float?) ?? 0.0) * 0.4 + vy * 0.6
+          track.lastX = event.x
+          track.lastY = event.y
+          track.lastAt = now
+        end
+        if not ((track.dragging as boolean?) ?? false) then
+          if Math.abs(dx) < Drag.slack and Math.abs(dy) < Drag.slack then
+            return true
+          end
+          track.dragging = true
+          if Math.abs(dx) > Math.abs(dy) then
+            self.onStart("x")
+          else
+            self.onStart("y")
+          end
+        end
+        self.onMove(dx, dy)
+        return true
+
+      case PointerKind.Up then
+        if not data.pressed then
+          return false
+        end
+        data.pressed = false
+        local was = (track.dragging as boolean?) ?? false
+        track.dragging = false
+        if was then
+          local vx = (track.vx as float?) ?? 0.0
+          local vy = (track.vy as float?) ?? 0.0
+          if now - ((track.lastAt as float?) ?? 0.0) > Drag.still then
+            vx = 0.0
+            vy = 0.0
+          end
+          self.onEnd(vx, vy)
+        else
+          local tapped = self.onTap
+          if tapped != nil then
+            tapped!()
+          end
+        end
+        return true
+
+      case _ then
+        return false
+    end
+  end
+end

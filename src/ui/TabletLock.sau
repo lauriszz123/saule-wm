@@ -1,0 +1,354 @@
+-- A tablet's lock screen, as an iPad's:
+--
+--          ⋯ status ⋯
+--            09:41
+--      Monday 7 December
+--
+--
+--       Swipe up to open
+--         ──────────
+--
+-- It follows the finger up and, let go of far enough or flicked, goes on
+-- up and away; short of that, it falls back. Without a password, under it
+-- is what was on the screen, and away is in. With one, under it is the
+-- passcode, over the wallpaper blurred:
+--
+--        Enter Passcode
+--          ● ● ○ ○
+--       (1) (2) (3)
+--       (4) (5) (6)
+--       (7) (8) (9)
+--   Letters  (0)  Delete
+--
+-- OK asks the system (`Session.submit`); a wrong one shakes the dots.
+-- Letters is for a password with letters in it: a field and the
+-- keyboard. Cancel (Delete with nothing typed) lets the time fall back.
+
+import shine
+from uikit import *
+from wm import Session
+from Palette import Palette
+from Wallpaper import Wallpaper
+from Clock import Clock
+from Drag import Drag
+from StatusItems import StatusItems
+from TouchKeyboard import TouchKeyboard
+from LockScreen import LockScreen
+
+export class TabletLock extends View
+  session: Session
+
+  -- How far up, as a share of the screen, or how fast, opens it.
+  static opens: float = 0.25
+  static flick: float = 700.0
+  static ease: float = 12.0
+  -- The number pad's keys, and the letters under each, as a phone's.
+  static key: float = 76.0
+  static letters: table<string> = {"", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"}
+  -- How long the dots shake when the passcode was wrong.
+  static shakes: float = 0.45
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    local moved = false
+    -- The time moves on.
+    local now = Clock.time()
+    if now != (el.data.scratch.time as string?) then
+      el.data.scratch.time = now
+      moved = true
+    end
+    -- Up and away, or back down.
+    if not session.lockHeld then
+      local target = 0.0
+      if session.lockOpen then
+        target = 1.0
+      end
+      local lift = session.lockLift
+      if Math.abs(target - lift) > 0.002 then
+        session.lockLift = lift + (target - lift) * Math.min(dt * TabletLock.ease, 1.0)
+        moved = true
+      elseif lift != target then
+        session.lockLift = target
+        moved = true
+        if target == 1.0 and session.lockPage == "cover" then
+          session.lockLifted()
+        end
+      end
+    end
+    -- The dots shaking.
+    if Os.clock() - session.wrongAt < TabletLock.shakes + 0.05 then
+      moved = true
+    end
+    -- The password's field keeps the keyboard.
+    if session.lockLetters and not LockScreen.node.hasFocus() then
+      LockScreen.node.requestFocus()
+    end
+    if moved then
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local w, h = Window.getSize()
+    local high = (h as float) / Window.getScale()
+    local lift = session.lockLift
+    local fill = fn(view: View) -> View
+      return Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: view)
+    end
+
+    local layers: table<View> = {}
+    -- Under the time: the passcode, coming clear as the time goes up.
+    if session.needsPassword() then
+      local seen = lift
+      if session.lockPage == "passcode" then
+        seen = 1.0
+      end
+      local glass = Backdrop(
+        child: Spacer(),
+        blur: Palette.launcherBlur * seen,
+        saturation: Palette.glassSaturation,
+        tint: Color(0.0, 0.0, 0.0, 0.45 * seen)
+      )
+      Table.insert(layers, fill(Wallpaper(child: Spacer())))
+      Table.insert(layers, fill(glass))
+      Table.insert(layers, fill(TabletLock.passcode(session).opacity(seen)))
+    end
+    -- The time, over it, as far up as it has gone.
+    if session.lockPage == "cover" then
+      Table.insert(layers, Positioned(
+        left: 0.0,
+        right: 0.0,
+        top: -lift * high,
+        height: high,
+        child: TabletLock.cover(session, high)
+      ))
+    end
+    return ZStack(children: layers)
+  end
+
+  -- The time and the date over the wallpaper, and the swipe that opens.
+  static fn cover(session: Session, high: float) -> View
+    local status = HStack(children: {Spacer().expanded(), StatusItems(session, still: true, key: "lockStatus")})
+      .frame(height: Palette.barHeight)
+      .padding(insets: EdgeInsets.symmetric(horizontal: 12.0))
+    local face = VStack(alignment: StackAlignment.Center) do
+      show(status)
+      Spacer().frame(height: 40.0)
+      Text(Clock.time()).font(88.0).foregroundStyle(Palette.text)
+      Text(Clock.longToday()).font(20.0).foregroundStyle(Palette.text)
+      Spacer().expanded()
+      Text("Swipe up to open").font(15.0).foregroundStyle(Palette.dimText)
+      Spacer().frame(height: 12.0)
+      Spacer().frame(width: 140.0, height: 5.0).background(Palette.text, radius: 2.5)
+      Spacer().frame(height: 10.0)
+    end
+    local drag = Drag(
+      child: Wallpaper(child: face, vignette: true),
+      onStart: fn(axis: string)
+      end,
+      onMove: fn(dx: float, dy: float)
+        session.liftLock(-dy / high)
+      end,
+      onEnd: fn(vx: float, vy: float)
+        session.letGoLock(session.lockLift > TabletLock.opens or vy < -TabletLock.flick)
+      end
+    )
+    return drag
+  end
+
+  -- The passcode: the number pad, or the field and the keyboard.
+  static fn passcode(session: Session) -> View
+    if session.lockLetters then
+      return TabletLock.lettersPage(session)
+    end
+    local said = "Enter Passcode"
+    if session.checking then
+      said = "Verifying…"
+    elseif session.wrong then
+      said = "Incorrect Passcode"
+    end
+
+    -- A dot for each digit typed, and four at least.
+    local typed = #session.password
+    local count = Math.max(typed, 4)
+    local dots: table<View> = {}
+    for i = 1, count do
+      local dot = Spacer().frame(width: 13.0, height: 13.0)
+      if i <= typed then
+        Table.insert(dots, dot.background(Palette.text, radius: 6.5))
+      else
+        Table.insert(dots, dot.background(Color(1.0, 1.0, 1.0, 0.0), radius: 6.5, border: Palette.text))
+      end
+    end
+    -- Wrong: side to side, settling.
+    local since = Os.clock() - session.wrongAt
+    local shake = 0.0
+    if since < TabletLock.shakes then
+      shake = Math.sin(since * 45.0) * 14.0 * (1.0 - since / TabletLock.shakes)
+    end
+    local dotRow = HStack(sizing: StackSize.Fit, spacing: 22.0, children: dots)
+    local shaken = HStack(sizing: StackSize.Fit, children: {
+      Spacer().frame(width: Math.max(shake, 0.0) * 2.0),
+      dotRow,
+      Spacer().frame(width: Math.max(-shake, 0.0) * 2.0),
+    })
+
+    local rows: table<View> = {}
+    for r = 0, 2 do
+      local row: table<View> = {}
+      for c = 1, 3 do
+        local digit = r * 3 + c
+        Table.insert(row, TabletLock.padKey(session, tostring(digit), TabletLock.letters[digit]))
+      end
+      Table.insert(rows, HStack(sizing: StackSize.Fit, spacing: 24.0, children: row))
+    end
+    local erase = "Cancel"
+    if typed > 0 then
+      erase = "Delete"
+    end
+    local last = HStack(sizing: StackSize.Fit, spacing: 24.0, children: {
+      TabletLock.word("Letters", fn()
+        session.toggleLetters()
+      end),
+      TabletLock.padKey(session, "0", ""),
+      TabletLock.word(erase, fn()
+        if #session.password > 0 then
+          session.eraseDigit()
+        else
+          session.cancelPasscode()
+        end
+      end),
+    })
+    Table.insert(rows, last)
+
+    -- OK, once there is something to try.
+    local ok: View = Spacer().frame(height: 34.0)
+    if typed > 0 and not session.checking then
+      ok = GestureArea(
+        child: Text("OK").font(16.0).foregroundStyle(Palette.text)
+          .padding(insets: EdgeInsets.symmetric(horizontal: 26.0, vertical: 7.0))
+          .background(Color(1.0, 1.0, 1.0, 0.22), radius: 17.0),
+        onTap: fn()
+          session.submit(session.password)
+        end
+      )
+    end
+
+    return VStack(alignment: StackAlignment.Center) do
+      Spacer().expanded()
+      Text(said).font(20.0).foregroundStyle(Palette.text)
+      Spacer().frame(height: 18.0)
+      show(shaken)
+      Spacer().frame(height: 14.0)
+      show(ok)
+      Spacer().frame(height: 22.0)
+      VStack(alignment: StackAlignment.Center, spacing: 16.0, children: rows)
+      Spacer().expanded()
+    end
+  end
+
+  -- A key of the number pad: a round of frosted glass, the digit large
+  -- and its letters small under it; lit while held.
+  static fn padKey(session: Session, digit: string, letters: string) -> View
+    local size = TabletLock.key
+    local shade = Color(1.0, 1.0, 1.0, 0.16)
+    if session.padDown == digit then
+      shade = Color(1.0, 1.0, 1.0, 0.5)
+    end
+    local face = VStack(alignment: StackAlignment.Center, spacing: 0.0) do
+      Spacer().expanded()
+      Text(digit).font(32.0).foregroundStyle(Palette.text)
+      if letters != "" then
+        Text(letters).font(10.0).foregroundStyle(Palette.text)
+      end
+      Spacer().expanded()
+    end
+    return GestureArea(
+      child: face.frame(width: size, height: size).background(shade, radius: size / 2.0),
+      onTapDown: fn()
+        session.padDown = digit
+        session.typeDigit(digit)
+      end,
+      onTapUp: fn()
+        session.releasePad()
+      end
+    )
+  end
+
+  -- Letters, Cancel and Delete: words in the pad's corners.
+  static fn word(title: string, act: Action) -> View
+    return GestureArea(
+      child: Text(title).font(16.0).foregroundStyle(Palette.text).centered().frame(width: TabletLock.key, height: TabletLock.key),
+      onTap: act
+    )
+  end
+
+  -- A password with letters: its field over the keyboard.
+  static fn lettersPage(session: Session) -> View
+    local said = "Enter Password"
+    if session.checking then
+      said = "Verifying…"
+    elseif session.wrong then
+      said = "Incorrect Password"
+    end
+    local field = TextField(
+      value: session.password,
+      placeholder: "Password",
+      style: TextStyle(Palette.text, 16.0),
+      placeholderStyle: TextStyle(Palette.dimText, 16.0),
+      background: Color(1.0, 1.0, 1.0, 0.18),
+      border: Palette.clear,
+      focusBorder: Palette.clear,
+      padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
+      radius: 12.0,
+      width: 320.0,
+      enabled: not session.checking,
+      autofocus: true,
+      obscure: true,
+      node: LockScreen.node,
+      onChanged: fn(text: string)
+        session.password = text
+      end,
+      onSubmitted: fn(text: string)
+        session.submit(text)
+      end,
+      key: "tabletPassword"
+    )
+    local since = Os.clock() - session.wrongAt
+    local shake = 0.0
+    if since < TabletLock.shakes then
+      shake = Math.sin(since * 45.0) * 14.0 * (1.0 - since / TabletLock.shakes)
+    end
+    local shaken = HStack(sizing: StackSize.Fit, children: {
+      Spacer().frame(width: Math.max(shake, 0.0) * 2.0),
+      field,
+      Spacer().frame(width: Math.max(-shake, 0.0) * 2.0),
+    })
+    local back = TabletLock.word("Numbers", fn()
+      session.toggleLetters()
+    end)
+    local cancel = TabletLock.word("Cancel", fn()
+      session.cancelPasscode()
+    end)
+    return VStack(alignment: StackAlignment.Fill) do
+      Spacer().expanded()
+      Text(said).font(20.0).foregroundStyle(Palette.text).centered()
+      Spacer().frame(height: 18.0)
+      shaken.centered()
+      Spacer().frame(height: 10.0)
+      HStack(children: {Spacer().expanded(), back, Spacer().frame(width: 40.0), cancel, Spacer().expanded()})
+      Spacer().expanded()
+      TouchKeyboard(session, key: "lockKeyboard").frame(height: TouchKeyboard.height())
+    end
+  end
+end

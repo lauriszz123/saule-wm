@@ -29,12 +29,17 @@ export class FloatingLayer extends View
   children: table<View>
   session: Session
 
-  fn init(session: Session, key: string? = nil)
+  -- `number`: the workspace whose windows it has (0: the one on screen).
+  fn init(session: Session, number: integer = 0, key: string? = nil)
     self.super(key)
     self.session = session
     self.clients = {}
     local windows: table<View> = {}
-    for client in session.workspace().floating do
+    local workspace = session.workspace()
+    if number != 0 then
+      workspace = session.workspaces[number]
+    end
+    for client in workspace.floating do
       Table.insert(self.clients, client)
       local id = tostring(client.id)
       local window = fn() -> View

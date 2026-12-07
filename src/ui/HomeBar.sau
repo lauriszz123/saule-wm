@@ -1,0 +1,157 @@
+-- A tablet's home bar, as an iPad's: a strip along the foot of the
+-- screen with a handle in it, which takes three gestures.
+--
+--   a swipe up                    home
+--   a swipe up that pauses, or    the app switcher
+--   goes far up
+--   a swipe along it              the app used before (to the right), or
+--                                 back to the one after it (to the left)
+--
+-- A tap goes home too. At its right, with an app in front, is the button
+-- that brings the on-screen keyboard up or puts it away (for an app that
+-- does not say it wants text). On the home screen the strip has no
+-- handle, and the swipe up brings the switcher at once.
+--
+-- Going up, the app shrinks with the finger toward its card in the
+-- switcher (`Session.pullSwitcher`), as an iPad's does.
+--
+-- `GestureArea.onDragTo` says where the finger is: where it went down,
+-- and where it last rested, are kept on the element, which outlives this
+-- view as the screen is built again under the finger.
+
+import shine
+from uikit import *
+from wm import Session
+from Palette import Palette
+
+export class HomeBar extends View
+  session: Session
+  onHome: boolean
+
+  static height: float = 24.0
+  -- How far a swipe goes to count: up, and along.
+  static rise: float = 40.0
+  static along: float = 50.0
+  -- Up this far, it is the switcher however fast.
+  static far: float = 160.0
+  -- How long a finger rests, moving less than `jitter`, to be a pause.
+  static pause: float = 0.25
+  static jitter: float = 6.0
+  -- How far up the finger goes for the app to have shrunk all the way
+  -- into its card.
+  static travel: float = 320.0
+
+  fn init(session: Session, onHome: boolean = false, key: string? = nil)
+    self.super(key)
+    self.session = session
+    self.onHome = onHome
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local onHome = self.onHome
+    local track = context.data().scratch
+
+    local strip: View = Spacer()
+    if not onHome then
+      local handle = Spacer()
+        .frame(width: 120.0, height: 5.0)
+        .background(Palette.text.withAlpha(0.5), radius: 2.5)
+        .centered()
+      local keys = GestureArea(
+        child: Text("⌨︎").font(14.0).foregroundStyle(Palette.dimText).padding(insets: EdgeInsets.symmetric(horizontal: 14.0)),
+        onTap: fn()
+          session.toggleKeyboard()
+        end
+      )
+      strip = ZStack(children: {handle, HStack(children: {Spacer().expanded(), keys})})
+    end
+
+    return GestureArea(
+      child: strip.frame(height: HomeBar.height),
+      onTapDown: fn()
+        track.begun = false
+        track.axis = ""
+      end,
+      onDragTo: fn(x: float, y: float)
+        local now = Os.clock()
+        if not ((track.begun as boolean?) ?? false) then
+          track.begun = true
+          track.x = x
+          track.y = y
+          track.restX = x
+          track.restY = y
+          track.restAt = now
+          track.dx = 0.0
+          track.dy = 0.0
+          return
+        end
+        local dx = x - ((track.x as float?) ?? x)
+        local dy = y - ((track.y as float?) ?? y)
+        track.dx = dx
+        track.dy = dy
+        -- Where it last rested: moved on from there, it rests anew.
+        local fromRestX = x - ((track.restX as float?) ?? x)
+        local fromRestY = y - ((track.restY as float?) ?? y)
+        if Math.abs(fromRestX) > HomeBar.jitter or Math.abs(fromRestY) > HomeBar.jitter then
+          track.restX = x
+          track.restY = y
+          track.restAt = now
+        end
+        -- Which way, decided once: along the bar, or up from it. Up, the
+        -- app shrinks toward its card with the finger.
+        local axis = (track.axis as string?) ?? ""
+        if axis == "" then
+          if Math.abs(dx) < HomeBar.jitter and Math.abs(dy) < HomeBar.jitter then
+            return
+          end
+          if Math.abs(dx) > Math.abs(dy) then
+            axis = "x"
+          else
+            axis = "y"
+          end
+          track.axis = axis
+        end
+        if axis == "y" then
+          session.pullSwitcher(-dy / HomeBar.travel)
+        end
+      end,
+      onTapUp: fn()
+        local dx = (track.dx as float?) ?? 0.0
+        local dy = (track.dy as float?) ?? 0.0
+        local axis = (track.axis as string?) ?? ""
+        local rested = Os.clock() - ((track.restAt as float?) ?? Os.clock())
+        track.begun = false
+        track.axis = ""
+        track.dx = 0.0
+        track.dy = 0.0
+        if axis == "" then
+          if not onHome then
+            session.goHomeZooming()
+          end
+          return
+        end
+        if axis == "x" then
+          if dx > HomeBar.along then
+            session.flip(1)
+          elseif dx < -HomeBar.along then
+            session.flip(-1)
+          end
+          return
+        end
+        -- Up: paused, or far up, it is the switcher; flicked, home. Not up
+        -- far enough, it springs back to the app.
+        if dy > -HomeBar.rise then
+          local front = session.frontClient()
+          if onHome or front == nil then
+            session.closeSwitcherHome()
+          else
+            session.switchTo(front!)
+          end
+          return
+        end
+        session.letGoSwitcher(onHome or dy < -HomeBar.far or rested >= HomeBar.pause)
+      end
+    )
+  end
+end

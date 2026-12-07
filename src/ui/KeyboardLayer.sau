@@ -1,0 +1,54 @@
+-- On a tablet, the on-screen keyboard over the window manager's own
+-- screens while a field of its own wants typing: a network's password in
+-- Control Centre, the lock screen's password, the first start's name. An
+-- app's text field has the keyboard under the app instead (`Desktop`),
+-- and the home screen's search its own.
+--
+-- Whether a field wants typing is uikit's to say (`Keyboard.hasTextInput`,
+-- on while a field has the focus): looked at every frame, and the layer
+-- built again only when it changes.
+
+import shine
+from uikit import *
+from wm import Session
+from TouchKeyboard import TouchKeyboard
+
+export class KeyboardLayer extends View
+  session: Session
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  -- Whether it is shown now.
+  static fn wanted(session: Session) -> boolean
+    if not session.tablet() or session.searching or session.keyboardAway then
+      return false
+    end
+    return session.ownsKeyboard() and Keyboard.hasTextInput()
+  end
+
+  -- It has a tick to run: see `View.ticks`.
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local now = KeyboardLayer.wanted(self.session)
+    if now != (el.data.scratch.wanted as boolean?) then
+      el.data.scratch.wanted = now
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    if not ((context.data().scratch.wanted as boolean?) ?? false) then
+      return Spacer()
+    end
+    local keys = TouchKeyboard(self.session, key: "keyboard").frame(height: TouchKeyboard.height())
+    -- Taps above it go through to what is under it: only the keyboard
+    -- itself is here.
+    return VStack(alignment: StackAlignment.Fill, children: {Spacer().expanded(), keys})
+  end
+end

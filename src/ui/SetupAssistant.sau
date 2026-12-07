@@ -197,7 +197,7 @@ export class SetupAssistant extends View
       fn(text: string)
         -- Enter takes the first city found, and with nothing new to take
         -- goes on.
-        local first = matches[1]
+        local first: Zone? = matches[1]
         if String.trim(text) != "" and first != nil and first!.id != setup.zone then
           setup.place(first!.id)
           session.refresh()

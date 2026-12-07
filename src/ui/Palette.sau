@@ -114,6 +114,19 @@ export class Palette
   static confirmButton: float = 30.0
   static confirmCancel: Color = Color(1.0, 1.0, 1.0, 0.14)
   static launcherOutline: Color = Color(1.0, 1.0, 1.0, 0.16)
+  -- A tablet's search: the shade over the home screen behind it, and its
+  -- field's and its results' fill.
+  static tabletShade: Color = Color(0.04, 0.04, 0.07, 0.62)
+  static tabletField: Color = Color(1.0, 1.0, 1.0, 0.14)
+  -- Under a tablet's panels (Notification Centre, Control Centre) and
+  -- round an app's menu held open: darker, so what is behind recedes.
+  static tabletPanel: Color = Color(0.03, 0.03, 0.06, 0.82)
+  static tabletDim: Color = Color(0.0, 0.0, 0.0, 0.35)
+  -- The on-screen keyboard: its glass, and its keys (letters lighter
+  -- than the others).
+  static keyboardGlass: Color = Color(0.08, 0.08, 0.10, 0.55)
+  static keyLetter: Color = Color(1.0, 1.0, 1.0, 0.24)
+  static keyOther: Color = Color(1.0, 1.0, 1.0, 0.11)
   static launcherWidth: float = 600.0
   static launcherTop: float = 120.0
   static launcherRadius: float = 26.0
@@ -222,6 +235,12 @@ export class Palette
       Palette.idleButton = Color(1.0, 1.0, 1.0, 0.22)
       Palette.badge = Color(1.0, 1.0, 1.0, 0.18)
       Palette.confirmCancel = Color(1.0, 1.0, 1.0, 0.14)
+      Palette.tabletShade = Color(0.04, 0.04, 0.07, 0.62)
+      Palette.tabletField = Color(1.0, 1.0, 1.0, 0.14)
+      Palette.tabletPanel = Color(0.03, 0.03, 0.06, 0.82)
+      Palette.keyboardGlass = Color(0.08, 0.08, 0.10, 0.55)
+      Palette.keyLetter = Color(1.0, 1.0, 1.0, 0.24)
+      Palette.keyOther = Color(1.0, 1.0, 1.0, 0.11)
     else
       Palette.text = Color(0.08, 0.08, 0.10)
       Palette.dimText = Color(0.0, 0.0, 0.0, 0.62)
@@ -232,6 +251,12 @@ export class Palette
       Palette.windowBlank = Color(0.93, 0.93, 0.94)
       Palette.idleButton = Color(0.0, 0.0, 0.0, 0.18)
       Palette.badge = Color(0.0, 0.0, 0.0, 0.10)
+      Palette.tabletShade = Color(0.96, 0.96, 0.98, 0.62)
+      Palette.tabletField = Color(1.0, 1.0, 1.0, 0.70)
+      Palette.tabletPanel = Color(0.95, 0.95, 0.97, 0.86)
+      Palette.keyboardGlass = Color(0.86, 0.86, 0.89, 0.60)
+      Palette.keyLetter = Color(1.0, 1.0, 1.0, 0.92)
+      Palette.keyOther = Color(0.0, 0.0, 0.0, 0.12)
       Palette.confirmCancel = Color(0.0, 0.0, 0.0, 0.08)
     end
 

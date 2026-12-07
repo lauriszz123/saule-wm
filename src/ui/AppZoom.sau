@@ -1,0 +1,178 @@
+-- A tablet's app zooming out of its icon to fill the screen, and back
+-- into it going home, as an iPad's do. It runs `Session.zoomAt` toward
+-- `zoomTo` each frame and draws the app between its icon (where the
+-- icon was last drawn, `AppIcon.placeOf`) and its place on the screen:
+--
+--   opening  The icon grows, and the app's window (blank until the app
+--            has drawn it) comes over it as it does. The home screen is
+--            under it until it fills the screen (`Session.zoomFilled`).
+--   closing  The app's picture shrinks back into its icon, the icon
+--            coming through it on the way, over the home screen.
+--
+-- While it moves, touches go nowhere: a second tap does not open another
+-- app under the one coming.
+
+import shine
+from uikit import *
+from wm import Session
+from Palette import Palette
+from AppIcon import AppIcon
+from HomeBar import HomeBar
+from TabletApps import TabletApps
+
+export class AppZoom extends View
+  session: Session
+
+  -- How quickly it moves: about a third of a second, quick at first and
+  -- settling, as a spring with no bounce.
+  static rate: float = 8.0
+  -- How long an app may take to show a window before the zoom gives up
+  -- (the home screen stays).
+  static patience: float = 5.0
+  -- An icon's size when it was not drawn anywhere.
+  static fallback: float = 80.0
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    local scratch = el.data.scratch
+    if not session.zooming() then
+      -- One more frame of the last picture after the zoom ends, so the
+      -- app (or the home screen) is there under it before it goes.
+      local linger = (scratch.linger as integer?) ?? 0
+      if linger > 0 then
+        scratch.linger = linger - 1
+        el.markNeedsPaint()
+      end
+      scratch.waited = 0.0
+      return
+    end
+    scratch.linger = 2
+    local at = session.zoomAt
+    local to = session.zoomTo
+    if Math.abs(to - at) > 0.003 then
+      session.zoomAt = at + (to - at) * Math.min(dt * AppZoom.rate, 1.0)
+    else
+      session.zoomAt = to
+    end
+    el.markNeedsPaint()
+    if session.zoomAt != to then
+      return
+    end
+    if to == 0.0 then
+      session.zoomEnded()
+      return
+    end
+    -- Filled the screen: done once the app's window is here.
+    if session.zoomClient != 0 then
+      session.zoomFilled()
+      return
+    end
+    local waited = ((scratch.waited as float?) ?? 0.0) + dt
+    scratch.waited = waited
+    if waited > AppZoom.patience then
+      session.zoomEnded()
+    end
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local session = self.session
+    local scratch = el.data.scratch
+    local name = session.zoomName
+    local client = session.zoomClient
+    local t = session.zoomAt
+    if session.zooming() then
+      scratch.lastName = name
+      scratch.lastClient = client
+      scratch.lastAt = t
+    elseif ((scratch.linger as integer?) ?? 0) > 0 then
+      name = (scratch.lastName as string?) ?? ""
+      client = (scratch.lastClient as integer?) ?? 0
+      t = (scratch.lastAt as float?) ?? 0.0
+    else
+      return
+    end
+    if name == "" then
+      return
+    end
+    local wide = el.size.width
+    local high = el.size.height
+
+    -- Where it goes from, and to: the icon, and the app's place.
+    local icon: table<float>? = AppIcon.placeOf(name)
+    local ix = x + (wide - AppZoom.fallback) / 2.0
+    local iy = y + (high - AppZoom.fallback) / 2.0
+    local iconSize = AppZoom.fallback
+    if icon != nil then
+      ix = icon![1]
+      iy = icon![2]
+      iconSize = icon![3]
+    end
+    local ax = x
+    local ay = y + Palette.barHeight
+    local aw = wide
+    local ah = high - Palette.barHeight - HomeBar.height
+
+    -- The home screen darkens a little as the app comes over it.
+    Graphics.setColor(0.0, 0.0, 0.0, 0.18 * t)
+    Graphics.rectangle("fill", x, y, wide, high)
+
+    local rx = ix + (ax - ix) * t
+    local ry = iy + (ay - iy) * t
+    local rw = iconSize + (aw - iconSize) * t
+    local rh = iconSize + (ah - iconSize) * t
+    local radius = iconSize * 0.23 * (1.0 - t) + 12.0 * t * (1.0 - t)
+
+    -- The icon under it, as big as the app is narrow, fading as the app
+    -- comes through.
+    local s = Math.min(rw, rh)
+    local size = Math.min(s, iconSize * 1.6)
+    AppIcon.draw(name, rx + (rw - size) / 2.0, ry + (rh - size) / 2.0, size)
+
+    -- The app over it: its blank first, then its picture.
+    local come = Math.clamp(t / 0.45, 0.0, 1.0)
+    local c = Palette.windowBlank
+    Graphics.setColor(c.r, c.g, c.b, come)
+    Graphics.rectangle("fill", rx, ry, rw, rh, radius)
+    if client == 0 then
+      return
+    end
+    local image = Compositor.image(client)
+    if image == nil then
+      return
+    end
+    local iw = image!.getWidth() as float
+    local ih = image!.getHeight() as float
+    -- Only a picture of the app at its size on the screen: its first,
+    -- drawn at the size it asked for, would be stretched (it is plain
+    -- until then, as an iPad's launch screen is).
+    if iw < aw * Window.getScale() * 0.9 or ih <= 0.0 then
+      return
+    end
+    local k = rw / iw
+    local strip = TabletApps.strip * rw / aw
+    Graphics.push("all")
+    Graphics.intersectScissor(rx, ry, rw, rh)
+    Graphics.setColor(1.0, 1.0, 1.0, come)
+    Graphics.translate(rx, ry + strip)
+    Graphics.scale(k, k)
+    Graphics.drawRounded(image!, 0.0, 0.0, radius / k, rw / k, Math.min((rh - strip) / k, ih))
+    Graphics.pop()
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    return self.session.zooming()
+  end
+end

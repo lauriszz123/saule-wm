@@ -1,0 +1,63 @@
+-- A tablet's home screen: every app as a large icon with its name under
+-- it, in rows across the screen, as an iPad's: four to a row upright,
+-- six on its side. A tap opens the app, or
+-- brings it back to the front where it is open already (as the Dock does);
+-- a finger held on one opens its menu (`HomeTile`).
+
+from uikit import *
+from wm import Program, Session
+from Palette import Palette
+from HomeTile import HomeTile
+
+export class HomeGrid extends View
+  session: Session
+
+  -- How big an icon is, how tall a row is with the names, and the gap
+  -- between rows.
+  static icon: float = 64.0
+  static cell: float = 96.0
+  static gap: float = 18.0
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    -- As many to a row as an iPad has: four upright, six on its side.
+    local columns = 6
+    if session.portrait() then
+      columns = 4
+    end
+    local rows: table<View> = {}
+    local row: table<View> = {}
+    for program in session.programs() do
+      Table.insert(row, HomeGrid.tile(session, program).expanded())
+      if #row == columns then
+        Table.insert(rows, HStack(children: row))
+        row = {}
+      end
+    end
+    -- The last row keeps its icons in the columns above them.
+    if #row > 0 then
+      while #row < columns do
+        Table.insert(row, Spacer().expanded())
+      end
+      Table.insert(rows, HStack(children: row))
+    end
+    local grid = VStack(alignment: StackAlignment.Fill, spacing: HomeGrid.gap, children: rows)
+    local inset = EdgeInsets.symmetric(horizontal: 16.0, vertical: 28.0)
+    -- Not a scroll view: a swipe down on it opens the search. Six rows
+    -- fit an 8" screen upright, four on its side.
+    return VStack(alignment: StackAlignment.Fill) do
+      grid.padding(insets: inset)
+      Spacer().expanded()
+    end
+  end
+
+  static fn tile(session: Session, program: Program) -> View
+    local tile = HomeTile(session, program, HomeGrid.icon, key: "home:" .. program.path)
+    return tile.frame(height: HomeGrid.cell)
+  end
+end

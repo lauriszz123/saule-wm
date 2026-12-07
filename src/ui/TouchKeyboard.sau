@@ -1,0 +1,228 @@
+-- The on-screen keyboard: shown on a tablet along the foot of the screen
+-- while the app in front wants typed text (it said so: a text field has
+-- the keyboard) or the keyboard button in the status bar asked for it.
+-- Its keys go to that app: characters as typed text, the rest (delete,
+-- return, tab) as keys, the way a keyboard's would; or, while the home
+-- screen's search is open, into the search.
+--
+-- Three pages, as an iPad's: letters (with shift), and numbers and
+-- symbols, two pages of them.
+
+import shine
+from uikit import *
+from wm import Session
+from Palette import Palette
+
+export class TouchKeyboard extends View
+  session: Session
+
+  -- The page shown: "letters", "numbers" or "symbols"; and whether the
+  -- next letter is a capital (`shift`, once) or every one is (`caps`).
+  static local page: string = "letters"
+  static local shift: boolean = false
+  static local caps: boolean = false
+
+  -- How tall a row of keys is, the gap between keys, and the room round
+  -- the keyboard.
+  static rowHeight: float = 46.0
+  static gap: float = 6.0
+  static inset: float = 6.0
+
+  static local letters: table<table<string>> = {
+    {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p"},
+    {"a", "s", "d", "f", "g", "h", "j", "k", "l"},
+    {"z", "x", "c", "v", "b", "n", "m"},
+  }
+  static local numbers: table<table<string>> = {
+    {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"},
+    {"-", "/", ":", ";", "(", ")", "€", "&", "@", "\""},
+    {".", ",", "?", "!", "'"},
+  }
+  static local symbols: table<table<string>> = {
+    {"[", "]", "{", "}", "#", "%", "^", "*", "+", "="},
+    {"_", "\\", "|", "~", "<", ">", "$", "£", "¥", "•"},
+    {".", ",", "?", "!", "'"},
+  }
+
+  -- The keyboard's whole height: four rows and the room round them.
+  static fn height() -> float
+    return 4.0 * TouchKeyboard.rowHeight + 5.0 * TouchKeyboard.gap
+  end
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local refresh = context.state("shown", 0)
+    local again = fn()
+      refresh.set(refresh.int(0) + 1)
+    end
+    local rows = TouchKeyboard.letters
+    if TouchKeyboard.page == "numbers" then
+      rows = TouchKeyboard.numbers
+    elseif TouchKeyboard.page == "symbols" then
+      rows = TouchKeyboard.symbols
+    end
+    local upper = TouchKeyboard.shift or TouchKeyboard.caps
+
+    local lines: table<View> = {}
+    for i = 1, #rows do
+      local keys: table<View> = {}
+      -- The third row has the page's own key at the left and delete at
+      -- the right.
+      if i == 3 then
+        if TouchKeyboard.page == "letters" then
+          local label = "⇧"
+          if TouchKeyboard.caps then
+            label = "⇪"
+          end
+          Table.insert(keys, TouchKeyboard.wide(label, 14, upper, fn()
+            if TouchKeyboard.shift then
+              TouchKeyboard.caps = not TouchKeyboard.caps
+              TouchKeyboard.shift = false
+            else
+              TouchKeyboard.shift = not TouchKeyboard.caps
+              TouchKeyboard.caps = false
+            end
+            again()
+          end))
+        else
+          local other = "#+="
+          if TouchKeyboard.page == "symbols" then
+            other = "123"
+          end
+          Table.insert(keys, TouchKeyboard.wide(other, 14, false, fn()
+            if TouchKeyboard.page == "numbers" then
+              TouchKeyboard.page = "symbols"
+            else
+              TouchKeyboard.page = "numbers"
+            end
+            again()
+          end))
+        end
+      end
+      for character in rows[i] do
+        local shown = character
+        if upper then
+          shown = String.upper(character)
+        end
+        Table.insert(keys, TouchKeyboard.key(shown, 10, false, fn()
+          TouchKeyboard.typeText(session, shown)
+          if TouchKeyboard.shift then
+            TouchKeyboard.shift = false
+            again()
+          end
+        end))
+      end
+      if i == 3 then
+        Table.insert(keys, TouchKeyboard.wide("⌫", 14, false, fn()
+          TouchKeyboard.press(session, "backspace")
+        end))
+      end
+      Table.insert(lines, HStack(spacing: TouchKeyboard.gap, children: keys).frame(height: TouchKeyboard.rowHeight))
+    end
+
+    -- The bottom row: the other page, the space bar, return, and the key
+    -- that puts the keyboard away.
+    local pageLabel = "123"
+    if TouchKeyboard.page != "letters" then
+      pageLabel = "ABC"
+    end
+    -- Return says what it does where it does something else: in the
+    -- search, it opens the first thing found.
+    local enter = "return"
+    if session.searching then
+      enter = "search"
+    end
+    local bottom = HStack(spacing: TouchKeyboard.gap) do
+      TouchKeyboard.wide(pageLabel, 16, false, fn()
+        if TouchKeyboard.page == "letters" then
+          TouchKeyboard.page = "numbers"
+        else
+          TouchKeyboard.page = "letters"
+        end
+        again()
+      end)
+      TouchKeyboard.wide("space", 60, false, fn()
+        TouchKeyboard.typeText(session, " ")
+      end)
+      TouchKeyboard.wide(enter, 20, false, fn()
+        TouchKeyboard.press(session, "return")
+      end)
+      TouchKeyboard.wide("⌨︎↓", 14, false, fn()
+        session.hideKeyboard()
+      end)
+    end
+    Table.insert(lines, bottom.frame(height: TouchKeyboard.rowHeight))
+
+    local stack = VStack(alignment: StackAlignment.Fill, spacing: TouchKeyboard.gap, children: lines)
+    -- Frosted glass, as an iPad's keyboard: what is behind it shows
+    -- through blurred.
+    return Backdrop(
+      child: stack.padding(TouchKeyboard.inset),
+      blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
+      tint: Palette.keyboardGlass
+    )
+  end
+
+  -- A key `weight` tenths as wide as a letter's, `lit` drawn as held.
+  static fn key(label: string, weight: integer, lit: boolean, tapped: Action) -> View
+    -- Letters lighter than the keys that do something else, as an iPad's.
+    local face = Palette.keyLetter
+    if weight != 10 then
+      face = Palette.keyOther
+    end
+    if lit then
+      face = Palette.accent
+    end
+    local text = Text(label).font(18.0).foregroundStyle(Palette.text).centered()
+    return GestureArea(child: text.background(face, 6.0), onTap: tapped).expanded(weight: weight)
+  end
+
+  static fn wide(label: string, weight: integer, lit: boolean, tapped: Action) -> View
+    return TouchKeyboard.key(label, weight, lit, tapped)
+  end
+
+  -- `text` typed into the app in front.
+  static fn typeText(session: Session, text: string) -> nil
+    if session.searching then
+      session.typeSearch(text)
+      return
+    end
+    -- A field of the window manager's own (a network's password, the
+    -- lock screen's): typed into here.
+    if session.ownsKeyboard() then
+      Keyboard.typeText(text)
+      return
+    end
+    local focused = session.focused
+    if focused != nil then
+      Compositor.sendText(focused!.id, text)
+    end
+  end
+
+  -- The key called `name` pressed and let go of in the app in front.
+  static fn press(session: Session, name: string) -> nil
+    if session.searching then
+      if name == "backspace" then
+        session.eraseSearch()
+      elseif name == "return" then
+        session.submitSearch()
+      end
+      return
+    end
+    if session.ownsKeyboard() then
+      Keyboard.pressKey(name)
+      return
+    end
+    local focused = session.focused
+    if focused != nil then
+      Compositor.sendKey(focused!.id, name, true, false, false, false)
+      Compositor.sendKey(focused!.id, name, false, false, false, false)
+    end
+  end
+end

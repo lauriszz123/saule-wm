@@ -51,6 +51,15 @@ export class Client
   -- double-clicked), keeping its own place and size to go back to.
   zoomed: boolean = false
 
+  -- The app asked for the whole screen (a video, a presentation, a
+  -- browser's F11): shown over everything else, the bar and the Dock
+  -- included, until it asks for its place back.
+  fullscreen: boolean = false
+
+  -- The app wants typed text: a text field in it has the keyboard (on a
+  -- tablet, the on-screen keyboard comes up for it).
+  wantsText: boolean = false
+
   -- A floating window dragged to the left or right edge of the screen (or
   -- sent there with Ctrl + Mod + an arrow): "left" or "right", filling
   -- that half; "" where it is not. Its own place and size are kept, as
@@ -93,6 +102,9 @@ export class Client
   -- Its app's latest picture, kept: what there is to show of a window
   -- that has closed, while it goes.
   picture: Image?
+
+  -- On a tablet, in Slide Over: over the other apps, in a panel.
+  overlaid: boolean = false
 
   -- Closed, and on screen for one more frame, which is drawn into
   -- `snapshot`: the picture a `Ghost` of it fades away as.

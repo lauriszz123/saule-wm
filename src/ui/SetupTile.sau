@@ -59,7 +59,7 @@ export class SetupTile extends View
   -- now.
   static fn picture(preset: Preset, w: integer, h: integer) -> Canvas
     local key = preset.name .. ":" .. tostring(w) .. "x" .. tostring(h)
-    local kept = SetupTile.drawn[key]
+    local kept: Canvas? = SetupTile.drawn[key]
     if kept != nil then
       return kept!
     end

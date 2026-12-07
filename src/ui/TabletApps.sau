@@ -1,0 +1,291 @@
+-- The apps in front on a tablet, as an iPad's: one filling the screen, or
+-- two side by side in Split View with a line between them to drag; and
+-- over them the one in Slide Over, if there is one.
+--
+-- At the top of each is the ••• button: its menu puts the app back alone
+-- on the screen, in Split View (it goes to the left, and the next app
+-- chosen joins it on the right), or in Slide Over.
+
+import shine
+from uikit import *
+from wm import Client, Session
+from Palette import Palette
+from ClientWindow import ClientWindow
+from HomeBar import HomeBar
+
+export class TabletApps extends View
+  session: Session
+  front: Client
+
+  -- The line between two apps in Split View, and how far toward an edge
+  -- dragging it puts the other alone on the screen.
+  static divider: float = 10.0
+  static edge: float = 0.15
+  -- The widths a Split View settles at: the left one's share.
+  static stops: table<float> = {1.0 / 3.0, 0.5, 2.0 / 3.0}
+
+  -- Slide Over's panel: its width, and the gap round it.
+  static slideWidth: float = 320.0
+  static slideInset: float = 10.0
+
+  fn init(session: Session, front: Client, key: string? = nil)
+    self.super(key)
+    self.session = session
+    self.front = front
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local w, h = Window.getSize()
+    local wide = (w as float) / Window.getScale()
+    local partner = session.splitPartner(self.front)
+    if partner == nil then
+      return TabletApps.pane(session, self.front)
+    end
+
+    local left = session.splitLeft!
+    local right = session.splitRight!
+    local room = wide - TabletApps.divider
+    local leftWidth = Math.floor(room * session.splitShare + 0.5) as float
+    local apps = HStack(alignment: StackAlignment.Fill, children: {
+      TabletApps.pane(session, left).frame(width: leftWidth),
+      TabletApps.line(session, context, wide).frame(width: TabletApps.divider),
+      TabletApps.pane(session, right).expanded(),
+    })
+    local layers: table<View> = {apps}
+    -- Where the line is being dragged to: the apps change size when it
+    -- is let go, not at every step of the finger.
+    if session.splitPreview >= 0.0 then
+      local at = TabletApps.divider / 2.0 + room * session.splitPreview
+      Table.insert(layers, Positioned(
+        left: at - 3.0,
+        top: 0.0,
+        bottom: 0.0,
+        width: 6.0,
+        child: Spacer().background(Palette.accent, radius: 3.0)
+      ))
+    end
+    return ZStack(children: layers)
+  end
+
+  -- One app: its window, with the ••• button over its top, and the
+  -- button's menu when open.
+  static fn pane(session: Session, client: Client) -> View
+    local id = tostring(client.id)
+    local window = VStack(alignment: StackAlignment.Fill) do
+      TabletApps.dots(session, client)
+      ClientWindow(client, session, key: "tablet " .. id).expanded()
+    end
+    local layers: table<View> = {window}
+    if session.paneMenu == client.id then
+      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: GestureArea(
+        child: Spacer(),
+        onTap: fn()
+          session.togglePaneMenu(client)
+        end
+      )))
+      Table.insert(layers, TabletApps.menu(session, client))
+    end
+    return ZStack(children: layers, key: "pane " .. id)
+  end
+
+  -- The ••• button, small and in the middle of a strip over the app, so
+  -- that it is never over one of the app's own buttons.
+  static strip: float = 16.0
+
+  static fn dots(session: Session, client: Client) -> View
+    local dot = fn() -> View
+      return Spacer().frame(width: 6.0, height: 6.0).background(Palette.text.withAlpha(0.6), radius: 3.0)
+    end
+    local button = GestureArea(
+      child: HStack(spacing: 5.0, children: {dot(), dot(), dot()})
+        .padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 5.0)),
+      onTap: fn()
+        session.togglePaneMenu(client)
+      end
+    )
+    return HStack(children: {Spacer().expanded(), button, Spacer().expanded()})
+      .frame(height: TabletApps.strip)
+      .background(Palette.windowBlank)
+  end
+
+  -- The ••• menu: Full Screen, Split View, Slide Over, the one the app is
+  -- in marked.
+  static fn menu(session: Session, client: Client) -> View
+    local inSplit = session.splitPartner(client) != nil
+    local inSlide = session.isSlideOver(client)
+    local full = TabletApps.choice("Full Screen", TabletApps.fullGlyph(), not inSplit and not inSlide, fn()
+      session.fullScreenPane(client)
+    end)
+    local split = TabletApps.choice("Split View", TabletApps.splitGlyph(), inSplit, fn()
+      session.startSplit(client)
+    end)
+    local slide = TabletApps.choice("Slide Over", TabletApps.slideGlyph(), inSlide, fn()
+      session.slideOverPane(client)
+    end)
+    local box = Backdrop(
+      child: HStack(spacing: 6.0, children: {full, split, slide}).padding(8.0),
+      blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
+      tint: Palette.tabletPanel,
+      radius: 14.0
+    )
+    return VStack(alignment: StackAlignment.Fill) do
+      Spacer().frame(height: TabletApps.strip + 4.0)
+      HStack(children: {Spacer().expanded(), box, Spacer().expanded()})
+      Spacer().expanded()
+    end
+  end
+
+  -- One of the menu's three: a picture of the layout over its name.
+  static fn choice(name: string, glyph: View, chosen: boolean, act: Action) -> View
+    local shade = Color(1.0, 1.0, 1.0, 0.0)
+    if chosen then
+      shade = Palette.accent.withAlpha(0.35)
+    end
+    local face = VStack(alignment: StackAlignment.Center, spacing: 6.0) do
+      show(glyph)
+      Text(name).font(11.0).foregroundStyle(Palette.text)
+    end
+    return GestureArea(
+      child: face.padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)).background(shade, radius: 10.0),
+      onTap: act
+    ).frame(width: 84.0)
+  end
+
+  static fn fullGlyph() -> View
+    return Spacer().frame(width: 30.0, height: 22.0).background(Palette.text, radius: 4.0)
+  end
+
+  static fn splitGlyph() -> View
+    local half = fn() -> View
+      return Spacer().frame(width: 14.0, height: 22.0).background(Palette.text, radius: 3.0)
+    end
+    return HStack(spacing: 2.0, children: {half(), half()})
+  end
+
+  static fn slideGlyph() -> View
+    local panel = Spacer().frame(width: 10.0, height: 16.0).background(Palette.text, radius: 2.0)
+    return HStack(children: {Spacer().expanded(), panel})
+      .padding(3.0)
+      .background(Palette.text.withAlpha(0.35), radius: 4.0)
+      .frame(width: 30.0, height: 22.0)
+  end
+
+  -- The line between two apps in Split View, with a handle in it. Dragged
+  -- along, it settles at the nearest of a third, a half and two thirds;
+  -- dragged near an edge, the app on that side goes and the other has
+  -- the screen.
+  static fn line(session: Session, context: BuildContext, wide: float) -> View
+    local track = context.data().scratch
+    local handle = Spacer()
+      .frame(width: 4.0, height: 40.0)
+      .background(Palette.text.withAlpha(0.5), radius: 2.0)
+      .centered()
+    return GestureArea(
+      child: handle.background(Color(0.0, 0.0, 0.0, 1.0)),
+      onTapDown: fn()
+        track.begun = false
+      end,
+      onDragTo: fn(x: float, y: float)
+        if not ((track.begun as boolean?) ?? false) then
+          track.begun = true
+          track.x = x
+          track.share = session.splitShare
+          return
+        end
+        local start = (track.share as float?) ?? session.splitShare
+        local moved = x - ((track.x as float?) ?? x)
+        session.previewSplit(Math.clamp(start + moved / wide, 0.0, 1.0))
+      end,
+      onTapUp: fn()
+        track.begun = false
+        local share = session.splitPreview
+        session.previewSplit(-1.0)
+        if share < 0.0 then
+          return
+        end
+        if share < TabletApps.edge then
+          session.fullScreenPane(session.splitRight!)
+          return
+        end
+        if share > 1.0 - TabletApps.edge then
+          session.fullScreenPane(session.splitLeft!)
+          return
+        end
+        local best = 0.5
+        for stop in TabletApps.stops do
+          if Math.abs(stop - share) < Math.abs(best - share) then
+            best = stop
+          end
+        end
+        session.resizeSplit(best)
+      end
+    )
+  end
+
+  -- The app in Slide Over: a narrow panel over the right of the screen,
+  -- with a grabber at its top. Tapping the grabber opens its ••• menu;
+  -- swiping it to the right puts the panel away, leaving a tab at the
+  -- screen's edge to bring it back.
+  static fn slideOver(session: Session, context: BuildContext) -> View
+    local client = session.slideOver!
+    local inset = TabletApps.slideInset
+    if session.slideOverHidden then
+      local tab = GestureArea(
+        child: Spacer().frame(width: 6.0, height: 70.0).background(Palette.text.withAlpha(0.6), radius: 3.0).padding(6.0),
+        onTap: fn()
+          session.hideSlideOver(false)
+        end
+      )
+      return ZStack(children: {Positioned(right: 0.0, top: Palette.barHeight + 120.0, child: tab)})
+    end
+
+    local track = context.data().scratch
+    local grabber = GestureArea(
+      child: Spacer()
+        .frame(width: 44.0, height: 5.0)
+        .background(Palette.text.withAlpha(0.6), radius: 2.5)
+        .centered()
+        .frame(height: 20.0),
+      onTapDown: fn()
+        track.begun = false
+        track.dx = 0.0
+      end,
+      onDragTo: fn(x: float, y: float)
+        if not ((track.begun as boolean?) ?? false) then
+          track.begun = true
+          track.x = x
+          return
+        end
+        track.dx = x - ((track.x as float?) ?? x)
+      end,
+      onTapUp: fn()
+        local dx = (track.dx as float?) ?? 0.0
+        track.begun = false
+        track.dx = 0.0
+        if dx > 60.0 then
+          session.hideSlideOver(true)
+        elseif Math.abs(dx) < 8.0 then
+          session.togglePaneMenu(client)
+        end
+      end
+    )
+    local layers: table<View> = {
+      VStack(alignment: StackAlignment.Fill) do
+        show(grabber)
+        ClientWindow(client, session, key: "slide " .. tostring(client.id)).expanded()
+      end.background(Palette.tabletPanel, radius: 14.0),
+    }
+    if session.paneMenu == client.id then
+      Table.insert(layers, TabletApps.menu(session, client))
+    end
+    return ZStack(children: {Positioned(
+      right: inset,
+      top: Palette.barHeight + inset,
+      bottom: HomeBar.height + inset,
+      width: TabletApps.slideWidth,
+      child: ZStack(children: layers, key: "slideOver " .. tostring(client.id))
+    )})
+  end
+end

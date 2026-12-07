@@ -45,9 +45,27 @@ export class Dock extends View
     else
       Dock.size = "medium"
     end
+    Dock.chosen = Dock.icon
     Dock.height = Dock.icon + 24.0
     Dock.autohide = autohide
     Dock.intoApp = intoApp
+    Dock.fit(Dock.forFingers)
+  end
+
+  -- On a tablet the icons are larger, for a finger to tap: 56 points at
+  -- Settings' medium, as an iPad's Dock. The size Settings chose is kept
+  -- (`chosen`) for when a keyboard comes and it is a laptop again.
+  static chosen: float = 38.0
+  static forFingers: boolean = false
+  static fingerScale: float = 1.5
+
+  static fn fit(fingers: boolean) -> nil
+    Dock.forFingers = fingers
+    Dock.icon = Dock.chosen
+    if fingers then
+      Dock.icon = Dock.chosen * Dock.fingerScale
+    end
+    Dock.height = Dock.icon + 24.0
   end
 
   fn init(session: Session, key: string? = nil)

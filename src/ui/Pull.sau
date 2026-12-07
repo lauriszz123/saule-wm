@@ -1,0 +1,84 @@
+-- A drag on `child` followed as it goes, as an iPad's panels follow the
+-- finger pulling them down: `onStart` with where the finger went down,
+-- `onMove` with where it went down across and how far down it has come
+-- since (up is negative): both each time, as a view built again under
+-- the finger has not seen where it began; and
+-- `onEnd` when it lets go. A press that does not move is `onTap`.
+--
+-- `GestureArea.onDragTo` says where the finger is, not how far it has
+-- come: where it was when the drag began is kept here.
+
+from uikit import *
+
+export class Pull extends View
+  child: View
+  onStart: PointAction
+  onMove: PointAction
+  onEnd: Action
+  onTap: Action?
+
+  -- How far a finger moves before it is a drag and not a tap.
+  static slack: float = 8.0
+
+  fn init(
+    child: View,
+    onStart: PointAction,
+    onMove: PointAction,
+    onEnd: Action,
+    onTap: Action? = nil,
+    key: string? = nil
+  )
+    self.super(key)
+    -- Claimed: built in a `do` block, it is this view's, not a sibling of it.
+    self.child = claimed(child) ?? child
+    self.onStart = onStart
+    self.onMove = onMove
+    self.onEnd = onEnd
+    self.onTap = onTap
+  end
+
+  fn body(context: BuildContext) -> View
+    local started = self.onStart
+    local moved = self.onMove
+    local ended = self.onEnd
+    local tapped = self.onTap
+    -- Whether it has begun to drag, and where the finger went down: kept
+    -- on the element, which outlives this view as what it pulls is built
+    -- again under the finger.
+    local track = context.data().scratch
+    return GestureArea(
+      child: self.child,
+      onTapDown: fn()
+        track.dragging = false
+        track.begun = false
+      end,
+      onDragTo: fn(x: float, y: float)
+        if not ((track.begun as boolean?) ?? false) then
+          track.begun = true
+          track.x = x
+          track.y = y
+          return
+        end
+        local dy = y - ((track.y as float?) ?? y)
+        if not ((track.dragging as boolean?) ?? false) then
+          if Math.abs(dy) < Pull.slack then
+            return
+          end
+          track.dragging = true
+          started((track.x as float?) ?? x, (track.y as float?) ?? y)
+        end
+        moved((track.x as float?) ?? x, dy)
+      end,
+      onTapUp: fn()
+        local was = (track.dragging as boolean?) ?? false
+        track.dragging = false
+        track.begun = false
+        if was then
+          ended()
+        elseif tapped != nil then
+          tapped!()
+        end
+      end
+    )
+  end
+end

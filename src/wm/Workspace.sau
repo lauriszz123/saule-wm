@@ -156,7 +156,7 @@ export class Workspace
       return
     end
 
-    local home = self.homes[client.id]
+    local home: Home? = self.homes[client.id]
     self.remove(client)
     client.floating = false
     client.placed = false

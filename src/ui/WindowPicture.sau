@@ -1,0 +1,52 @@
+-- A window's latest picture, made small to fit: an app switcher's card.
+-- The app is not told a new size; its own picture is scaled, to fill the
+-- card's width and cut at its foot, with the card's corners round.
+
+import shine
+from uikit import *
+from wm import Client
+from Palette import Palette
+
+export class WindowPicture extends View
+  client: Client
+  radius: float
+
+  fn init(client: Client, radius: float = 12.0, key: string? = nil)
+    self.super(key)
+    self.client = client
+    self.radius = radius
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local w = el.size.width
+    local h = el.size.height
+    local r = self.radius
+    -- The card's own dark first: an app's window can be shorter than
+    -- the card (it had the keyboard under it).
+    Palette.windowBlank.apply()
+    Graphics.rectangle("fill", x, y, w, h, r)
+    local image = Compositor.image(self.client.id) ?? self.client.picture
+    if image == nil then
+      return
+    end
+    local iw = image!.getWidth() as float
+    local ih = image!.getHeight() as float
+    if iw <= 0.0 or ih <= 0.0 then
+      return
+    end
+    -- How much smaller: to the card's width, cut at its foot (an app's
+    -- window is not as tall as the screen the card is shaped as).
+    local k = w / iw
+    Graphics.push("all")
+    Graphics.intersectScissor(x, y, w, h)
+    Graphics.setColor(1.0, 1.0, 1.0)
+    Graphics.translate(x, y)
+    Graphics.scale(k, k)
+    Graphics.drawRounded(image!, 0.0, 0.0, r / k, w / k, Math.min(h / k, ih))
+    Graphics.pop()
+  end
+end

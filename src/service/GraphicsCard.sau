@@ -269,7 +269,7 @@ export class GraphicsCard
     local model = GraphicsCard.hex(GraphicsCard.firstLine(device .. "device"))
     local id = vendor .. ":" .. model
     local maker = GraphicsCard.makers[vendor] ?? id
-    local known = GraphicsCard.known[id]
+    local known: string? = GraphicsCard.known[id]
     if known != nil then
       return known!
     end

@@ -125,7 +125,7 @@ export class Keymap
 
     local kept: table<string, string> = {}
     for action in KeyActions.all() do
-      local written = custom[action.name]
+      local written: string? = custom[action.name]
       if written != nil then
         local keys = KeyActions.split(written!)
         if KeyActions.valid(keys) and Keymap.owner(keys) == "" then

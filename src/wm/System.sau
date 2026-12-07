@@ -82,6 +82,10 @@ end
 export class System
   -- How often the files are read again, in seconds.
   static readEvery: float = 0.4
+
+  -- What the machine is used as: "tablet" (touched, its apps filling the
+  -- screen) or "laptop".
+  static form: string = "laptop"
   static local readAt: float = -1.0
 
   -- The folder's time at the last read of its files (-1: read them
@@ -258,6 +262,13 @@ export class System
       local clockFile = System.read(folder .. "/clock")
       local disks = System.read(folder .. "/disks")
       local update = System.read(folder .. "/update")
+      -- Tablet or laptop (saule-linux's system/src/form.rs);
+      -- `SAULE_FORM` here says which whatever the machine is.
+      local form = System.read(folder .. "/form")
+      System.form = Os.getenv("SAULE_FORM") ?? System.value(form, "form")
+      if System.form != "tablet" then
+        System.form = "laptop"
+      end
       System.takeTools(System.read(folder .. "/tools"))
       System.there = power != "" or sound != "" or network != ""
 
@@ -285,8 +296,8 @@ export class System
       end
       local synced = String.split(System.value(clockFile, "synced"), " ")[1] ?? ""
       System.clockSynced = Machine.whole(synced)
-      System.texts = power .. sound .. network .. display .. login .. bluetooth .. clockFile .. disks .. update
-      System.textsRest = power .. network .. login .. bluetooth .. clockFile .. disks .. update
+      System.texts = power .. sound .. network .. display .. login .. bluetooth .. clockFile .. disks .. update .. form
+      System.textsRest = power .. network .. login .. bluetooth .. clockFile .. disks .. update .. form
     end
     if clock - System.batteryAt >= System.batteryEvery then
       System.batteryAt = clock
@@ -763,6 +774,16 @@ export class System
 
   static fn syncClock() -> nil
     System.ask("clock sync")
+  end
+
+  -- The screen's light on or off (a tablet's power button); its
+  -- brightness is kept.
+  static fn setScreen(on: boolean) -> nil
+    if on then
+      System.ask("screen on")
+    else
+      System.ask("screen off")
+    end
   end
 
   -- The screen's brightness, from 0 to 100; shown as asked at once.

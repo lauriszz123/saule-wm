@@ -192,7 +192,7 @@ export class Storage
     for i = 2, #lines do
       local volume = Storage.parseLine(lines[i])
       if volume != nil and Storage.isDrive(volume!) then
-        local before = seen[volume!.device]
+        local before: StorageVolume? = seen[volume!.device]
         if before == nil then
           seen[volume!.device] = volume!
           Table.insert(found, volume!)
@@ -217,7 +217,7 @@ export class Storage
   -- taken from what was found then after that.
   static fn describeOnce(volume: StorageVolume) -> nil
     local key = volume.device .. " " .. volume.mount
-    local known = Storage.drives[key]
+    local known: StorageVolume? = Storage.drives[key]
     if known == nil then
       Storage.describe(volume)
       Storage.drives[key] = volume
@@ -556,7 +556,7 @@ export class Storage
   -- The files of the system Saule Linux runs from: everything in memory,
   -- not the disks mounted on it or what the kernel makes up.
   static fn systemBytes() -> integer
-    local at = Storage.countedAt["system"]
+    local at: integer? = Storage.countedAt["system"]
     local now = Os.timeMillis()
     if at != nil and now - at! < Storage.systemFor then
       return Storage.counted["system"] ?? 0
@@ -575,7 +575,7 @@ export class Storage
   -- What everything under `path` takes up, as counted in the last `keep`
   -- milliseconds (`forever`: as counted the first time).
   static fn sized(path: string, keep: integer) -> integer
-    local at = Storage.countedAt[path]
+    local at: integer? = Storage.countedAt[path]
     local now = Os.timeMillis()
     if at != nil and (keep < 0 or now - at! < keep) then
       return Storage.counted[path] ?? 0

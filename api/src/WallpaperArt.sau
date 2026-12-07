@@ -90,7 +90,7 @@ export class WallpaperArt
     if small then
       file = name .. "-small.jpg"
     end
-    local kept = WallpaperArt.photos[file]
+    local kept: Image? = WallpaperArt.photos[file]
     if kept != nil then
       return kept
     end

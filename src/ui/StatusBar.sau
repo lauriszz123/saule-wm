@@ -11,7 +11,13 @@
 -- one to go there. In resize mode a pill after them says so, and how to
 -- get out. Before the clock, as on a Mac: the network, the sound and the
 -- battery (see `StatusItems`).
+--
+-- On a tablet it is an iPad's instead: only to be seen, nothing on it to
+-- tap.
+--
+--   14:05  Tue 24 Nov                                    ⌔  🔊  ▭ 82%
 
+import shine
 from uikit import *
 -- `Client` too: `session.focused` is one, and its fields need the type.
 from wm import Client, Session, System
@@ -21,6 +27,7 @@ from Clock import Clock
 from SunLogo import SunLogo
 from StatusItems import StatusItems
 from AppButton import AppButton
+from Pull import Pull
 
 export class StatusBar extends View
   session: Session
@@ -56,7 +63,7 @@ export class StatusBar extends View
       title = focused!.title
     end
 
-    local row = HStack(spacing: 10.0) do
+    local row: View = HStack(spacing: 10.0) do
       StatusBar.sun(session)
       StatusBar.workspaces(session)
       if session.resizing then
@@ -69,6 +76,16 @@ export class StatusBar extends View
       Spacer()
       StatusItems(session)
       StatusBar.clock(session)
+    end
+    -- A tablet's bar, as an iPad's, is only to be seen: the time and the
+    -- date at the left, the network, the sound and the battery at the
+    -- right, and nothing to tap (no menu, no workspaces, no app's name).
+    if session.tablet() then
+      row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+        Clock(timeFirst: true)
+        Spacer()
+        StatusItems(session, still: true)
+      end
     end
 
     local inset = EdgeInsets.symmetric(horizontal: Palette.padding)
@@ -105,8 +122,42 @@ export class StatusBar extends View
         show(line)
       end.frame(height: Palette.barHeight)
     end
+    if session.tablet() then
+      return StatusBar.pulled(session, glass.frame(height: Palette.barHeight))
+    end
     return glass.frame(height: Palette.barHeight)
   end
+
+  -- A tablet's bar, as an iPad's: a finger pulling down from its left or
+  -- middle brings Notification Centre down with it, from its right
+  -- Control Centre. The
+  -- right is the last third, where the network and the battery are.
+  static fn pulled(session: Session, bar: View) -> View
+    -- Which one: by where the finger went down, given with every move
+    -- (the bar is built again as the panel comes, and a new one has not
+    -- seen the finger go down).
+    local began = fn(x: float, y: float)
+    end
+    -- The panel follows the finger down, and settles when it lets go.
+    local moved = fn(x: float, dy: float)
+      local w, h = Window.getSize()
+      local wide = (w as float) / Window.getScale()
+      local side = "notifications"
+      if x > wide * 2.0 / 3.0 then
+        side = "control"
+      end
+      if dy > 0.0 then
+        session.pullPanel(side, dy / StatusBar.pull)
+      end
+    end
+    local ended = fn()
+      session.letGoPanel()
+    end
+    return Pull(bar, onStart: began, onMove: moved, onEnd: ended)
+  end
+
+  -- How far down a finger pulls a panel for it to come all the way.
+  static pull: float = 260.0
 
   -- The date and time, which open Notification Centre, lit while it is
   -- open, as a Mac's do.

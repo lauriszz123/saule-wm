@@ -1,0 +1,166 @@
+-- A tablet's search, as an iPad's: what a swipe down on the home screen
+-- opens. A search field at the top with Cancel beside it, typed into
+-- with the on-screen keyboard under it; before anything is typed the apps
+-- opened lately, after it what the search finds (the same as the
+-- launcher's: apps, sums, parts of Settings, files), in large rows made
+-- for a finger. A tap opens one; Cancel, or a swipe up, closes it.
+--
+--   ╭──────────────────────────────────╮
+--   │ 🔍  ter|                          │  Cancel
+--   ╰──────────────────────────────────╯
+--   ╭──────────────────────────────────╮
+--   │ ▣  Terminal                  App │
+--   │ ▣  Text Editor               App │
+--   ╰──────────────────────────────────╯
+
+from uikit import *
+from wm import SearchHit, Session
+from Palette import Palette
+from LauncherRow import LauncherRow
+from SearchGlyph import SearchGlyph
+from AppIcon import AppIcon
+from HomeGrid import HomeGrid
+from Swipe import Swipe
+
+export class TabletSearch extends View
+  session: Session
+
+  -- How tall the field and a row are, and how far up a swipe closes it.
+  static fieldHeight: float = 44.0
+  static rowHeight: float = 56.0
+  static swipe: float = 60.0
+  -- At most this many rows of results; and how wide the column is when
+  -- the screen is on its side.
+  static rows: integer = 8
+  static landscapeWidth: float = 620.0
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local typed = String.trim(session.searchText)
+
+    local column: table<View> = {TabletSearch.top(session)}
+    if typed == "" then
+      Table.insert(column, TabletSearch.heading("Recent"))
+      Table.insert(column, TabletSearch.recent(session))
+    else
+      Table.insert(column, TabletSearch.results(session, session.searchHits(), typed))
+    end
+    Table.insert(column, Spacer().expanded())
+
+    local stack: View = VStack(alignment: StackAlignment.Fill, spacing: 14.0, children: column)
+    -- On its side, as an iPad's: a column down the middle, not the whole
+    -- width, with the recent apps five to a row.
+    if not session.portrait() then
+      stack = HStack(children: {
+        Spacer().expanded(),
+        stack.frame(width: TabletSearch.landscapeWidth),
+        Spacer().expanded(),
+      })
+    end
+    local inset = EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0)
+    -- Over the home screen blurred and darkened, as an iPad's: frosted
+    -- glass, as the launcher's on a desktop.
+    local shown = Backdrop(
+      child: stack.padding(insets: inset),
+      blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
+      tint: Palette.tabletPanel
+    )
+    -- A swipe up anywhere closes it, as on an iPad.
+    return Swipe(shown, -TabletSearch.swipe, onSwipe: fn()
+      session.closeSearch()
+    end)
+  end
+
+  -- The field, which shows what the keyboard has typed (a tap on it
+  -- brings the keyboard back), and Cancel.
+  static fn top(session: Session) -> View
+    local said = Text("Search").font(18.0).foregroundStyle(Palette.dimText)
+    if session.searchText != "" then
+      said = Text(session.searchText .. "|").font(18.0).foregroundStyle(Palette.text)
+    end
+    local inside = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      SearchGlyph(Palette.dimText).frame(width: 20.0, height: 20.0)
+      said.lineLimit(1).expanded()
+    end
+    local inset = EdgeInsets.symmetric(horizontal: 14.0)
+    local field = inside.padding(insets: inset).frame(height: TabletSearch.fieldHeight)
+    local pill = GestureArea(
+      child: field.background(Palette.tabletField, TabletSearch.fieldHeight / 2.0),
+      onTap: fn()
+        session.keyboardAway = false
+        session.refresh()
+      end
+    )
+    local cancel = GestureArea(
+      child: Text("Cancel").font(17.0).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 12.0)),
+      onTap: fn()
+        session.closeSearch()
+      end
+    )
+    return HStack(alignment: StackAlignment.Center, spacing: 14.0, children: {pill.expanded(), cancel})
+  end
+
+  static fn heading(title: string) -> View
+    local text = Text(title).font(15.0).foregroundStyle(Palette.dimText)
+    return text.padding(insets: EdgeInsets.symmetric(horizontal: 4.0))
+  end
+
+  -- The apps opened lately, as large as the home screen's, one row: four
+  -- upright, five in the narrower column on its side.
+  static fn recent(session: Session) -> View
+    local columns = 5
+    if session.portrait() then
+      columns = 4
+    end
+    local tiles: table<View> = {}
+    for program in session.recentPrograms(columns) do
+      Table.insert(tiles, HomeGrid.tile(session, program).expanded())
+    end
+    while #tiles < columns do
+      Table.insert(tiles, Spacer().expanded())
+    end
+    return HStack(children: tiles)
+  end
+
+  -- What is found, in a rounded card of large rows; or that nothing is.
+  static fn results(session: Session, hits: table<SearchHit>, typed: string) -> View
+    if #hits == 0 then
+      local said = "No Results for “" .. typed .. "”"
+      return Text(said).font(17.0).foregroundStyle(Palette.dimText).centered().frame(height: 80.0)
+    end
+    local rows: table<View> = {}
+    for i = 1, Math.min(#hits, TabletSearch.rows) do
+      if i > 1 then
+        Table.insert(rows, Spacer().frame(height: 1.0).background(Palette.launcherOutline).padding(insets: EdgeInsets.only(left: 60.0)))
+      end
+      Table.insert(rows, TabletSearch.row(session, hits[i]))
+    end
+    local list = VStack(alignment: StackAlignment.Fill, children: rows)
+    return list.background(Palette.tabletField, 14.0)
+  end
+
+  static fn row(session: Session, hit: SearchHit) -> View
+    local icon = LauncherRow.icon(hit)
+    if hit.kind == "app" and hit.program != nil then
+      icon = AppIcon(hit.program!.name)
+    end
+    local line = HStack(alignment: StackAlignment.Center, spacing: 14.0) do
+      icon.frame(width: 36.0, height: 36.0)
+      Text(hit.title).font(17.0).foregroundStyle(Palette.text).lineLimit(1).expanded()
+      Text(hit.detail).font(14.0).foregroundStyle(Palette.dimText)
+    end
+    local inset = EdgeInsets.symmetric(horizontal: 12.0)
+    return GestureArea(
+      child: line.padding(insets: inset).frame(height: TabletSearch.rowHeight),
+      onTap: fn()
+        session.openFound(hit)
+      end
+    )
+  end
+end

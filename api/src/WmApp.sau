@@ -15,7 +15,7 @@ export class WmApp
     if WmApp.wm == nil then
       try
         WmApp.wm = WmSettings.connect(WmService.name)
-      catch e: string
+      catch e: Error
         WmApp.wm = nil
       end
     end
@@ -37,7 +37,7 @@ export class WmApp
     end
     try
       wm!.describeApp(name, version, about, settings)
-    catch e: string
+    catch e: Error
       WmApp.wm = nil
     end
   end
@@ -50,7 +50,7 @@ export class WmApp
     end
     try
       wm!.screenshotTools()
-    catch e: string
+    catch e: Error
       WmApp.wm = nil
     end
   end
@@ -64,7 +64,7 @@ export class WmApp
     end
     try
       return wm!.driveRequest(request)
-    catch e: string
+    catch e: Error
       WmApp.wm = nil
       return false
     end
@@ -78,7 +78,7 @@ export class WmApp
     end
     try
       wm!.notify(title, body)
-    catch e: string
+    catch e: Error
       WmApp.wm = nil
     end
   end

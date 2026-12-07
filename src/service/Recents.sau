@@ -1,0 +1,57 @@
+-- The apps opened lately (`Session.recent`), kept in a file so they
+-- outlive a restart: `~/.config/saule/recent`, an app's name a line,
+-- newest first. A tablet's search offers them before anything is typed,
+-- and on both a tablet and a desktop the search lists them first among
+-- what it finds, as a Mac's Spotlight learns what is chosen.
+
+from log import Logger
+from wm import Session
+from Storage import Storage
+
+export class Recents
+  static local log: Logger = Logger("wm.recents")
+
+  static fn path() -> string
+    return Storage.settingsFolder() .. "/recent"
+  end
+
+  -- Read what was kept, and save it again each time it changes.
+  static fn start(session: Session) -> nil
+    local file = Io.open(Recents.path(), IoMode.Read)
+    if file != nil then
+      local text = file!.read("a") ?? ""
+      file!.close()
+      local names: table<string> = {}
+      for line in String.split(text, "\n") do
+        local name = String.lower(String.trim(line))
+        if name != "" and #names < Session.recentKept then
+          Table.insert(names, name)
+        end
+      end
+      session.recent = names
+    end
+    Table.insert(session.chores, fn()
+      if session.recentChanged then
+        session.recentChanged = false
+        Recents.save(session.recent)
+      end
+    end)
+  end
+
+  -- Written beside and renamed over, so a power cut mid-write leaves the
+  -- old file whole.
+  static fn save(names: table<string>) -> nil
+    local folder = Storage.settingsFolder()
+    Os.mkdir(folder, true)
+    local path = Recents.path()
+    local part = path .. ".part"
+    local file = Io.open(part, IoMode.Write)
+    if file == nil then
+      Recents.log.warn("could not save the recent apps", {path: path})
+      return
+    end
+    file!.write(String.join("\n", names) .. "\n")
+    file!.close()
+    Os.rename(part, path)
+  end
+end

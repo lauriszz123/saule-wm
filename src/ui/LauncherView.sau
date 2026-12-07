@@ -35,7 +35,7 @@ export class LauncherView extends View
     local picked = context.state("picked", 1)
 
     local typed = String.trim(query.text())
-    local matches = Search.hits(session.programs(), typed)
+    local matches = session.found(typed)
     local count = #matches
     local index = Math.clamp(picked.int(1), 1, Math.max(count, 1))
 

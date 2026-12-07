@@ -1,0 +1,67 @@
+-- A tablet's screen off (its power button, or Auto-Lock): black over
+-- everything, coming over quickly, then the backlight turned off; woken,
+-- the backlight is on at once and the black lifts off the lock screen.
+-- While it is off, every touch is taken here: nothing under it is
+-- pressed by a hand holding the tablet.
+
+import shine
+from uikit import *
+from wm import Session, System
+
+export class ScreenOff extends View
+  session: Session
+
+  -- How long it takes to go dark, and to light again, in seconds.
+  static falls: float = 0.18
+  static rises: float = 0.3
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    local dark = session.screenDark
+    local scratch = el.data.scratch
+    if session.screenOff then
+      if dark < 1.0 then
+        session.screenDark = Math.min(dark + dt / ScreenOff.falls, 1.0)
+        el.markNeedsPaint()
+      elseif not ((scratch.lightOff as boolean?) ?? false) then
+        -- All black: the light off, once.
+        scratch.lightOff = true
+        System.setScreen(false)
+      end
+    else
+      scratch.lightOff = false
+      if dark > 0.0 then
+        session.screenDark = Math.max(dark - dt / ScreenOff.rises, 0.0)
+        el.markNeedsPaint()
+      end
+    end
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local dark = self.session.screenDark
+    if dark <= 0.0 then
+      return
+    end
+    -- Eased: quick at first, as a screen going off is.
+    local shade = 1.0 - (1.0 - dark) * (1.0 - dark)
+    Graphics.setColor(0.0, 0.0, 0.0, shade)
+    Graphics.rectangle("fill", x, y, el.size.width, el.size.height)
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    return self.session.screenOff or self.session.screenDark > 0.0
+  end
+end

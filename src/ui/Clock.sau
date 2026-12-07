@@ -33,8 +33,13 @@ export class Clock extends View
     ["12"]: "Dec",
   }
 
-  fn init(key: string? = nil)
+  -- A tablet's way, as an iPad's: the time first, a little larger
+  -- ("14:05  Tue 4 Nov").
+  timeFirst: boolean
+
+  fn init(timeFirst: boolean = false, key: string? = nil)
     self.super(key)
+    self.timeFirst = timeFirst
   end
 
   -- It has a tick to run: see `View.ticks`.
@@ -52,6 +57,10 @@ export class Clock extends View
   end
 
   fn body(context: BuildContext) -> View
+    if self.timeFirst then
+      local said = Clock.time() .. "  " .. Clock.today()
+      return Text(said).font(15.0).foregroundStyle(Palette.text)
+    end
     local time = (context.data().scratch.time as string?) ?? Clock.now()
     return Text(time).font(13.0).foregroundStyle(Palette.text)
   end
@@ -109,6 +118,32 @@ export class Clock extends View
 
   -- "Tue 4 Nov": the date alone, as the lock screen shows it under the
   -- time.
+  -- The day and month in full, as a tablet's lock screen has them.
+  static dayNames: table<string, string> = {
+    ["0"]: "Sunday", ["1"]: "Monday", ["2"]: "Tuesday", ["3"]: "Wednesday",
+    ["4"]: "Thursday", ["5"]: "Friday", ["6"]: "Saturday",
+  }
+  static monthNames: table<string, string> = {
+    ["01"]: "January", ["02"]: "February", ["03"]: "March", ["04"]: "April",
+    ["05"]: "May", ["06"]: "June", ["07"]: "July", ["08"]: "August",
+    ["09"]: "September", ["10"]: "October", ["11"]: "November", ["12"]: "December",
+  }
+
+  -- Today in full: "Monday 7 December" (in the order Settings has).
+  static fn longToday() -> string
+    local now = Machine.now()
+    local day = Clock.dayNames[Os.date("%w", now)] ?? ""
+    local month = Clock.monthNames[Os.date("%m", now)] ?? ""
+    local date = Os.date("%d", now)
+    if String.sub(date, 1, 1) == "0" then
+      date = String.sub(date, 2)
+    end
+    if Clock.dateFormat == "mdy" then
+      return day .. ", " .. month .. " " .. date
+    end
+    return day .. " " .. date .. " " .. month
+  end
+
   static fn today() -> string
     local now = Machine.now()
     local day = Clock.days[Os.date("%w", now)] ?? ""

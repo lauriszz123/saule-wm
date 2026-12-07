@@ -6,3 +6,4 @@ export from HostInfo import *
 export from Storage import *
 export from Preferences import *
 export from SettingsService import *
+export from Recents import *

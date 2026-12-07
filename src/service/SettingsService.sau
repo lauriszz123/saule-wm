@@ -82,7 +82,7 @@ export class SettingsService implements WmSettings
     try
       WmSettings.publish(WmService.name, service)
       SettingsService.log.debug("serving", {service: WmService.name})
-    catch e: string
+    catch e: Error
       SettingsService.log.warn("no settings service", {reason: e})
     end
   end
@@ -677,7 +677,7 @@ export class SettingsService implements WmSettings
       sound.play()
       SettingsService.playing = sound
       return true
-    catch e: string
+    catch e: Error
       return false
     end
   end

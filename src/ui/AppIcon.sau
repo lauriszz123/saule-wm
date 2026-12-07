@@ -10,10 +10,30 @@ from wm import Search, System
 
 export class AppIcon extends View
   name: string
+  -- Where it is, "home" or "dock" (or "" for anywhere else): the icon
+  -- says where on the screen it was last drawn (`places`), for an app to
+  -- zoom out of it and back into it, as an iPad's do (`AppZoom`).
+  place: string
 
-  fn init(name: string, key: string? = nil)
+  -- By "home:files" and the like: left, top and size, in points.
+  static places: table<string, table<float>> = {}
+
+  fn init(name: string, place: string = "", key: string? = nil)
     self.super(key ?? name)
     self.name = name
+    self.place = place
+  end
+
+  -- Where the icon of the app called `name` was last drawn: on the home
+  -- screen, else in the Dock; nil when it has not been.
+  static fn placeOf(name: string) -> table<float>?
+    local lower = String.lower(name)
+    local home: table<float>? = AppIcon.places["home:" .. lower]
+    if home != nil then
+      return home
+    end
+    local dock: table<float>? = AppIcon.places["dock:" .. lower]
+    return dock
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
@@ -90,8 +110,15 @@ export class AppIcon extends View
     local s = Math.min(el.size.width, el.size.height)
     local left = x + (el.size.width - s) / 2.0
     local top = y + (el.size.height - s) / 2.0
+    if self.place != "" then
+      AppIcon.places[self.place .. ":" .. String.lower(self.name)] = {left, top, s}
+    end
+    AppIcon.draw(self.name, left, top, s)
+  end
 
-    local file = AppIcon.shippedIcon(self.name)
+  -- The icon of the app called `name`, `s` square at `left`, `top`.
+  static fn draw(name: string, left: float, top: float, s: float) -> nil
+    local file = AppIcon.shippedIcon(name)
     if file != nil and Images.has(file!) then
       local size = Images.size(file!)
       if size.width > 0.0 and size.height > 0.0 then
@@ -101,11 +128,11 @@ export class AppIcon extends View
       end
     end
 
-    AppIcon.colour(self.name).apply()
+    AppIcon.colour(name).apply()
     Graphics.rectangle("fill", left, top, s, s, s * 0.23)
 
     Graphics.setColor(1.0, 1.0, 1.0)
-    match String.lower(self.name)
+    match String.lower(name)
       case "files" then AppIcon.files(left, top, s)
       case "terminal" then AppIcon.terminal(left, top, s)
       case "editor" then AppIcon.editor(left, top, s)
@@ -119,7 +146,7 @@ export class AppIcon extends View
       case "disk utility" then AppIcon.diskUtility(left, top, s)
       case "calendar" then AppIcon.calendar(left, top, s)
       case "web" then AppIcon.web(left, top, s)
-      case _ then AppIcon.letter(self.name, left, top, s)
+      case _ then AppIcon.letter(name, left, top, s)
     end
   end
 
