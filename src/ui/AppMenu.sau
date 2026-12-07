@@ -15,9 +15,11 @@
 -- (`WmSettings.describeApp`); choosing it sends the app Ctrl+comma.
 
 from uikit import *
-from wm import Keymap, Session
+from "wmapi" import BarMenu, KeyActions
+from wm import Client, Keymap, Session
 from Palette import Palette
 from SystemMenu import SystemMenu
+from SystemMenuItem import SystemMenuItem
 
 export class AppMenu extends View
   session: Session
@@ -36,11 +38,22 @@ export class AppMenu extends View
     local client = session.focused
     local items: table<View> = {}
 
+    -- One of the menus the app gave the bar (File, Edit…): its items.
+    local menus: table<BarMenu> = {}
     if client != nil then
+      menus = session.menusOf(client!)
+    end
+    if session.appMenuIndex > 0 and session.appMenuIndex <= #menus then
+      items = AppMenu.given(session, client!, menus[session.appMenuIndex])
+    elseif client != nil then
       local info = session.appInfo(client!)
-      Table.insert(items, SystemMenu.item("About " .. info.name, {}, true, fn()
-        session.showAbout()
-      end))
+      -- An app that is itself an About window ("About This System") has
+      -- no About of its own: "About About This System" says nothing.
+      if not String.starts(info.name, "About ") then
+        Table.insert(items, SystemMenu.item("About " .. info.name, {}, true, fn()
+          session.showAbout()
+        end))
+      end
       if info.settings then
         Table.insert(
           items,
@@ -49,7 +62,9 @@ export class AppMenu extends View
           end)
         )
       end
-      Table.insert(items, SystemMenu.separator())
+      if #items > 0 then
+        Table.insert(items, SystemMenu.separator())
+      end
       Table.insert(
         items,
         SystemMenu.item("Minimise", Keymap.minimise, true, fn()
@@ -106,6 +121,11 @@ export class AppMenu extends View
 
     local fill = StackAlignment.Fill
     local list = VStack(alignment: fill, spacing: 1.0, children: items)
+    -- As wide as its widest item, but no narrower than the app's own.
+    local width = Palette.menuWidth
+    if session.appMenuIndex > 0 then
+      width = Palette.menuWidth + 20.0
+    end
     local glass = Backdrop(
       child: list.padding(5.0),
       blur: Palette.launcherBlur,
@@ -117,7 +137,7 @@ export class AppMenu extends View
     local nothing = fn()
     end
     local held = GestureArea(
-      child: card.frame(width: Palette.menuWidth),
+      child: card.frame(width: width),
       onTap: nothing
     )
     local placed = VStack(alignment: StackAlignment.Leading) do
@@ -129,5 +149,32 @@ export class AppMenu extends View
       session.closeAppMenu()
     end
     return GestureArea(child: placed, onTap: close)
+  end
+
+  -- The items of a menu the app gave: chosen, the app is told which.
+  static fn given(session: Session, client: Client, menu: BarMenu) -> table<View>
+    local items: table<View> = {}
+    local room = false
+    for item in menu.items do
+      if item.checked then
+        room = true
+      end
+    end
+    for item in menu.items do
+      if item.id == "" then
+        Table.insert(items, SystemMenu.separator())
+      else
+        local id = item.id
+        local keys: table<string> = {}
+        if item.keys != "" then
+          keys = KeyActions.split(item.keys)
+        end
+        local pick = fn()
+          session.chooseMenu(client, id)
+        end
+        Table.insert(items, SystemMenuItem(item.title, keys, item.enabled, pick, checked: item.checked, room: room))
+      end
+    end
+    return items
   end
 end

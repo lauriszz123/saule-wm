@@ -20,6 +20,7 @@ import shine
 from uikit import *
 from wm import Client, Session
 from Palette import Palette
+from StatusBar import StatusBar
 from AppIcon import AppIcon
 from Dock import Dock
 from Drag import Drag
@@ -327,8 +328,11 @@ export class AppSwitcher extends View
       session.closeSwitcherHome()
     end)
 
+    -- The blur goes under the status bar too, as an iPad's; the bar's
+    -- time and pictures are drawn again over it.
     local layers: table<View> = {
-      Positioned(left: 0.0, top: Palette.barHeight, right: 0.0, bottom: 0.0, child: backdrop),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: backdrop),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, height: Palette.barHeight, child: StatusBar(session).opacity(behind)),
       Positioned(left: 0.0, top: Palette.barHeight, right: 0.0, bottom: 0.0, child: pan),
     }
 
@@ -461,22 +465,33 @@ export class AppSwitcher extends View
     local group = slot.group
     local labels: table<View> = {}
     local pictures: table<View> = {}
+    -- Two apps on one card each have half its width for their name:
+    -- smaller, and cut short where they would run into each other.
+    local paired = #group > 1
+    local icon = 40.0
+    local size = 18.0
+    if paired then
+      icon = 32.0
+      size = 15.0
+    end
     for client in group do
       local name = session.appName(client)
       -- The name in the middle of the icon's height; with a line about
       -- the window under it (Editor's document), the two together are.
       local said = VStack(alignment: StackAlignment.Leading, spacing: 1.0) do
         Spacer().expanded()
-        Text(name).font(18.0).foregroundStyle(Palette.text)
+        Text(name, style: TextStyle(Palette.text, size, Palette.boldFace())).lineLimit(1)
         if client.title != "" and client.title != name then
-          Text(client.title).font(12.0).foregroundStyle(Palette.dimText)
+          Text(client.title).font(12.0).foregroundStyle(Palette.dimText).lineLimit(1)
         end
         Spacer().expanded()
       end
-      local label = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
-        AppIcon(name, key: "switcherIcon" .. tostring(client.id)).frame(width: 40.0, height: 40.0)
-        said.frame(height: 40.0)
-        Spacer().expanded()
+      local label = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+        AppIcon(name, key: "switcherIcon" .. tostring(client.id)).frame(width: icon, height: icon)
+        Clip(child: said.frame(height: 40.0)).expanded()
+      end
+      if #labels > 0 then
+        Table.insert(labels, Spacer().frame(width: 10.0))
       end
       Table.insert(labels, label.expanded())
       if #pictures > 0 then

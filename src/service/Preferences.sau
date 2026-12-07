@@ -153,6 +153,7 @@ export class Preferences
       "minimiseIntoApp = " .. tostring(options.minimiseIntoApp),
       "dockApps = " .. options.dockApps,
       "dockKept = " .. options.dockKept,
+      "homeApps = " .. options.homeApps,
       "linuxApps = " .. tostring(options.linuxApps),
       "dateFormat = " .. options.dateFormat,
       "firstWeekday = " .. options.firstWeekday,
@@ -309,6 +310,8 @@ export class Preferences
         options.dockApps = value
       case "dockKept" then
         options.dockKept = value
+      case "homeApps" then
+        options.homeApps = value
       case "linuxApps" then
         options.linuxApps = value == "true"
       case "dateFormat" then

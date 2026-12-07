@@ -1,0 +1,13 @@
+-- The search agent: the program that looks through the person's files
+-- for Spotlight (saule-linux's `agents/search`). It runs as the person
+-- and the window manager does not, which reads none of their files: it
+-- asks, and the agent answers with what it found
+-- (`WmSettings.found`). Offered by the agent itself
+-- (`WmSettings.offerSearch`), and taken only from the process the system
+-- started for it.
+
+export extern interface SearchAgent
+  -- Look for `query`, by name and inside, and answer under `serial`;
+  -- a later one stands for every question before it.
+  async fn find(serial: integer, query: string)
+end

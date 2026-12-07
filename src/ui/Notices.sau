@@ -6,6 +6,7 @@
 from uikit import *
 from wm import Notice, Session
 from Palette import Palette
+from Pressable import Pressable
 from Transition import Transition
 from AppIcon import AppIcon
 from SunLogo import SunLogo
@@ -82,6 +83,12 @@ export class Notices extends View
       spacing: 2.0,
       children: parts
     )
+    -- An app's question: its buttons, or the field its answer is typed
+    -- into, under the words.
+    local answers: View? = nil
+    if notice.asks() then
+      answers = Notices.answers(session, notice)
+    end
     local icon: View = SunLogo(Palette.text).frame(width: 22.0, height: 22.0).centered().background(Palette.badge, 8.0)
     if notice.app != "" then
       icon = AppIcon(notice.app)
@@ -90,18 +97,99 @@ export class Notices extends View
       icon.frame(width: 34.0, height: 34.0)
       words.expanded()
     end
+    local inside: View = row
+    if answers != nil then
+      inside = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 10.0, children: {row, answers!})
+    end
     local inset = EdgeInsets.symmetric(horizontal: 12.0, vertical: 11.0)
     local glass = Backdrop(
-      child: row.padding(insets: inset),
+      child: inside.padding(insets: inset),
       blur: Palette.launcherBlur,
       saturation: Palette.glassSaturation,
       tint: Palette.launcher,
       radius: 16.0
     )
     local shown = glass.background(nil, 16.0, border: Palette.launcherOutline)
+    -- Clicked: an app's question tells the app, which comes forward;
+    -- news only goes.
     local away = fn()
-      session.dismiss(notice)
+      if notice.pid != 0 then
+        session.answer(notice, "", "")
+      else
+        session.dismiss(notice)
+      end
     end
-    return GestureArea(child: shown, onTap: away)
+    -- It stays while the pointer is on it, as a Mac's does.
+    local over = fn(on: boolean)
+      notice.held = on
+    end
+    return Pressable(shown, onTap: away, onHover: over, shrink: 0.97)
+  end
+
+  -- An app's question's buttons, at the right under its words, as a
+  -- Mac's alert has them; and the one that opens a field to answer it
+  -- in. Typing, the field, and a button to send what is in it.
+  static fn answers(session: Session, notice: Notice) -> View
+    if session.replying == notice.id then
+      local send = fn()
+        if String.trim(session.replyText) != "" then
+          session.answer(notice, "reply", session.replyText)
+        end
+      end
+      local field = TextField(
+        placeholder: notice.reply,
+        style: TextStyle(Palette.text, 13.0),
+        placeholderStyle: TextStyle(Palette.dimText, 13.0),
+        background: Color(1.0, 1.0, 1.0, 0.10),
+        border: Palette.clear,
+        focusBorder: Palette.accent,
+        padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 5.0),
+        radius: 7.0,
+        autofocus: true,
+        onChanged: fn(text: string)
+          session.replyText = text
+        end,
+        onSubmitted: fn(text: string)
+          session.replyText = text
+          send()
+        end
+      )
+      return HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+        field.expanded()
+        Notices.button("Send", true, send)
+      end
+    end
+    local buttons: table<View> = {Spacer().expanded()}
+    for action in notice.actions do
+      local word = action
+      Table.insert(buttons, Notices.button(word, false, fn()
+        session.answer(notice, word, "")
+      end))
+    end
+    if notice.reply != "" then
+      Table.insert(buttons, Notices.button(notice.reply, false, fn()
+        session.startReply(notice)
+      end))
+    end
+    return HStack(alignment: StackAlignment.Center, spacing: 8.0, children: buttons)
+  end
+
+  -- A button on a banner: a word on a pill of glass, or of the accent
+  -- for the one that sends.
+  static fn button(word: string, main: boolean, pressed: Action) -> View
+    local fill = Color(1.0, 1.0, 1.0, 0.14)
+    if not Palette.dark then
+      fill = Color(0.0, 0.0, 0.0, 0.08)
+    end
+    local ink = Palette.text
+    if main then
+      fill = Palette.accent
+      ink = Color(1.0, 1.0, 1.0, 1.0)
+    end
+    local face = Text(word, style: TextStyle(ink, 12.5, Palette.boldFace()))
+      .lineLimit(1)
+      .padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: 5.0))
+      .background(fill, 8.0)
+    return Pressable(face, onTap: pressed, shrink: 0.94)
   end
 end

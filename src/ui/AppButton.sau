@@ -22,7 +22,7 @@ export class AppButton extends View
     end
 
     local fill: Color? = nil
-    if session.appMenuOpen then
+    if session.appMenuOpen and session.appMenuIndex == 0 then
       fill = Palette.workspace
     end
     -- In bold, as a Mac's menu bar has the app's name.
@@ -34,8 +34,15 @@ export class AppButton extends View
     local open = fn()
       -- Where the menu hangs: under this, wherever the bar has put it.
       session.appMenuLeft = absoluteOf(context.element()).dx
-      session.toggleAppMenu()
+      session.openAppMenu(0)
     end
-    return GestureArea(child: shown, onTap: open)
+    -- With one of the app's other menus open, the pointer moved here
+    -- opens this one instead.
+    local over = fn(on: boolean)
+      if on then
+        session.slideAppMenu(0, absoluteOf(context.element()).dx)
+      end
+    end
+    return GestureArea(child: shown, onTap: open, onHover: over)
   end
 end

@@ -25,22 +25,25 @@ export class WindowPicture extends View
     local w = el.size.width
     local h = el.size.height
     local r = self.radius
-    -- The card's own dark first: an app's window can be shorter than
-    -- the card (it had the keyboard under it).
-    Palette.windowBlank.apply()
-    Graphics.rectangle("fill", x, y, w, h, r)
     local image = Compositor.image(self.client.id) ?? self.client.picture
-    if image == nil then
+    local iw = 0.0
+    local ih = 0.0
+    if image != nil then
+      iw = image!.getWidth() as float
+      ih = image!.getHeight() as float
+    end
+    -- Nothing drawn yet: the card is the window's blank.
+    if image == nil or iw <= 0.0 or ih <= 0.0 then
+      Palette.windowBlank.apply()
+      Graphics.rectangle("fill", x, y, w, h, r)
       return
     end
-    local iw = image!.getWidth() as float
-    local ih = image!.getHeight() as float
-    if iw <= 0.0 or ih <= 0.0 then
-      return
-    end
-    -- How much smaller: to the card's width, cut at its foot (an app's
-    -- window is not as tall as the screen the card is shaped as).
+    -- How much smaller: to the card's width, cut at its foot. A window
+    -- shorter than the card (it had the keyboard under it) makes a
+    -- shorter card, not one with an empty foot.
     local k = w / iw
+    Palette.windowBlank.apply()
+    Graphics.rectangle("fill", x, y, w, Math.min(h, ih * k), r)
     Graphics.push("all")
     Graphics.intersectScissor(x, y, w, h)
     Graphics.setColor(1.0, 1.0, 1.0)

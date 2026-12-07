@@ -1,0 +1,67 @@
+-- The menus an app gave the bar (`WmSettings.setMenus`), after its name,
+-- as a Mac's File, Edit and View: their titles, each opening its menu
+-- under it (`AppMenu`). With one open, the pointer moved onto another
+-- opens that one in its place.
+
+from uikit import *
+from wm import Session
+from Palette import Palette
+
+export class BarMenus extends View
+  session: Session
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local client = session.focused
+    if client == nil then
+      return Spacer().frame(width: 0.0)
+    end
+    local menus = session.menusOf(client!)
+    local titles: table<View> = {}
+    for i = 1, #menus do
+      Table.insert(titles, BarMenuTitle(session, menus[i].title, i, key: "menu" .. tostring(i)))
+    end
+    return HStack(alignment: StackAlignment.Center, spacing: 0.0, sizing: StackSize.Fit, children: titles)
+  end
+end
+
+-- One title: lit while its menu is open.
+class BarMenuTitle extends View
+  session: Session
+  title: string
+  index: integer
+
+  fn init(session: Session, title: string, index: integer, key: string? = nil)
+    self.super(key)
+    self.session = session
+    self.title = title
+    self.index = index
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local index = self.index
+    local fill: Color? = nil
+    if session.appMenuOpen and session.appMenuIndex == index then
+      fill = Palette.workspace
+    end
+    local shown = Text(self.title).font(13.0).foregroundStyle(Palette.text).lineLimit(1)
+      .padding(insets: EdgeInsets.symmetric(horizontal: 8.0, vertical: 2.0))
+      .background(fill, 5.0)
+    local open = fn()
+      session.appMenuLeft = absoluteOf(context.element()).dx
+      session.openAppMenu(index)
+    end
+    local over = fn(on: boolean)
+      if on then
+        session.slideAppMenu(index, absoluteOf(context.element()).dx)
+      end
+    end
+    return GestureArea(child: shown, onTap: open, onHover: over)
+  end
+end

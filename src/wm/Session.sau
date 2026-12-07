@@ -17,6 +17,7 @@ from Setup import Setup
 from System import System
 from Layouts import Layouts
 from AppInfo import AppInfo, Notice
+from "wmapi" import BarMenu, FoundFile, SearchAgent, WmAppEvents
 from Pointer import Pointer
 from Alerts import Alerts
 
@@ -123,6 +124,19 @@ export class Session
   -- What apps have said of themselves, by process number.
   apps: table<integer, AppInfo>
 
+  -- What apps are told things through (`WmAppEvents`), and the menus
+  -- they give the bar after their names, by process number.
+  appEvents: table<integer, WmAppEvents>
+  appMenus: table<integer, table<BarMenu>>
+  -- Which of the app's menus is open: 0 for the one under its name, else
+  -- the place of one it gave (`appMenus`), while `appMenuOpen`.
+  appMenuIndex: integer
+
+  -- The notification whose answer is being typed into its card, by id
+  -- (0 for none), and what has been typed.
+  replying: integer
+  replyText: string
+
   -- The menu under the app's name in the bar is open; and the app whose
   -- "About" card is up, if any.
   appMenuOpen: boolean
@@ -143,6 +157,18 @@ export class Session
     return {"files", "web", "editor", "calendar", "terminal", "settings"}
   end
   dockChanged: boolean = false
+  -- A tablet's home screen as arranged: its pages, each its apps' names
+  -- (lower case) in order (`homeLayout`); and whether it changed since
+  -- it was last saved.
+  homePages: table<table<string>> = {}
+  homeChanged: boolean = false
+  -- Its icons being moved (jiggling, as an iPad's), and the page shown.
+  homeEditing: boolean = false
+  homePage: integer = 1
+
+  -- "light" or "dark" asked for outside Settings (a tablet's Control
+  -- Centre), for the settings service to apply; "" for nothing asked.
+  appearanceAsked: string = ""
 
   -- The app whose menu is open over its Dock icon (lower case; "" for
   -- none), and how far along the screen that icon's middle is.
@@ -221,6 +247,7 @@ export class Session
 
   -- How long a notification stays, in seconds, and how many show at once.
   static noticeTime: float = 5.0
+  static askTime: float = 10.0
 
   -- Settings' Do Not Disturb: notifications are not shown, nor heard.
   static doNotDisturb: boolean = false
@@ -337,6 +364,11 @@ export class Session
     self.scale = 0.0
     self.scaleTold = 0.0
     self.apps = {}
+    self.appEvents = {}
+    self.appMenus = {}
+    self.appMenuIndex = 0
+    self.replying = 0
+    self.replyText = ""
     self.appMenuOpen = false
     self.appMenuLeft = 60.0
     self.about = nil
@@ -367,6 +399,11 @@ export class Session
   -- comes in front of the others.
   -- The window filling the screen, if one on the workspace shown asked
   -- to: the one with the keyboard first.
+  -- Whether a tablet's home screen is what is shown: no app in front.
+  fn onHomeScreen() -> boolean
+    return self.tablet() and self.fullscreenClient() == nil
+  end
+
   fn fullscreenClient() -> Client?
     local focused = self.focused
     if focused != nil and focused!.fullscreen and focused!.workspace == self.current and not focused!.minimised then
@@ -411,6 +448,19 @@ export class Session
       return true
     end
     return self.focused!.wantsText and not self.keyboardAway
+  end
+
+  -- Whether the home bar offers a button for the keyboard: on a tablet,
+  -- with an app in front and the keyboard down, for a Linux app (shown
+  -- through the Wayland bridge, which names its windows' apps: those
+  -- never say when they want text), or an app whose field has it and the
+  -- keyboard was put away. A Saule app's comes by itself.
+  fn offersKeyboard() -> boolean
+    if not self.tablet() or self.home or self.focused == nil or self.showsKeyboard() then
+      return false
+    end
+    local client = self.focused!
+    return client.wantsText or Compositor.app(client.id) != ""
   end
 
   fn toggleKeyboard() -> nil
@@ -956,6 +1006,9 @@ export class Session
   static recentKept: integer = 8
 
   fn openSearch() -> nil
+    Launcher.startSearch()
+    self.askedFiles = ""
+    self.foundFiles = {}
     self.home = true
     self.searching = true
     self.searchText = ""
@@ -1019,11 +1072,110 @@ export class Session
     self.recentChanged = true
   end
 
+  -- Spotlight's search of the person's files, which the search agent
+  -- does (`SearchAgent`): the agent once it has offered itself, the last
+  -- question asked of it and what it was, and its answer.
+  searchAgent: SearchAgent? = nil
+  local offered: SearchAgent? = nil
+  local offeredBy: integer = 0
+  searchSerial: integer = 0
+  askedFiles: string = ""
+  foundFiles: table<FoundFile> = {}
+
+  -- The search agent offering itself: taken from the process started
+  -- for it, and from no other, which would see every search.
+  fn offerSearch(pid: integer, agent: SearchAgent) -> nil
+    -- It can offer before init's answer naming its process is read:
+    -- kept aside until it is (`agent`).
+    if pid != Launcher.searchPid then
+      self.offeredBy = pid
+      self.offered = agent
+      return
+    end
+    self.offeredBy = 0
+    self.offered = nil
+    self.searchAgent = agent
+    -- Asked before it was there: asked again.
+    local waiting = self.askedFiles
+    self.askedFiles = ""
+    if waiting != "" then
+      self.findFiles(waiting)
+    end
+  end
+
+  -- Ask the agent about `typed` (the launcher does once typing pauses);
+  -- with no agent, have it started, and ask when it offers itself.
+  fn findFiles(typed: string) -> nil
+    local wanted = String.trim(typed)
+    if wanted == self.askedFiles then
+      return
+    end
+    self.askedFiles = wanted
+    if String.len(wanted) < 2 then
+      self.foundFiles = {}
+      return
+    end
+    local agent = self.searchAgent
+    if agent == nil then
+      Launcher.startSearch()
+      return
+    end
+    self.searchSerial += 1
+    try
+      agent!.find(self.searchSerial, wanted)
+    catch e: Error
+      self.searchAgent = nil
+      Launcher.startSearch()
+    end
+  end
+
+  -- Each frame, once init's answer is read: an offer kept aside taken,
+  -- from the process init named, and what was asked before it came asked
+  -- of it; one from any other process refused.
+  fn takeOffer() -> nil
+    if self.offered == nil or Launcher.searchPid == 0 then
+      return
+    end
+    if self.offeredBy == Launcher.searchPid then
+      self.offerSearch(self.offeredBy, self.offered!)
+    else
+      Session.log.warn("search offered by another process", {pid: self.offeredBy})
+      self.offered = nil
+      self.offeredBy = 0
+    end
+  end
+
+  -- The agent's answer to its question `serial`: kept, if it is the
+  -- last one asked.
+  fn filesFound(pid: integer, serial: integer, files: table<FoundFile>) -> nil
+    if pid != Launcher.searchPid or serial != self.searchSerial then
+      return
+    end
+    self.foundFiles = files
+    self.sync()
+  end
+
+  -- The files found that still fit `typed`: the last answer, while the
+  -- one for what was typed since is on its way.
+  fn filesFor(typed: string) -> table<FoundFile>
+    local wanted = String.lower(String.trim(typed))
+    local out: table<FoundFile> = {}
+    if String.len(wanted) < 2 then
+      return out
+    end
+    for file in self.foundFiles do
+      if String.contains(String.lower(file.name), wanted) or String.contains(String.lower(file.line), wanted) then
+        Table.insert(out, file)
+      end
+    end
+    return out
+  end
+
   -- What the search finds for `typed`, the apps opened lately first
   -- among the apps, newest first, as a Mac's Spotlight puts what was
   -- chosen before at the top. A sum's answer stays above them.
   fn found(typed: string) -> table<SearchHit>
-    local hits = Search.hits(self.programs(), typed)
+    local hits = Search.hits(self.programs(), typed, self.filesFor(typed))
     local first: table<SearchHit> = {}
     local rest: table<SearchHit> = {}
     for hit in hits do
@@ -1604,7 +1756,32 @@ export class Session
     self.sync()
   end
 
+  -- Open the app's menu `index` (0: the one under its name; else the
+  -- place of one it gave the bar); the same again closes it.
+  fn openAppMenu(index: integer) -> nil
+    if self.appMenuOpen and self.appMenuIndex == index then
+      self.appMenuOpen = false
+    else
+      self.appMenuOpen = self.focused != nil
+      self.appMenuIndex = index
+    end
+    self.menuOpen = false
+    self.panel = ""
+    self.sync()
+  end
+
+  -- The pointer moved onto another of the app's menus while one is open:
+  -- that one opens in its place, as a Mac's do.
+  fn slideAppMenu(index: integer, left: float) -> nil
+    if self.appMenuOpen and self.appMenuIndex != index then
+      self.appMenuIndex = index
+      self.appMenuLeft = left
+      self.sync()
+    end
+  end
+
   fn toggleAppMenu() -> nil
+    self.appMenuIndex = 0
     self.appMenuOpen = not self.appMenuOpen and self.focused != nil
     self.menuOpen = false
     self.panel = ""
@@ -1644,7 +1821,7 @@ export class Session
   end
 
   -- Show a notification for a few seconds.
-  fn notify(title: string, body: string, app: string = "") -> nil
+  fn notify(title: string, body: string, app: string = "") -> Notice
     local notice = Notice(title, body, Os.clock(), app, Machine.now())
     -- Kept for Notification Centre whatever, newest first: Do Not
     -- Disturb holds back only the card and the chime.
@@ -1655,12 +1832,137 @@ export class Session
     if Session.doNotDisturb then
       Session.log.info("notification held back", {title: title})
       self.sync()
-      return
+      return notice
     end
     Alerts.notice()
     Table.insert(self.notices, notice)
     while #self.notices > Session.mostNotices do
       Table.remove(self.notices, 1)
+    end
+    self.sync()
+    return notice
+  end
+
+  -- An app's question: a notification with buttons and a field to
+  -- answer in (see `Notice.actions`), the process `pid` told the answer.
+  -- What it is known by.
+  fn ask(title: string, body: string, app: string, pid: integer, actions: table<string>, reply: string) -> integer
+    local notice = self.notify(title, body, app)
+    -- Held back by Do Not Disturb, there is nothing to answer: it is
+    -- kept in Notification Centre as news.
+    if Session.doNotDisturb then
+      return 0
+    end
+    notice.actions = actions
+    notice.reply = reply
+    notice.pid = pid
+    return notice.id
+  end
+
+  -- `notice` answered: by its button `action`, with `reply` typed
+  -- (`action` "reply"), or clicked itself (`action` ""). Its app is
+  -- told, and comes forward when it was clicked; the card goes, and in
+  -- Notification Centre it has no buttons any more.
+  fn answer(notice: Notice, action: string, reply: string) -> nil
+    if self.replying == notice.id then
+      self.replying = 0
+      self.replyText = ""
+    end
+    local pid = notice.pid
+    if pid != 0 then
+      self.tell(pid, fn(events: WmAppEvents)
+        events.noticeAnswered(notice.id, action, reply)
+      end)
+      if action == "" then
+        for client in self.clients do
+          local owner = Compositor.pid(client.id)
+          if owner != nil and owner! == pid and not client.leaving then
+            self.reveal(client)
+            break
+          end
+        end
+      end
+    end
+    notice.actions = {}
+    notice.reply = ""
+    self.dismiss(notice)
+  end
+
+  -- An app's question gone without an answer: the app is told, and it
+  -- is kept in Notification Centre as news.
+  fn unanswered(notice: Notice) -> nil
+    if notice.asks() and notice.pid != 0 then
+      notice.actions = {}
+      notice.reply = ""
+      if self.replying == notice.id then
+        self.replying = 0
+        self.replyText = ""
+      end
+      self.tell(notice.pid, fn(events: WmAppEvents)
+        events.noticeAnswered(notice.id, "dismissed", "")
+      end)
+    end
+  end
+
+  -- Start or stop typing an answer into `notice`'s card.
+  fn startReply(notice: Notice) -> nil
+    self.replying = notice.id
+    self.replyText = ""
+    self.sync()
+  end
+
+  fn stopReply() -> nil
+    self.replying = 0
+    self.replyText = ""
+    self.sync()
+  end
+
+  -- Say something to the app `pid` (`WmAppEvents`), where it listens; an
+  -- app that has gone is forgotten. Not waited for.
+  fn tell(pid: integer, say: fn(WmAppEvents) -> nil) -> nil
+    local events: WmAppEvents? = self.appEvents[pid]
+    if events == nil then
+      return
+    end
+    try
+      say(events!)
+    catch e: Error
+      Session.log.info("app gone", {pid: pid})
+      self.appEvents[pid] = nil
+    end
+  end
+
+  fn listenTo(pid: integer, events: WmAppEvents) -> nil
+    self.appEvents[pid] = events
+  end
+
+  fn setMenus(pid: integer, menus: table<BarMenu>) -> nil
+    self.appMenus[pid] = menus
+    self.sync()
+  end
+
+  -- The menus `client`'s app gave the bar (none from a Linux app,
+  -- whose menus are its own).
+  fn menusOf(client: Client) -> table<BarMenu>
+    if Session.linuxApp(client) != nil then
+      return {}
+    end
+    local pid = Compositor.pid(client.id)
+    if pid == nil then
+      return {}
+    end
+    return self.appMenus[pid!] ?? {}
+  end
+
+  -- The item `id` of `client`'s app's menus chosen: the menu closes, and
+  -- the app is told.
+  fn chooseMenu(client: Client, id: string) -> nil
+    self.appMenuOpen = false
+    local pid = Compositor.pid(client.id)
+    if pid != nil then
+      self.tell(pid!, fn(events: WmAppEvents)
+        events.menuChosen(id)
+      end)
     end
     self.sync()
   end
@@ -1689,7 +1991,17 @@ export class Session
     local kept: table<Notice> = {}
     for notice in self.notices do
       -- Its time is up: it fades out, and then it is off the list.
-      if not notice.leaving and now - notice.at >= Session.noticeTime then
+      -- One the pointer is on, or being answered, stays; and a question
+      -- stays longer than news.
+      if notice.held or notice.id == self.replying then
+        notice.at = now
+      end
+      local lasts = Session.noticeTime
+      if notice.asks() then
+        lasts = Session.askTime
+      end
+      if not notice.leaving and now - notice.at >= lasts then
+        self.unanswered(notice)
         notice.leaving = true
         notice.leftAt = now
         changed = true
@@ -1706,8 +2018,18 @@ export class Session
     end
   end
 
-  -- Send `notice` away: it fades out as one whose time is up does.
+  -- Every banner sent away: Notification Centre, opened, has them all
+  -- (as an iPad's takes the one up as it comes down).
+  fn dismissAll() -> nil
+    for notice in self.notices do
+      self.dismiss(notice)
+    end
+  end
+
+  -- Send `notice` away: it fades out as one whose time is up does. An
+  -- app's question going unanswered, the app is told.
   fn dismiss(notice: Notice) -> nil
+    self.unanswered(notice)
     if not notice.leaving then
       notice.leaving = true
       notice.leftAt = Os.clock()
@@ -2142,6 +2464,14 @@ export class Session
   fn toggleLauncher() -> nil
     self.launching = not self.launching
     self.resizing = false
+    -- The files are looked for by the search agent: started now, so it
+    -- is there by the time something is typed; and what was found the
+    -- last time is not shown again.
+    if self.launching then
+      Launcher.startSearch()
+      self.askedFiles = ""
+      self.foundFiles = {}
+    end
     self.sync()
   end
 
@@ -2155,7 +2485,7 @@ export class Session
   -- first-start setup is up.
   fn ownsKeyboard() -> boolean
     local asking = self.confirming != ""
-    local over = self.locked or self.settingUp or self.panel != ""
+    local over = self.locked or self.settingUp or self.panel != "" or self.replying != 0 or self.missionControl
     local menus = self.menuOpen or self.appMenuOpen or self.about != nil or self.dockMenu != "" or self.shooting != ""
     return self.launching or menus or over or asking
   end
@@ -2198,6 +2528,9 @@ export class Session
       self.panel = ""
     else
       self.panel = name
+      if name == "notifications" then
+        self.dismissAll()
+      end
     end
     self.menuOpen = false
     self.launching = false
@@ -2223,6 +2556,9 @@ export class Session
       self.menuOpen = false
       self.launching = false
       self.searching = false
+      if name == "notifications" then
+        self.dismissAll()
+      end
       self.sync()
     end
   end
@@ -2250,6 +2586,9 @@ export class Session
 
   -- Open the panel called `name`, whichever was open.
   fn openPanel(name: string) -> nil
+    if name == "notifications" then
+      self.dismissAll()
+    end
     self.panelTarget = 1.0
     self.panelHeld = false
     self.panel = name
@@ -2259,7 +2598,17 @@ export class Session
     self.sync()
   end
 
+  -- A tablet's Control Centre opened out on one of its modules, held
+  -- ("wifi", "sound"); "" for the whole of it.
+  panelDetail: string = ""
+
+  fn openPanelDetail(name: string) -> nil
+    self.panelDetail = name
+    self.sync()
+  end
+
   fn closePanel() -> nil
+    self.panelDetail = ""
     self.panelReveal = 0.0
     self.panelTarget = 0.0
     self.panelHeld = false
@@ -2738,6 +3087,148 @@ export class Session
     return Launcher.programs(self.given)
   end
 
+  -- The home screen's pages, `perPage` apps on each at most: as they
+  -- were arranged (`homePages`), apps gone left out, and the apps not
+  -- placed yet after the rest, on new pages where the last is full.
+  fn homeLayout(perPage: integer) -> table<table<Program>>
+    local byName: table<string, Program> = {}
+    local order: table<string> = {}
+    for program in self.programs() do
+      local name = String.lower(program.name)
+      byName[name] = program
+      Table.insert(order, name)
+    end
+    local placed: table<string, boolean> = {}
+    local pages: table<table<Program>> = {}
+    for names in self.homePages do
+      local page: table<Program> = {}
+      for name in names do
+        local program: Program? = byName[name]
+        if program != nil and placed[name] == nil and #page < perPage then
+          Table.insert(page, program!)
+          placed[name] = true
+        end
+      end
+      if #page > 0 then
+        Table.insert(pages, page)
+      end
+    end
+    for name in order do
+      if placed[name] == nil then
+        if #pages == 0 or #pages[#pages] >= perPage then
+          Table.insert(pages, {})
+        end
+        local program: Program? = byName[name]
+        if program != nil then
+          Table.insert(pages[#pages], program!)
+        end
+      end
+    end
+    if #pages == 0 then
+      Table.insert(pages, {})
+    end
+    return pages
+  end
+
+  -- Move the app `name` to `page` of the home screen, at `index` on it.
+  -- A page made too full passes its last app on to the next; pages left
+  -- empty are let go of.
+  fn moveOnHome(name: string, page: integer, index: integer, perPage: integer) -> nil
+    local names: table<table<string>> = {}
+    for each in self.homeLayout(perPage) do
+      local list: table<string> = {}
+      for program in each do
+        local other = String.lower(program.name)
+        if other != name then
+          Table.insert(list, other)
+        end
+      end
+      Table.insert(names, list)
+    end
+    while #names < page do
+      Table.insert(names, {})
+    end
+    local target = names[page]
+    Table.insert(target, name, Math.clamp(index, 1, #target + 1))
+    local i = 1
+    while i <= #names do
+      if #names[i] > perPage then
+        local spill = Table.remove(names[i]) ?? ""
+        if i == #names then
+          Table.insert(names, {})
+        end
+        Table.insert(names[i + 1], spill, 1)
+      end
+      i += 1
+    end
+    local kept: table<table<string>> = {}
+    local before = ""
+    local after = ""
+    for list in self.homePages do
+      before = before .. String.join(",", list) .. "|"
+    end
+    for list in names do
+      if #list > 0 then
+        Table.insert(kept, list)
+        after = after .. String.join(",", list) .. "|"
+      end
+    end
+    if before == after then
+      return
+    end
+    self.homePages = kept
+    self.homeChanged = true
+    self.sync()
+  end
+
+  -- Mission Control: every window of the workspace on screen spread out
+  -- over the blurred desktop, the workspaces along the top (the ui's
+  -- `MissionControl`). How far it has come is the ui's, which steps it
+  -- each frame towards shown or not (`missionReveal`).
+  missionControl: boolean = false
+  missionReveal: float = 0.0
+
+  fn toggleMission() -> nil
+    if self.missionControl then
+      self.closeMission()
+    else
+      self.openMission()
+    end
+  end
+
+  fn openMission() -> nil
+    self.missionControl = true
+    self.launching = false
+    self.menuOpen = false
+    self.appMenuOpen = false
+    self.panel = ""
+    self.closeDockMenu()
+    self.sync()
+  end
+
+  fn closeMission() -> nil
+    if self.missionControl then
+      self.missionControl = false
+      self.sync()
+    end
+  end
+
+  -- A window picked in Mission Control: to it, and Mission Control goes.
+  fn missionPick(client: Client) -> nil
+    self.missionControl = false
+    self.reveal(client)
+    self.sync()
+  end
+
+  -- Start or stop moving the home screen's icons.
+  fn editHome(on: boolean) -> nil
+    if self.homeEditing != on then
+      self.homeEditing = on
+      self.closeDockMenu()
+      self.sync()
+    end
+  end
+
   -- Start `program` from the launcher, and close it. Its window opens next
   -- to the focused one, as any new window does.
   -- Apps asked to start that have no window yet, by lower-case name:
@@ -2784,6 +3275,10 @@ export class Session
         self.startNamed("Settings", {hit.value})
       case "files" then
         self.startNamed("Files", {"search:" .. hit.value})
+      case "file" then
+        if hit.file != nil then
+          self.startNamed(hit.file!.app, {hit.file!.path})
+        end
       case "linux" then
         Launcher.openLinux(hit.value)
       case _ then nil
@@ -2919,6 +3414,7 @@ export class Session
     end
 
     Launcher.pump()
+    self.takeOffer()
     for name in Launcher.takeFailed() do
       self.notify(
         name .. " Quit Unexpectedly",

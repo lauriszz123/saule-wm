@@ -176,6 +176,10 @@ export class WmOptions
   -- read no more.)
   dockApps: string = ""
   dockKept: string = ""
+  -- A tablet's home screen as arranged: its pages, separated by "|",
+  -- each its apps' names (lower case) separated by ","; "" for every
+  -- app in order.
+  homeApps: string = ""
   dockRemoved: string = ""
 
   -- How dates are written, "dmy" ("Tue 4 Nov"), "mdy" ("Tue Nov 4") or

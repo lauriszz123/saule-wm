@@ -10,6 +10,7 @@ import shine
 from uikit import *
 from wm import Client, Session
 from Palette import Palette
+from Pressable import Pressable
 from ClientWindow import ClientWindow
 from HomeBar import HomeBar
 from AppEdge import AppEdge
@@ -280,7 +281,7 @@ export class TabletApps extends View
       shade = Palette.accent.withAlpha(0.45)
     end
     local face = glyph.centered().frame(width: 54.0, height: 44.0)
-    return GestureArea(child: face.background(shade, radius: 12.0), onTap: act)
+    return Pressable(face.background(shade, radius: 12.0), onTap: act, shrink: 0.9, radius: 12.0)
   end
 
   static fn fullGlyph() -> View
@@ -292,12 +293,12 @@ export class TabletApps extends View
       local half = fn() -> View
         return Spacer().frame(width: 30.0, height: 10.0).background(Palette.text, radius: 3.0)
       end
-      return VStack(spacing: 2.0, children: {half(), half()})
+      return VStack(spacing: 2.0, sizing: StackSize.Fit, children: {half(), half()})
     end
     local half = fn() -> View
       return Spacer().frame(width: 14.0, height: 22.0).background(Palette.text, radius: 3.0)
     end
-    return HStack(spacing: 2.0, children: {half(), half()})
+    return HStack(spacing: 2.0, sizing: StackSize.Fit, children: {half(), half()})
   end
 
   static fn slideGlyph() -> View

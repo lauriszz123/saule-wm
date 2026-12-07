@@ -31,6 +31,9 @@ export class Keymap
 
   -- The launcher, after Spotlight.
   static launcher: table<string> = {"super", "space"}
+  -- Every window spread out, as a Mac's Mission Control: Control and Up,
+  -- whatever Mod is.
+  static missionControl: table<string> = {"ctrl", "up"}
 
   -- The system menu's: lock the screen, force quit the window's app.
   static lock: table<string> = {"ctrl", "super", "q"}
@@ -160,6 +163,7 @@ export class Keymap
   static fn get(name: string) -> table<string>
     return match name
       case "launcher" then Keymap.launcher
+      case "missionControl" then Keymap.missionControl
       case "lock" then Keymap.lock
       case "forceQuit" then Keymap.forceQuit
       case "layout" then Keymap.layout
@@ -184,6 +188,8 @@ export class Keymap
     match name
       case "launcher" then
         Keymap.launcher = keys
+      case "missionControl" then
+        Keymap.missionControl = keys
       case "lock" then
         Keymap.lock = keys
       case "forceQuit" then

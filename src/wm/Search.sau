@@ -3,34 +3,46 @@
 -- and a search through the person's files.
 --
 --   12*(3+4)        = 84                         Calculator
+--   10 km           10 km = 6.2137 mi            Conversion
 --   term            Terminal                     App
 --   dark            Appearance                   Settings
---   notes           Search Files for “notes”     Files
+--   notes           notes.txt                    Plain Text
+--                   Search Files for “notes”     Files
 --   fire            Firefox                      Linux App
 --
--- The files are searched by Files ("search:…"), which runs as the
--- person whose files they are: the window manager does not read them.
+-- The files are searched by the search agent (`SearchAgent`), which runs
+-- as the person whose files they are: the window manager does not read
+-- them. What it found is given here; "Search Files for" opens Files to
+-- look further.
 
+from "wmapi" import FoundFile
 from Launcher import Launcher
+from Convert import Convert
 from Program import Program
 from System import System
 
--- One thing found: what kind it is ("sum", "app", "setting", "files"),
--- what it is called, a word on what it is, and what it opens: the app,
--- the Settings pane by name, or what Files is to search for.
+-- One thing found: what kind it is ("sum", "app", "setting", "file",
+-- "files", "linux"), what it is called, a word on what it is, and what it
+-- opens: the app, the Settings pane by name, the file found, or what
+-- Files is to search for. A sum's (a conversion's too) is the number
+-- copied, and what was typed is kept to show beside it.
 export class SearchHit
   kind: string
   title: string
   detail: string
   program: Program?
   value: string
+  file: FoundFile?
+  typed: string
 
-  fn init(kind: string, title: string, detail: string, program: Program? = nil, value: string = "")
+  fn init(kind: string, title: string, detail: string, program: Program? = nil, value: string = "", file: FoundFile? = nil)
     self.kind = kind
     self.title = title
     self.detail = detail
     self.program = program
     self.value = value
+    self.file = file
+    self.typed = ""
   end
 end
 
@@ -76,7 +88,7 @@ export class Search
   static linuxList: string = "/tmp/saule-linux-apps"
 
   -- What there is for `typed`, in the order the launcher lists it.
-  static fn hits(programs: table<Program>, typed: string) -> table<SearchHit>
+  static fn hits(programs: table<Program>, typed: string, files: table<FoundFile> = {}) -> table<SearchHit>
     local out: table<SearchHit> = {}
     local wanted = String.lower(String.trim(typed))
     if wanted == "" then
@@ -85,7 +97,16 @@ export class Search
 
     local answer = Search.calculate(wanted)
     if answer != nil then
-      Table.insert(out, SearchHit("sum", "= " .. answer!, "Calculator", nil, answer!))
+      local sum = SearchHit("sum", "= " .. answer!, "Calculator", nil, answer!)
+      sum.typed = String.trim(typed)
+      Table.insert(out, sum)
+    end
+    local converted, number = Convert.answer(wanted)
+    if converted != nil and number != nil then
+      local sum = SearchHit("sum", "= " .. converted!, "Conversion", nil, number!)
+      sum.typed = String.trim(typed)
+      Table.insert(out, sum)
+      answer = number
     end
 
     for program in Launcher.matching(programs, wanted) do
@@ -118,6 +139,10 @@ export class Search
         if Search.about(topic, wanted) then
           Table.insert(out, SearchHit("setting", topic.pane, "Settings", nil, topic.pane))
         end
+      end
+      -- The files the agent found, then Files to look further.
+      for file in files do
+        Table.insert(out, SearchHit("file", file.name, file.kind, nil, file.path, file: file))
       end
       if answer == nil then
         local said = "Search Files for “" .. String.trim(typed) .. "”"

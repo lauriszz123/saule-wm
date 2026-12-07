@@ -6,9 +6,9 @@
 --   ☀  [1] 2  3   Saule Maker             ⌔  🔊  ▭ 82%   Tue 24 Nov  14:05
 --
 -- The sun is where a Mac has its apple: clicking it opens the system
--- menu (see `SystemMenu`). The workspaces are i3's: the one on screen
--- lit, the others that have windows shown, the empty ones left out. Click
--- one to go there. In resize mode a pill after them says so, and how to
+-- menu (see `SystemMenu`). The workspaces are i3's: with two or more in
+-- use, the one on screen lit, the others that have windows shown, the
+-- empty ones left out; with one, none. Click one to go there. In resize mode a pill after them says so, and how to
 -- get out. Before the clock, as on a Mac: the network, the sound and the
 -- battery (see `StatusItems`).
 --
@@ -27,6 +27,7 @@ from Clock import Clock
 from SunLogo import SunLogo
 from StatusItems import StatusItems
 from AppButton import AppButton
+from BarMenus import BarMenus
 from Pull import Pull
 from TabletApps import TabletApps
 
@@ -61,9 +62,10 @@ export class StatusBar extends View
 
     -- The window's own title after its app's name, where it says more
     -- than the name does.
+    -- Not where the app gave menus of its own: they are there instead.
     local title = ""
     local focused = session.focused
-    if focused != nil and focused!.title != session.appName(focused!) then
+    if focused != nil and focused!.title != session.appName(focused!) and #session.menusOf(focused!) == 0 then
       title = focused!.title
     end
 
@@ -74,6 +76,7 @@ export class StatusBar extends View
         StatusBar.resizing()
       end
       AppButton(session)
+      BarMenus(session)
       if Palette.menuBarTitle then
         Text(title).font(13.0).foregroundStyle(Palette.dimText).lineLimit(1)
       end
@@ -204,8 +207,20 @@ export class StatusBar extends View
     return GestureArea(child: shown, onTap: open)
   end
 
+  -- The workspaces in use (the one on screen, and those with windows),
+  -- only where there are two or more: one alone needs no number, as a
+  -- Mac's bar shows none.
   static fn workspaces(session: Session) -> View
-    return HStack(spacing: 4.0) do
+    local used = 0
+    for workspace in session.workspaces do
+      if workspace.number == session.current or not workspace.isEmpty() then
+        used += 1
+      end
+    end
+    if used < 2 then
+      return Spacer().frame(width: 0.0, height: 0.0)
+    end
+    return HStack(spacing: 2.0, sizing: StackSize.Fit) do
       for workspace in session.workspaces do
         local number = workspace.number
         local shown = number == session.current
@@ -232,16 +247,17 @@ export class StatusBar extends View
     end
   end
 
-  -- One workspace's button: its number on a pill, lit when it's on screen.
+  -- One workspace's button: its number, the one on screen on a faint
+  -- pill and the others dimmer, as quiet as the rest of the bar.
   static fn workspace(number: integer, shown: boolean) -> View
-    local fill = Palette.workspace
+    local fill = Color(0.0, 0.0, 0.0, 0.0)
     local text = Palette.dimText
     if shown then
-      fill = Palette.accent
+      fill = Palette.workspace
       text = Palette.text
     end
 
-    local label = Text(tostring(number)).font(12.0).foregroundStyle(text)
+    local label = Text(tostring(number), style: TextStyle(text, 12.0, Palette.boldFace()))
     local inset = EdgeInsets.symmetric(horizontal: 7.0, vertical: 1.0)
     return label.padding(insets: inset).background(fill, 5.0)
   end

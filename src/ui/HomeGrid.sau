@@ -1,45 +1,146 @@
--- A tablet's home screen: every app as a large icon with its name under
--- it, in rows across the screen, as an iPad's: four to a row upright,
--- six on its side. A tap opens the app, or
--- brings it back to the front where it is open already (as the Dock does);
--- a finger held on one opens its menu (`HomeTile`).
+-- A tablet's home screen, as an iPad's: every app as a large icon with
+-- its name under it, four to a row upright and six on its side, on pages
+-- a finger swipes between, with a dot for each page under them.
+--
+-- The finger is all this view's, not the icons' (`HomeTile` only draws):
+--
+--   a tap on an icon        opens the app, or brings it back where it is
+--                           open already (as the Dock does)
+--   held on an icon         its menu (`DockMenu`); moved on from there,
+--                           the icons start moving (jiggling)
+--   across                  to the next page or the one before
+--   down                    the search (`onPullDown`)
+--
+-- While the icons are moving (`Session.homeEditing`), an icon is carried
+-- where the finger takes it, the others making room; held at the edge,
+-- it goes on to the page there, a new one past the last. A tap beside
+-- them, or Done, stops it. The arrangement is the session's
+-- (`homePages`), saved with the settings.
 
+import shine
 from uikit import *
 from wm import Program, Session
 from Palette import Palette
 from HomeTile import HomeTile
+from AppIcon import AppIcon
+from Pressable import Pressable
 
 export class HomeGrid extends View
   session: Session
+  onPullDown: Action
 
-  -- How big an icon is, how tall a row is with the names, and the gap
-  -- between rows.
+  -- How big an icon is, how tall a row is with the names, the gap
+  -- between rows, and the margins round them.
   static icon: float = 64.0
   static cell: float = 96.0
   static gap: float = 18.0
+  static side: float = 16.0
+  static top: float = 28.0
+  -- How many apps a page holds: six rows of four upright, four of six on
+  -- its side (what fits an 8" screen).
+  static perPage: integer = 24
 
-  fn init(session: Session, key: string? = nil)
+  -- How long a finger is held still for an icon's menu, how far it may
+  -- wander and still be still, how far down for the search, the share
+  -- of the width a swipe goes for the next page, and how long an icon
+  -- is held at the edge to go on to the next.
+  static hold: float = 0.5
+  static slack: float = 10.0
+  static pull: float = 40.0
+  static turn: float = 0.2
+  static edgeWait: float = 0.6
+  static edge: float = 36.0
+
+  fn init(session: Session, onPullDown: Action, key: string? = nil)
     self.super(key)
     self.session = session
+    self.onPullDown = onPullDown
+  end
+
+  fn columns() -> integer
+    if self.session.portrait() then
+      return 4
+    end
+    return 6
   end
 
   fn body(context: BuildContext) -> View
     local session = self.session
-    -- As many to a row as an iPad has: four upright, six on its side.
-    local columns = 6
-    if session.portrait() then
-      columns = 4
+    -- What the finger is doing, shared with the icons and the pages: on
+    -- the element, which outlives this view.
+    local finger = context.data().scratch
+    local columns = self.columns()
+    local pages = session.homeLayout(HomeGrid.perPage)
+    local count = #pages
+    -- Carrying an icon, there is a new page past the last to take it to.
+    if ((finger.carried as string?) ?? "") != "" then
+      count += 1
     end
+    session.homePage = Math.clamp(session.homePage, 1, count)
+    finger.page = session.homePage
+    finger.count = count
+
+    local views: table<View> = {}
+    for i = 1, count do
+      local programs: table<Program> = {}
+      if i <= #pages then
+        programs = pages[i]
+      end
+      Table.insert(views, HomeGrid.page(session, programs, columns, finger))
+    end
+    local layers: table<View> = {
+      Spacer(),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: PageStrip(views, finger)),
+    }
+
+    -- A dot for each page, the one shown bright, over the foot.
+    if count > 1 then
+      local dots: table<View> = {}
+      for i = 1, count do
+        local alpha = 0.35
+        if i == session.homePage then
+          alpha = 0.95
+        end
+        Table.insert(dots, Spacer().frame(width: 7.0, height: 7.0).background(Palette.text.withAlpha(alpha), radius: 3.5))
+      end
+      local row = HStack(spacing: 9.0, children: dots)
+        .padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0))
+        .background(Color(0.0, 0.0, 0.0, 0.16), radius: 10.0)
+      Table.insert(layers, Positioned(left: 0.0, right: 0.0, bottom: 6.0, child: HStack(children: {
+        Spacer().expanded(),
+        row,
+        Spacer().expanded(),
+      })))
+    end
+
+    -- Moving the icons: Done at the top right, as an iPad's.
+    if session.homeEditing then
+      local done = Text("Done", style: TextStyle(Palette.text, 15.0, Palette.boldFace()))
+        .padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 7.0))
+        .background(Palette.text.withAlpha(0.18), radius: 16.0)
+      Table.insert(layers, Positioned(right: 16.0, top: 0.0, child: Pressable(done, onTap: fn()
+        session.editHome(false)
+      end, shrink: 0.9, radius: 16.0)))
+    end
+
+    -- The icon being carried, over everything, under the finger.
+    Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Carried(finger, HomeGrid.icon)))
+    return ZStack(children: layers)
+  end
+
+  -- One page: its icons in rows, the last row keeping its icons in the
+  -- columns above them.
+  static fn page(session: Session, programs: table<Program>, columns: integer, finger: table<string, any>) -> View
     local rows: table<View> = {}
     local row: table<View> = {}
-    for program in session.programs() do
-      Table.insert(row, HomeGrid.tile(session, program).expanded())
+    for program in programs do
+      local tile = HomeTile(session, program, HomeGrid.icon, finger, key: "home:" .. program.path)
+      Table.insert(row, tile.frame(height: HomeGrid.cell).expanded())
       if #row == columns then
         Table.insert(rows, HStack(children: row))
         row = {}
       end
     end
-    -- The last row keeps its icons in the columns above them.
     if #row > 0 then
       while #row < columns do
         Table.insert(row, Spacer().expanded())
@@ -47,17 +148,402 @@ export class HomeGrid extends View
       Table.insert(rows, HStack(children: row))
     end
     local grid = VStack(alignment: StackAlignment.Fill, spacing: HomeGrid.gap, children: rows)
-    local inset = EdgeInsets.symmetric(horizontal: 16.0, vertical: 28.0)
-    -- Not a scroll view: a swipe down on it opens the search. Six rows
-    -- fit an 8" screen upright, four on its side.
+    local inset = EdgeInsets(left: HomeGrid.side, top: HomeGrid.top, right: HomeGrid.side)
     return VStack(alignment: StackAlignment.Fill) do
       grid.padding(insets: inset)
       Spacer().expanded()
     end
   end
 
+  -- An app's icon on its own, tapped to open it, as the search shows its
+  -- suggestions: not on the home screen, so its own finger.
   static fn tile(session: Session, program: Program) -> View
-    local tile = HomeTile(session, program, HomeGrid.icon, key: "home:" .. program.path)
-    return tile.frame(height: HomeGrid.cell)
+    local tile = HomeTile(session, program, HomeGrid.icon, {}, key: "tile:" .. program.path)
+    return Pressable(tile.frame(height: HomeGrid.cell), onTap: fn()
+      session.dockOpen(program, origin: "home")
+    end, shrink: 0.92)
+  end
+
+  -- The place on the page under a point (in this view): its number
+  -- counted along the rows from 1, and whether the point is on an icon's
+  -- cell there or between rows.
+  fn slotAt(width: float, x: float, y: float) -> (integer, boolean)
+    local columns = self.columns()
+    local rows = HomeGrid.perPage / columns
+    local wide = (width - HomeGrid.side * 2.0) / (columns as float)
+    local tall = HomeGrid.cell + HomeGrid.gap
+    local column = Math.clamp(Math.floor((x - HomeGrid.side) / wide), 0, columns - 1)
+    local down = y - HomeGrid.top
+    local row = Math.clamp(Math.floor(down / tall), 0, rows - 1)
+    local on = down >= 0.0 and down - (row as float) * tall <= HomeGrid.cell and x >= HomeGrid.side and x <= width - HomeGrid.side
+    return row * columns + column + 1, on
+  end
+
+  -- The app at a place on the page shown, if there is one.
+  fn appAt(slot: integer) -> Program?
+    local pages = self.session.homeLayout(HomeGrid.perPage)
+    local page = self.session.homePage
+    if page > #pages or slot > #pages[page] then
+      return nil
+    end
+    return pages[page][slot]
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    local finger = el.data.scratch
+    -- Gone from the home screen, the icons stop moving.
+    if session.homeEditing and not session.onHomeScreen() then
+      session.editHome(false)
+    end
+    if not ((finger.down as boolean?) ?? false) then
+      return
+    end
+    local name = (finger.name as string?) ?? ""
+    local carried = (finger.carried as string?) ?? ""
+
+    -- Held still on an icon: its menu, or, the icons moving, it is
+    -- picked up.
+    if name != "" and carried == "" and finger.way == "" and not ((finger.held as boolean?) ?? false) then
+      local since = ((finger.since as float?) ?? 0.0) + dt
+      finger.since = since
+      if since >= HomeGrid.hold then
+        finger.held = true
+        finger["lit:" .. name] = false
+        if session.homeEditing then
+          self.carry(el, name)
+        else
+          session.openDockMenu(name, (finger.menuX as float?) ?? 0.0, (finger.menuY as float?) ?? 0.0)
+        end
+      end
+    end
+
+    -- Carried to the edge and held there: on to the page that way.
+    if carried != "" then
+      local x = (finger.x as float?) ?? 0.0
+      local way = 0
+      if x < HomeGrid.edge then
+        way = -1
+      elseif x > el.size.width - HomeGrid.edge then
+        way = 1
+      end
+      if way == 0 then
+        finger.edgeFor = 0.0
+        return
+      end
+      local waited = ((finger.edgeFor as float?) ?? 0.0) + dt
+      finger.edgeFor = waited
+      local next = session.homePage + way
+      local count = (finger.count as integer?) ?? 1
+      if waited >= HomeGrid.edgeWait and next >= 1 and next <= count then
+        finger.edgeFor = 0.0
+        session.homePage = next
+        finger.page = next
+        finger.slot = 0
+        self.place(el)
+        el.markNeedsBuild()
+      end
+    end
+  end
+
+  -- Pick up the app `name`: the icons start moving if they were not,
+  -- and its place is left empty while it follows the finger.
+  local fn carry(el: Element, name: string) -> nil
+    local finger = el.data.scratch
+    self.session.closeDockMenu()
+    finger.carried = name
+    for program in self.session.programs() do
+      if String.lower(program.name) == name then
+        finger.carriedTitle = program.name
+      end
+    end
+    finger.slot = 0
+    if not self.session.homeEditing then
+      self.session.editHome(true)
+    end
+    el.markNeedsBuild()
+  end
+
+  -- The carried icon makes room for itself where the finger is.
+  local fn place(el: Element) -> nil
+    local finger = el.data.scratch
+    local carried = (finger.carried as string?) ?? ""
+    if carried == "" then
+      return
+    end
+    local slot, _ = self.slotAt(el.size.width, (finger.x as float?) ?? 0.0, (finger.y as float?) ?? 0.0)
+    if slot != ((finger.slot as integer?) ?? 0) then
+      finger.slot = slot
+      self.session.moveOnHome(carried, self.session.homePage, slot, HomeGrid.perPage)
+    end
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local session = self.session
+    local data = el.data
+    local finger = data.scratch
+    match event.kind
+      case PointerKind.Down then
+        if not inside or not event.isPrimary() then
+          return false
+        end
+        data.dragging = true
+        finger.down = true
+        finger.way = ""
+        finger.held = false
+        finger.since = 0.0
+        finger.searched = false
+        finger.fromX = x
+        finger.fromY = y
+        finger.x = x
+        finger.y = y
+        finger.dx = 0.0
+        local slot, on = self.slotAt(el.size.width, x, y)
+        local app = self.appAt(slot)
+        finger.name = ""
+        if on and app != nil then
+          local name = String.lower(app!.name)
+          finger.name = name
+          if not session.homeEditing then
+            finger["lit:" .. name] = true
+          end
+          -- Where its menu stands: under its icon, on the screen.
+          local columns = self.columns()
+          local wide = (el.size.width - HomeGrid.side * 2.0) / (columns as float)
+          local column = (slot - 1) % columns
+          local row = (slot - 1) / columns
+          finger.menuX = event.x - x + HomeGrid.side + ((column as float) + 0.5) * wide
+          finger.menuY = event.y - y + HomeGrid.top + (row as float) * (HomeGrid.cell + HomeGrid.gap) + HomeGrid.cell
+        end
+        return true
+
+      case PointerKind.Move then
+        if not ((finger.down as boolean?) ?? false) then
+          return false
+        end
+        finger.x = x
+        finger.y = y
+        local dx = x - ((finger.fromX as float?) ?? x)
+        local dy = y - ((finger.fromY as float?) ?? y)
+        local name = (finger.name as string?) ?? ""
+        local carried = (finger.carried as string?) ?? ""
+        if carried != "" then
+          self.place(el)
+          return true
+        end
+        local far = Math.abs(dx) > HomeGrid.slack or Math.abs(dy) > HomeGrid.slack
+        if not far then
+          return true
+        end
+        if name != "" then
+          finger["lit:" .. name] = false
+        end
+        -- Moved on from its menu, or on an icon while they are moving:
+        -- it is picked up.
+        if name != "" and (((finger.held as boolean?) ?? false) or session.homeEditing) and finger.way == "" then
+          self.carry(el, name)
+          self.place(el)
+          return true
+        end
+        if finger.way == "" then
+          if Math.abs(dx) > Math.abs(dy) then
+            finger.way = "across"
+          else
+            finger.way = "along"
+          end
+        end
+        if finger.way == "across" then
+          -- Past the first page or the last, it gives only a little.
+          local count = (finger.count as integer?) ?? 1
+          local give = dx
+          if (session.homePage == 1 and dx > 0.0) or (session.homePage == count and dx < 0.0) then
+            give = dx * 0.3
+          end
+          finger.dx = give
+        elseif finger.way == "along" and dy > HomeGrid.pull and not session.homeEditing and not ((finger.searched as boolean?) ?? false) then
+          finger.searched = true
+          self.onPullDown()
+        end
+        return true
+
+      case PointerKind.Up then
+        if not ((finger.down as boolean?) ?? false) then
+          return false
+        end
+        finger.down = false
+        data.dragging = false
+        local name = (finger.name as string?) ?? ""
+        if name != "" then
+          finger["lit:" .. name] = false
+        end
+        if ((finger.carried as string?) ?? "") != "" then
+          finger.carried = ""
+          el.markNeedsBuild()
+          return true
+        end
+        if finger.way == "across" then
+          local dx = (finger.dx as float?) ?? 0.0
+          local width = el.size.width
+          local count = (finger.count as integer?) ?? 1
+          -- From where the finger left it, on to where it settles.
+          finger.pos = ((session.homePage - 1) as float) - dx / width
+          finger.dx = 0.0
+          local next = session.homePage
+          if dx < -width * HomeGrid.turn then
+            next += 1
+          elseif dx > width * HomeGrid.turn then
+            next -= 1
+          end
+          next = Math.clamp(next, 1, count)
+          if next != session.homePage then
+            session.homePage = next
+            el.markNeedsBuild()
+          end
+          finger.page = next
+          finger.way = ""
+          return true
+        end
+        if finger.way == "" and not ((finger.held as boolean?) ?? false) then
+          if session.homeEditing then
+            if name == "" then
+              session.editHome(false)
+            end
+          elseif name != "" and inside then
+            for program in session.programs() do
+              if String.lower(program.name) == name then
+                session.dockOpen(program, origin: "home")
+              end
+            end
+          end
+        end
+        finger.way = ""
+        return true
+
+      case _ then
+        return false
+    end
+  end
+end
+
+-- The pages side by side, the one shown on the screen: following a
+-- finger across (`finger.dx`), and let go, gliding on to the page it
+-- settles on (`finger.page`).
+class PageStrip extends View
+  pages: table<View>
+  finger: table<string, any>
+
+  -- How quickly it glides to its page.
+  static glide: float = 12.0
+
+  fn init(pages: table<View>, finger: table<string, any>)
+    self.super(nil)
+    self.pages = pages
+    self.finger = finger
+  end
+
+  fn childViews() -> table<View>
+    return self.pages
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local size = constraints.biggest()
+    for i = 1, el.childCount() do
+      local child: Element? = el.childAt(i)
+      if child != nil then
+        child!.layout(Constraints(size.width, size.width, size.height, size.height))
+        child!.offset = Offset(((i - 1) as float) * size.width, 0.0)
+      end
+    end
+    return size
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local finger = self.finger
+    local target = (((finger.page as integer?) ?? 1) - 1) as float
+    local pos = (finger.pos as float?) ?? target
+    local dx = (finger.dx as float?) ?? 0.0
+    if dx != 0.0 then
+      el.markNeedsPaint()
+      return
+    end
+    if pos == target then
+      return
+    end
+    local next = pos + (target - pos) * Math.min(dt * PageStrip.glide, 1.0)
+    if Math.abs(next - target) < 0.001 or Palette.reduceMotion then
+      next = target
+    end
+    finger.pos = next
+    el.markNeedsPaint()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local finger = self.finger
+    local target = (((finger.page as integer?) ?? 1) - 1) as float
+    local pos = (finger.pos as float?) ?? target
+    local shift = -pos * el.size.width + ((finger.dx as float?) ?? 0.0)
+    Graphics.push()
+    Graphics.translate(shift, 0.0)
+    el.paintChildren(x, y)
+    Graphics.pop()
+  end
+end
+
+-- The icon being carried, drawn where the finger is, a little larger,
+-- as if lifted.
+class Carried extends View
+  finger: table<string, any>
+  icon: float
+
+  static lift: float = 1.12
+
+  fn init(finger: table<string, any>, icon: float)
+    self.super(nil)
+    self.finger = finger
+    self.icon = icon
+  end
+
+  fn body(context: BuildContext) -> View
+    local title = (self.finger.carriedTitle as string?) ?? ""
+    if ((self.finger.carried as string?) ?? "") == "" or title == "" then
+      return Spacer()
+    end
+    return ZStack(children: {
+      Spacer(),
+      Positioned(left: 0.0, top: 0.0, child: AppIcon(title, place: "home").frame(width: self.icon, height: self.icon)),
+    })
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if ((self.finger.carried as string?) ?? "") != "" then
+      el.markNeedsPaint()
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    if ((self.finger.carried as string?) ?? "") == "" then
+      return
+    end
+    local fx = x + ((self.finger.x as float?) ?? 0.0)
+    local fy = y + ((self.finger.y as float?) ?? 0.0)
+    local k = Carried.lift
+    Graphics.push()
+    Graphics.translate(fx, fy)
+    Graphics.scale(k, k)
+    Graphics.translate(-x - self.icon / 2.0, -y - self.icon / 2.0)
+    el.paintChildren(x, y)
+    Graphics.pop()
   end
 end

@@ -28,6 +28,10 @@ from StatusPanel import StatusPanel
 from Pull import Pull
 from AppIcon import AppIcon
 from StatusBar import StatusBar
+from Pressable import Pressable
+from Transition import Transition
+from SwipeAway import SwipeAway
+from SunLogo import SunLogo
 
 -- A tall slider's fill: the module's glass, and over it a lighter fill
 -- up from the foot, `share` of the way, inside the same round corners.
@@ -49,7 +53,13 @@ class LevelFill extends View
     local w = el.size.width
     local h = el.size.height
     local r = TabletPanel.corner
-    Palette.tabletField.apply()
+    -- Its track: the module's glass in the dark, a grey one in the light
+    -- (the white fill would not show on white).
+    if Palette.dark then
+      Palette.tabletField.apply()
+    else
+      Graphics.setColor(0.0, 0.0, 0.0, 0.10)
+    end
     Graphics.rectangle("fill", x, y, w, h, r)
     if not self.there then
       return
@@ -65,17 +75,36 @@ end
 
 -- Brightness or volume, as an iPad's Control Centre has them: a tall
 -- module filled as far as it is up, its picture at the foot (dark where
--- the fill is under it). A finger sets it where it touches, and as it
--- moves.
+-- the fill is under it). A finger moves it from where it was; held
+-- still on it, it can open out (`held`).
 class LevelModule extends View
   kind: string
   glyphLevel: integer
   percent: integer
   there: boolean
   changed: ValueChanged<integer>
+  -- How tall it is: a finger moved its height goes from empty to full.
+  tall: float
+  -- Done when a finger is held still on it (opening it out), if any.
+  held: Action?
 
-  fn init(kind: string, glyphLevel: integer, percent: integer, there: boolean, changed: ValueChanged<integer>)
+  -- How long a finger is held still for `held`, and how far it may
+  -- move and still be still.
+  static hold: float = 0.5
+  static still: float = 6.0
+
+  fn init(
+    kind: string,
+    glyphLevel: integer,
+    percent: integer,
+    there: boolean,
+    changed: ValueChanged<integer>,
+    tall: float,
+    held: Action? = nil
+  )
     self.super(nil)
+    self.tall = tall
+    self.held = held
     self.kind = kind
     self.glyphLevel = glyphLevel
     self.percent = percent
@@ -94,22 +123,60 @@ class LevelModule extends View
     local glyph = StatusGlyph(self.kind, self.glyphLevel, ink).frame(width: 28.0, height: 26.0)
     local face = ZStack(children: {
       Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: LevelFill(share, self.there)),
-      VStack(alignment: StackAlignment.Center) do
+      VStack(alignment: StackAlignment.Fill) do
         Spacer().expanded()
-        show(glyph)
+        HStack(children: {Spacer().expanded(), glyph, Spacer().expanded()})
         Spacer().frame(height: 14.0)
       end,
     })
+    -- As an iPad's: the level moves with the finger from where it was,
+    -- not to where the finger lands, so a touch alone changes nothing.
     local changed = self.changed
     local there = self.there
-    local tall = TabletPanel.unit * 2.0 + TabletPanel.gap
-    local set = fn(x: float, y: float)
-      if there then
-        local up = Math.clamp(1.0 - y / tall, 0.0, 1.0)
-        changed((up * 100.0 + 0.5) as integer)
+    local tall = self.tall
+    local percent = self.percent
+    local finger = context.data().scratch
+    local start = fn(x: float, y: float)
+      finger.down = true
+      finger.moved = false
+      finger.since = 0.0
+      finger.fromY = y
+      finger.was = percent
+    end
+    local move = fn(x: float, y: float)
+      local fromY = (finger.fromY as float?) ?? y
+      if not ((finger.moved as boolean?) ?? false) and Math.abs(y - fromY) < LevelModule.still then
+        return
+      end
+      finger.moved = true
+      if there and not ((finger.opened as boolean?) ?? false) then
+        local was = ((finger.was as integer?) ?? percent) as float
+        local next = Math.clamp(was + (fromY - y) / tall * 100.0, 0.0, 100.0)
+        changed((next + 0.5) as integer)
       end
     end
-    return GestureArea(child: face, onTapAt: set, onDragTo: set)
+    local area = GestureArea(child: face, onTapAt: start, onDragTo: move, onTapUp: fn()
+      finger.down = false
+      finger.opened = false
+    end)
+    return area
+  end
+
+  fn ticks() -> boolean
+    return self.held != nil
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local finger = el.data.scratch
+    if not ((finger.down as boolean?) ?? false) or ((finger.moved as boolean?) ?? false) or ((finger.opened as boolean?) ?? false) then
+      return
+    end
+    local since = ((finger.since as float?) ?? 0.0) + dt
+    finger.since = since
+    if since >= LevelModule.hold then
+      finger.opened = true
+      self.held!()
+    end
   end
 end
 
@@ -179,7 +246,9 @@ export class TabletPanel extends View
     -- The network being given a password: its name, or "".
     local picked = context.state("picked", "")
 
-    local content: View = TabletPanel.notifications(session)
+    -- The app whose notifications are opened out of their stack: "" for none.
+    local opened = context.state("opened", "")
+    local content: View = TabletPanel.notifications(session, opened)
     if asked == "control" then
       content = TabletPanel.control(session, picked)
     end
@@ -220,7 +289,12 @@ export class TabletPanel extends View
         session.letGoPanel()
       end,
       onTap: fn()
-        session.dismissPanel()
+        -- Opened out on a module, a tap beside it goes back.
+        if session.panelDetail != "" then
+          session.openPanelDetail("")
+        else
+          session.dismissPanel()
+        end
       end
     )
     -- The bar is left to the bar: a pull down on its other end goes on
@@ -252,18 +326,24 @@ export class TabletPanel extends View
 
   -- A rounded card, as Control Centre's and the notifications are.
   static fn card(child: View) -> View
-    local inset = EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0)
     -- Its own background is its own: a tap on it does not close the panel.
     local nothing = fn()
     end
-    return GestureArea(child: child.padding(insets: inset).background(Palette.tabletField, 16.0), onTap: nothing)
+    return GestureArea(child: TabletPanel.face(child), onTap: nothing)
+  end
+
+  -- A card's face alone, for one in something that takes the finger
+  -- itself (`SwipeAway`): a card's own would have the press first.
+  static fn face(child: View) -> View
+    local inset = EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0)
+    return child.padding(insets: inset).background(Palette.tabletField, 16.0)
   end
 
   -- Notification Centre.
-  static fn notifications(session: Session) -> View
+  static fn notifications(session: Session, opened: Binding) -> View
     local column: table<View> = {
       Spacer().frame(height: 12.0),
-      Text(Clock.time()).font(56.0).foregroundStyle(Palette.text).centered(),
+      Text(Clock.time(), style: TextStyle(Palette.text, 64.0, Palette.boldFace())).centered(),
       Text(Clock.longToday()).font(18.0).foregroundStyle(Palette.dimText).centered(),
       Spacer().frame(height: 18.0),
     }
@@ -273,19 +353,36 @@ export class TabletPanel extends View
       local clearAll = GestureArea(
         child: Text("Clear All").font(15.0).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 10.0)),
         onTap: fn()
+          opened.set("")
           session.clearHistory(0)
         end
       )
       Table.insert(column, HStack(alignment: StackAlignment.Center, children: {
-        Text("Notifications").font(20.0).foregroundStyle(Palette.text),
+        Text("Notifications", style: TextStyle(Palette.text, 20.0, Palette.boldFace())),
         Spacer().expanded(),
         clearAll,
       }))
+      -- By app, as an iPad's: each app's together, the app with the
+      -- newest first; more than one is a stack, opened with a tap.
+      local apps: table<string> = {}
+      local byApp: table<string, table<Notice>> = {}
       local count = 0
       for notice in session.history do
         if count < TabletPanel.shown then
           count += 1
-          Table.insert(column, TabletPanel.notice(session, notice))
+          local had: table<Notice>? = byApp[notice.app]
+          if had == nil then
+            Table.insert(apps, notice.app)
+            byApp[notice.app] = {notice}
+          else
+            Table.insert(had!, notice)
+          end
+        end
+      end
+      for app in apps do
+        local notices: table<Notice> = byApp[app] ?? {}
+        for view in TabletPanel.group(session, app, notices, opened) do
+          Table.insert(column, view)
         end
       end
     end
@@ -296,30 +393,110 @@ export class TabletPanel extends View
     end
   end
 
-  -- One notification: the app it came from and when, its title and what
-  -- it said, and a large ✕ to clear it.
-  static fn notice(session: Session, notice: Notice) -> View
-    local id = notice.id
-    local app = notice.app
-    if app == "" then
-      app = "Saule"
+  -- One app's notifications: one alone is a card; more, closed, the
+  -- newest with the rest as plates under it and how many more; opened,
+  -- its name over all of them, with Show Less and a button to clear them.
+  static fn group(session: Session, app: string, notices: table<Notice>, opened: Binding) -> table<View>
+    local name = app
+    if name == "" then
+      name = "Saule"
     end
-    local clear = GestureArea(
-      child: Text("✕").font(17.0).foregroundStyle(Palette.dimText).centered().frame(width: 40.0, height: 40.0),
-      onTap: fn()
+    if #notices == 1 then
+      local id = notices[1].id
+      return {TabletPanel.swiped(TabletPanel.notice(notices[1], 0), fn()
         session.clearHistory(id)
+      end, nil, "notice" .. tostring(id))}
+    end
+    -- Opened is kept by a key never empty: a notice from the system
+    -- has no app ("").
+    local key = "app:" .. app
+    if opened.text() != key then
+      local card = TabletPanel.notice(notices[1], #notices - 1)
+      local plates: table<View> = {card}
+      local under = Math.min(#notices - 1, 2)
+      -- The others under it: a plate each, narrower and fainter the
+      -- further down, as an iPad stacks them.
+      for i = 1, under do
+        local inset = 14.0 * (i as float)
+        local fill = Palette.tabletField.withAlpha(Palette.tabletField.a * (1.0 - 0.3 * (i as float)))
+        Table.insert(plates, HStack(children: {
+          Spacer().frame(width: inset),
+          Spacer().frame(height: 10.0).background(fill, radius: 10.0).expanded(),
+          Spacer().frame(width: inset),
+        }))
+      end
+      local stack = VStack(alignment: StackAlignment.Fill, spacing: 1.0, children: plates)
+      return {TabletPanel.swiped(stack, fn()
+        session.clearHistory(0, app)
+      end, fn()
+        opened.set(key)
+      end, "stack:" .. app)}
+    end
+    local less = GestureArea(
+      child: Text("Show Less").font(15.0).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+      onTap: fn()
+        opened.set("")
       end
     )
+    local clear = GestureArea(
+      child: Text("✕").font(14.0).foregroundStyle(Palette.text).centered().frame(width: 30.0, height: 30.0).background(Palette.tabletField, 15.0),
+      onTap: fn()
+        opened.set("")
+        session.clearHistory(0, app)
+      end
+    )
+    local views: table<View> = {
+      HStack(alignment: StackAlignment.Center, children: {
+        Text(name, style: TextStyle(Palette.text, 20.0, Palette.boldFace())).lineLimit(1).expanded(),
+        less,
+        clear,
+      }),
+    }
+    for notice in notices do
+      local id = notice.id
+      Table.insert(views, TabletPanel.swiped(TabletPanel.notice(notice, 0), fn()
+        session.clearHistory(id)
+      end, nil, "notice" .. tostring(id)))
+    end
+    return views
+  end
+
+  -- A card that a finger pushes away to clear it. Keyed by what it
+  -- shows: one gone, the next is not given its place, pushed off.
+  static fn swiped(card: View, gone: Action, tapped: Action?, key: string) -> View
+    return SwipeAway(card, gone, tapped, key: key)
+  end
+
+  -- One notification's card, as an iPad's: the app's icon, its name and
+  -- when, the title in bold and what it says; `more` others under it.
+  static fn notice(notice: Notice, more: integer) -> View
+    local app = notice.app
+    local icon: View = SunLogo(Palette.text).frame(width: 14.0, height: 14.0).centered().background(Palette.badge, 5.0)
+    if app == "" then
+      app = "Saule"
+    else
+      icon = AppIcon(notice.app)
+    end
     local head = HStack(alignment: StackAlignment.Center, spacing: 8.0, children: {
-      Text(app).font(13.0).foregroundStyle(Palette.dimText).lineLimit(1).expanded(),
+      icon.frame(width: 20.0, height: 20.0),
+      Text(String.upper(app)).font(12.0).foregroundStyle(Palette.dimText).lineLimit(1).expanded(),
       Text(Clock.timeOf(notice.stamp)).font(13.0).foregroundStyle(Palette.dimText),
     })
-    local words: table<View> = {head, Text(notice.title).font(17.0).foregroundStyle(Palette.text).lineLimit(1)}
+    local words: table<View> = {
+      head,
+      Text(notice.title, style: TextStyle(Palette.text, 16.0, Palette.boldFace())).lineLimit(1),
+    }
     if notice.body != "" then
-      Table.insert(words, Text(notice.body).font(15.0).foregroundStyle(Palette.dimText).lineLimit(3))
+      Table.insert(words, Text(notice.body).font(15.0).foregroundStyle(Palette.text).lineLimit(3))
     end
-    local said = VStack(alignment: StackAlignment.Fill, spacing: 3.0, children: words)
-    return TabletPanel.card(HStack(alignment: StackAlignment.Center, spacing: 8.0, children: {said.expanded(), clear}))
+    if more > 0 then
+      local said = "1 more notification"
+      if more > 1 then
+        said = tostring(more) .. " more notifications"
+      end
+      Table.insert(words, Text(said).font(13.0).foregroundStyle(Palette.dimText))
+    end
+    return TabletPanel.face(VStack(alignment: StackAlignment.Fill, spacing: 4.0, children: words))
   end
 
   -- Control Centre, at the screen's right as an iPad's: modules on a
@@ -330,7 +507,7 @@ export class TabletPanel extends View
   --   │ (🔈)    (☾) │ │ ☀ │ │ 🔊│
   --   ╰─────────────╯ ╰───╯ ╰───╯
   --   ╭───╮ ╭───╮ ╭───╮ ╭───╮
-  --   │ 🔒│ │ + │ │ ◷ │ │ ⚙ │      Lock, and apps to open
+  --   │ 🔒│ │ ◐ │ │ + │ │ ◷ │      Lock, light or dark, apps to open
   --   ╰───╯ ╰───╯ ╰───╯ ╰───╯
   --
   -- Then the battery, and the networks in range to join one.
@@ -339,7 +516,11 @@ export class TabletPanel extends View
   static corner: float = 20.0
   static apps: table<string> = {"Calculator", "Clock", "Camera", "Settings"}
 
+
   static fn control(session: Session, picked: Binding) -> View
+    if session.panelDetail != "" then
+      return TabletPanel.detail(session, picked)
+    end
     local unit = TabletPanel.unit
     local gap = TabletPanel.gap
     local tall = unit * 2.0 + gap
@@ -353,10 +534,12 @@ export class TabletPanel extends View
       wifiKind = "wifi"
       wifiLevel = 3
     end
-    local wifi = TabletPanel.round(wifiKind, wifiLevel, wifiOn, Palette.accent, System.radio != "none", fn()
+    local wifi = TabletPanel.roundHeld(wifiKind, wifiLevel, wifiOn, Palette.accent, System.radio != "none", fn()
       System.setRadio(not wifiOn)
       picked.set("")
       session.refresh()
+    end, fn()
+      session.openPanelDetail("wifi")
     end)
     local blueOn = System.bluetooth == "on"
     local blue = TabletPanel.round("bluetooth", 0, blueOn, Palette.accent, System.bluetooth != "none", fn()
@@ -405,19 +588,33 @@ export class TabletPanel extends View
     Table.insert(first, TabletPanel.level("brightness", 0, System.brightness, System.backlight, fn(next: integer)
       System.setBrightness(Math.max(next, 5))
       session.refresh()
-    end).frame(width: unit, height: tall))
+    end, 0.0, nil).frame(width: unit, height: tall))
     local kind, level = StatusItems.sound()
-    Table.insert(first, TabletPanel.level(kind, level, System.volume, System.there and System.card, fn(next: integer)
+    -- Held, the sound opens out: a large slider, Mute and where it goes.
+    local volume = TabletPanel.level(kind, level, System.volume, System.there and System.card, fn(next: integer)
       System.setVolume(next)
       session.refresh()
-    end).frame(width: unit, height: tall))
+    end, 0.0, fn()
+      session.openPanelDetail("sound")
+    end)
+    Table.insert(first, volume.frame(width: unit, height: tall))
     Table.insert(column, HStack(spacing: gap, children: first))
 
-    -- Lock, and the apps an iPad keeps here, those that are installed.
+    -- Lock, light or dark, and the apps an iPad keeps here, those that
+    -- are installed.
+    local dark = Palette.dark
     local second: table<View> = {
       TabletPanel.square(StatusGlyph("lock", 0, Palette.text).frame(width: 30.0, height: 30.0), fn()
         session.dismissPanel()
         session.lock()
+      end),
+      TabletPanel.square(StatusGlyph("appearance", 0, Palette.text).frame(width: 30.0, height: 30.0), fn()
+        if dark then
+          session.appearanceAsked = "light"
+        else
+          session.appearanceAsked = "dark"
+        end
+        session.refresh()
       end),
     }
     local have: table<string, boolean> = {}
@@ -457,6 +654,108 @@ export class TabletPanel extends View
     end
   end
 
+  -- A module opened out, as an iPad's is held open: Wi-Fi's networks, or
+  -- the sound large with where it goes. A tap beside it goes back to
+  -- the whole of Control Centre.
+  static fn detail(session: Session, picked: Binding) -> View
+    local unit = TabletPanel.unit
+    local gap = TabletPanel.gap
+    local width = unit * 4.0 + gap * 3.0
+    local rows: table<View> = {}
+    if session.panelDetail == "wifi" then
+      local on = System.radio == "on"
+      local switch = Toggle(value: on, onChanged: fn(next: boolean)
+        System.setRadio(next)
+        picked.set("")
+        session.refresh()
+      end)
+      Table.insert(rows, HStack(alignment: StackAlignment.Center) do
+        Text("Wi-Fi", style: TextStyle(Palette.text, 20.0, Palette.boldFace()))
+        Spacer().expanded()
+        if System.radio != "none" then
+          show(switch)
+        end
+      end)
+      if System.radio == "none" then
+        Table.insert(rows, Text("This computer has no Wi-Fi.").font(15.0).foregroundStyle(Palette.dimText))
+      elseif not on then
+        Table.insert(rows, Text("Wi-Fi is off.").font(15.0).foregroundStyle(Palette.dimText))
+      else
+        local found = StatusPanel.wifi(session, picked)
+        if #found == 0 then
+          Table.insert(rows, Text("Looking for networks…").font(15.0).foregroundStyle(Palette.dimText))
+        end
+        for row in found do
+          Table.insert(rows, row)
+        end
+      end
+      local list = VStack(alignment: StackAlignment.Fill, spacing: 10.0, children: rows)
+      return TabletPanel.opened(session, TabletPanel.module(list.padding(18.0)).frame(width: width))
+    end
+
+    -- The sound: one large slider, Mute, and the outputs to choose from.
+    local kind, level = StatusItems.sound()
+    local there = System.there and System.card
+    local big = TabletPanel.level(kind, level, System.volume, there, fn(next: integer)
+      System.setVolume(next)
+      session.refresh()
+    end, 300.0, nil).frame(width: 130.0, height: 300.0)
+    Table.insert(rows, HStack(children: {Spacer().expanded(), big, Spacer().expanded()}))
+    Table.insert(rows, Spacer().frame(height: 6.0))
+    if there then
+      Table.insert(rows, HStack(alignment: StackAlignment.Center) do
+        Text("Mute").font(17.0).foregroundStyle(Palette.text)
+        Spacer().expanded()
+        Toggle(value: System.muted, onChanged: fn(next: boolean)
+          System.setMuted(next)
+          session.refresh()
+        end)
+      end)
+    end
+    if #System.outputs > 1 then
+      for output in System.outputs do
+        local index = output.index
+        local mark = ""
+        if output.chosen then
+          mark = "✓"
+        end
+        Table.insert(rows, Pressable(HStack(alignment: StackAlignment.Center) do
+          Text(output.name).font(15.0).foregroundStyle(Palette.text).lineLimit(1).expanded()
+          Text(mark).font(15.0).foregroundStyle(Palette.accent)
+        end.padding(insets: EdgeInsets.symmetric(vertical: 6.0)), onTap: fn()
+          System.setOutput(index)
+          session.refresh()
+        end))
+      end
+    end
+    local list = VStack(alignment: StackAlignment.Fill, spacing: 10.0, children: rows)
+    return TabletPanel.opened(session, TabletPanel.module(list.padding(18.0)).frame(width: width))
+  end
+
+  -- An opened-out module at Control Centre's place, a tap beside it
+  -- going back.
+  static fn opened(session: Session, card: View) -> View
+    -- It grows out a little and fades in, as an iPad's opens.
+    local name = session.panelDetail
+    local grown = Transition(
+      shown: fn()
+        return session.panelDetail == name
+      end,
+      content: fn()
+        return card
+      end,
+      duration: 0.22,
+      startScale: 0.9,
+      arrives: true,
+      key: "detail-" .. name
+    )
+    return VStack(alignment: StackAlignment.Trailing) do
+      Spacer().frame(height: 8.0)
+      show(grown)
+      Spacer().expanded()
+    end
+  end
+
   -- A module's rounded glass, its own: a tap on it does not close the
   -- panel.
   static fn module(child: View) -> View
@@ -468,35 +767,64 @@ export class TabletPanel extends View
   -- A square module that does one thing when tapped.
   static fn square(face: View, tapped: Action) -> View
     local inner = face.centered().frame(width: TabletPanel.unit, height: TabletPanel.unit)
-    return GestureArea(child: inner.background(Palette.tabletField, TabletPanel.corner), onTap: tapped)
+    return Pressable(inner.background(Palette.tabletField, TabletPanel.corner), onTap: tapped, shrink: 0.92, radius: TabletPanel.corner)
   end
 
   -- A round button in the connections module: lit in `lit` when on,
   -- dimmed where the computer has not got it.
   static fn round(kind: string, level: integer, on: boolean, lit: Color, there: boolean, tapped: Action) -> View
-    local fill = Color(1.0, 1.0, 1.0, 0.18)
+    return TabletPanel.roundHeld(kind, level, on, lit, there, tapped, nil)
+  end
+
+  -- `round`, opening out when held (`held`).
+  static fn roundHeld(kind: string, level: integer, on: boolean, lit: Color, there: boolean, tapped: Action, held: Action?) -> View
+    -- Off, a disc of the glass's opposite, faint; on, the colour lit
+    -- with white on it.
+    local shade = Color(1.0, 1.0, 1.0)
+    if not Palette.dark then
+      shade = Color(0.0, 0.0, 0.0)
+    end
+    local fill = shade.withAlpha(0.14)
+    local ink = Palette.text
     if on then
       fill = lit
+      ink = Color(1.0, 1.0, 1.0)
     end
-    local ink = Color(1.0, 1.0, 1.0)
     if not there then
-      ink = Color(1.0, 1.0, 1.0, 0.35)
-      fill = Color(1.0, 1.0, 1.0, 0.08)
+      ink = Palette.text.withAlpha(0.35)
+      fill = shade.withAlpha(0.06)
     end
     local glyph = StatusGlyph(kind, level, ink).frame(width: 26.0, height: 24.0).centered()
     local disc = glyph.frame(width: 52.0, height: 52.0).background(fill, 26.0)
+    -- With nothing there to switch, a tap does nothing; held, it still
+    -- opens out, to say so.
     if not there then
       local nothing = fn()
       end
+      if held != nil then
+        return Pressable(disc, onTap: nothing, onHold: held, shrink: 0.88, radius: 26.0)
+      end
       return GestureArea(child: disc, onTap: nothing)
     end
-    return GestureArea(child: disc, onTap: tapped)
+    return Pressable(disc, onTap: tapped, onHold: held, shrink: 0.88, radius: 26.0)
   end
 
   -- A tall slider, as an iPad's: the module filled from its foot as far
   -- as it is up, with the picture of what it sets at the foot. A finger
   -- on it sets it where it is.
-  static fn level(kind: string, glyphLevel: integer, percent: integer, there: boolean, changed: ValueChanged<integer>) -> View
-    return LevelModule(kind, glyphLevel, percent, there, changed)
+  static fn level(
+    kind: string,
+    glyphLevel: integer,
+    percent: integer,
+    there: boolean,
+    changed: ValueChanged<integer>,
+    tall: float,
+    held: Action?
+  ) -> View
+    local high = tall
+    if high <= 0.0 then
+      high = TabletPanel.unit * 2.0 + TabletPanel.gap
+    end
+    return LevelModule(kind, glyphLevel, percent, there, changed, high, held)
   end
 end

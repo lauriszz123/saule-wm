@@ -28,6 +28,10 @@ export from WifiNetwork import *
 export from SoundOutput import *
 export from BluetoothDevice import *
 export from MachineInfo import *
+export from BarMenu import *
+export from WmAppEvents import *
+export from FoundFile import *
+export from SearchAgent import *
 export from WmSettings import *
 export from WmApp import *
 export from SystemLook import *

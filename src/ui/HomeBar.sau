@@ -7,9 +7,9 @@
 --   a swipe along it              the app used before (to the right), or
 --                                 back to the one after it (to the left)
 --
--- A tap goes home too. At its right, with an app in front, is the button
--- that brings the on-screen keyboard up or puts it away (for an app that
--- does not say it wants text). On the home screen the strip has no
+-- A tap goes home too. At its right, with an app in front, a button
+-- brings the on-screen keyboard up where it does not come by itself
+-- (`Session.offersKeyboard`). On the home screen the strip has no
 -- handle, and the swipe up brings the switcher at once.
 --
 -- Going up, the app shrinks with the finger toward its card in the
@@ -23,6 +23,8 @@ import shine
 from uikit import *
 from wm import Session
 from Palette import Palette
+from Pressable import Pressable
+from StatusGlyph import StatusGlyph
 
 export class HomeBar extends View
   session: Session
@@ -58,13 +60,18 @@ export class HomeBar extends View
         .frame(width: 120.0, height: 5.0)
         .background(Palette.text.withAlpha(0.5), radius: 2.5)
         .centered()
-      local keys = GestureArea(
-        child: Text("⌨︎").font(14.0).foregroundStyle(Palette.dimText).padding(insets: EdgeInsets.symmetric(horizontal: 14.0)),
-        onTap: fn()
-          session.toggleKeyboard()
-        end
-      )
-      strip = ZStack(children: {handle, HStack(children: {Spacer().expanded(), keys})})
+      local layers: table<View> = {handle}
+      if session.offersKeyboard() then
+        local glyph = StatusGlyph("keyboard", 0, Palette.text.withAlpha(0.7)).frame(width: 22.0, height: 16.0)
+        local keys = Pressable(
+          glyph.centered().frame(width: 44.0, height: HomeBar.height),
+          onTap: fn()
+            session.toggleKeyboard()
+          end
+        )
+        Table.insert(layers, HStack(children: {Spacer().expanded(), keys, Spacer().frame(width: 6.0)}))
+      end
+      strip = ZStack(children: layers)
     end
 
     return GestureArea(

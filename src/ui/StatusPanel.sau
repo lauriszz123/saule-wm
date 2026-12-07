@@ -177,7 +177,19 @@ export class StatusPanel extends View
         show(StatusPanel.textButton("Clear All", clearAll))
       end
     end
-    local rows: table<View> = {head}
+    -- Do Not Disturb: banners and their sound held back, the
+    -- notifications still kept here.
+    local quiet = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      StatusGlyph("moon", 0, Palette.text).frame(width: 16.0, height: 16.0)
+      show(StatusPanel.note("Do Not Disturb"))
+      Spacer()
+      Toggle(value: Session.doNotDisturb, onChanged: fn(next: boolean)
+        Session.doNotDisturb = next
+        session.lookChanged = true
+        session.refresh()
+      end)
+    end
+    local rows: table<View> = {head, quiet, Spacer().frame(height: 1.0).background(Palette.outline)}
     if #session.history == 0 then
       Table.insert(rows, Spacer().frame(height: 6.0))
       Table.insert(rows, StatusPanel.note("No Notifications").centered())

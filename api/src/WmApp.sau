@@ -2,14 +2,26 @@
 --
 --   WmApp.describe("Editor", "0.1", "Plain text in a window.", settings: true)
 --   WmApp.notify("Copied", "12 files are in Documents.")
+--   WmApp.menus({BarMenu.of("File", {...})}, fn(id: string) ... end)
+--   WmApp.ask("Meeting", "At three.", {"Snooze"}, "Reply", fn(action: string, reply: string) ... end)
 --
 -- Outside a window manager there is nobody to tell, and both do nothing.
 
+from uikit import AppLoop
 from WmService import WmService
 from WmSettings import WmSettings
+from WmAppEvents import WmAppEvents
+from BarMenu import BarMenu
+from KeyActions import KeyActions
 
 export class WmApp
   static local wm: WmSettings? = nil
+
+  -- What the window manager says back (its menus' items chosen, its
+  -- notifications answered), once something has asked for it; and
+  -- whether the connection there now has been told of it.
+  static local events: AppEvents? = nil
+  static local told: boolean = false
 
   static local fn connected() -> WmSettings?
     if WmApp.wm == nil then
@@ -18,8 +30,110 @@ export class WmApp
       catch e: Error
         WmApp.wm = nil
       end
+      WmApp.told = false
     end
     return WmApp.wm
+  end
+
+  -- The window manager, told where to say things back; nil where there
+  -- is none. The calls back are answered between the app's frames.
+  static local fn listening() -> WmSettings?
+    if WmApp.events == nil then
+      WmApp.events = AppEvents()
+      AppLoop.watch(fn() -> boolean
+        try
+          Looper.dispatch(0)
+        catch e: Error
+          WmApp.wm = nil
+        end
+        return false
+      end)
+    end
+    local wm = WmApp.connected()
+    if wm != nil and not WmApp.told then
+      try
+        wm!.listen(WmApp.events!)
+        WmApp.told = true
+      catch e: Error
+        WmApp.wm = nil
+        return nil
+      end
+    end
+    return wm
+  end
+
+  -- The menus the bar shows after the app's name (File, Edit, View…),
+  -- and what to do with an item chosen from them, by its id. Called
+  -- again whenever they change: an item ticked, or one that can no
+  -- longer be chosen.
+  static fn menus(menus: table<BarMenu>, chosen: fn(string) -> nil) -> nil
+    local wm = WmApp.listening()
+    WmApp.events!.chosen = chosen
+    if wm == nil then
+      return
+    end
+    try
+      wm!.setMenus(menus)
+    catch e: Error
+      WmApp.wm = nil
+    end
+  end
+
+  -- Start the app called `name`, as the launcher would, with
+  -- `arguments` for it (see `WmSettings.launch`): an app's "New Window".
+  -- False where there is no such app, or nobody to ask.
+  static fn launch(name: string, arguments: table<string> = {}) -> boolean
+    local wm = WmApp.connected()
+    if wm == nil then
+      return false
+    end
+    try
+      return wm!.launch(name, arguments)
+    catch e: Error
+      WmApp.wm = nil
+      return false
+    end
+  end
+
+  -- The item `id` of `menus` done by pressing its shortcut, as though
+  -- it were typed (`AppLoop.press`): for the many items that do no more
+  -- than their keys do. False where it has no shortcut, and is the
+  -- app's to do itself.
+  static fn pressKeys(menus: table<BarMenu>, id: string) -> boolean
+    for menu in menus do
+      for item in menu.items do
+        if item.id == id and item.keys != "" then
+          AppLoop.press(KeyActions.split(item.keys))
+          return true
+        end
+      end
+    end
+    return false
+  end
+
+  -- A notification with buttons (`actions`) and, where `reply` is not
+  -- "", a field to answer it in; `answered` is given the button's words,
+  -- or "reply" and what was typed, "" when the notification itself was
+  -- clicked, or "dismissed" when it went unanswered.
+  static fn ask(
+    title: string,
+    body: string,
+    actions: table<string>,
+    reply: string,
+    answered: fn(string, string) -> nil
+  ) -> nil
+    local wm = WmApp.listening()
+    if wm == nil then
+      return
+    end
+    try
+      local id = wm!.ask(title, body, actions, reply)
+      if id != 0 then
+        WmApp.events!.answers[id] = answered
+      end
+    catch e: Error
+      WmApp.wm = nil
+    end
   end
 
   -- Say what this app is, for the menu under its name in the bar: its
@@ -80,6 +194,30 @@ export class WmApp
       wm!.notify(title, body)
     catch e: Error
       WmApp.wm = nil
+    end
+  end
+end
+
+-- What the window manager calls back, handed on to what the app gave.
+class AppEvents implements WmAppEvents
+  chosen: fn(string) -> nil
+  answers: table<integer, fn(string, string) -> nil>
+
+  fn init()
+    self.chosen = fn(id: string)
+    end
+    self.answers = {}
+  end
+
+  fn menuChosen(id: string)
+    self.chosen(id)
+  end
+
+  fn noticeAnswered(notice: integer, action: string, reply: string)
+    local answered: (fn(string, string) -> nil)? = self.answers[notice]
+    if answered != nil then
+      self.answers[notice] = nil
+      answered!(action, reply)
     end
   end
 end

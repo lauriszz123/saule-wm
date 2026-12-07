@@ -15,6 +15,7 @@ export class KeyActions
   -- The system's: in the order Settings lists them.
   static system: KeyAction[] = {
     KeyAction("launcher", "Open launcher"),
+    KeyAction("missionControl", "Mission Control"),
     KeyAction("lock", "Lock screen"),
     KeyAction("forceQuit", "Force quit app"),
     KeyAction("layout", "Switch keyboard layout"),

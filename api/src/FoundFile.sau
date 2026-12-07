@@ -1,0 +1,29 @@
+-- A file or folder the search agent found for Spotlight (`SearchAgent`),
+-- with all that the window manager shows of it, for it reads none of the
+-- person's files itself: what it is, where, and a look at what is in it.
+
+export class FoundFile
+  path: string = ""
+  name: string = ""
+
+  -- The folder it is in, as a person reads it ("~/Documents").
+  place: string = ""
+
+  -- What kind of thing it is, as Files says it ("Plain Text", "Folder"),
+  -- and the app it opens in: "files", "preview" or "editor".
+  kind: string = ""
+  app: string = ""
+
+  -- Its size and when it was last changed, written out ("4 KB",
+  -- "Today, 13:20"); "" where that is not said.
+  size: string = ""
+  modified: string = ""
+
+  -- The line of it that holds what was searched for, where it was found
+  -- inside, not by its name; "" otherwise.
+  line: string = ""
+
+  -- Its first lines, for text; for a folder, what is in it, a name a
+  -- line. "" for what can't be shown so.
+  preview: string = ""
+end

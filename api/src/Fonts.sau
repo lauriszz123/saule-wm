@@ -68,6 +68,24 @@ export class Fonts
     return false
   end
 
+  -- The semibold face beside the regular one at `path` (`Inter-SemiBold`
+  -- beside `Inter-Regular`), nil when there is none.
+  static fn semiboldOf(path: string) -> string?
+    local dot = Fonts.lastIndex(path, ".")
+    if dot == nil then
+      return nil
+    end
+    local stem = String.sub(path, 1, dot! - 1)
+    if not String.ends(stem, "-Regular") then
+      return nil
+    end
+    local candidate = String.sub(stem, 1, String.len(stem) - 8) .. "-SemiBold" .. String.sub(path, dot!)
+    if Os.exists(candidate) then
+      return candidate
+    end
+    return nil
+  end
+
   -- The bold face beside the regular one at `path`, nil when there is
   -- none.
   static fn boldOf(path: string) -> string?

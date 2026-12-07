@@ -17,6 +17,10 @@ from WmOptions import WmOptions
 from MachineInfo import MachineInfo
 from SystemInfo import SystemInfo
 from StorageReport import StorageReport
+from BarMenu import BarMenu
+from WmAppEvents import WmAppEvents
+from SearchAgent import SearchAgent
+from FoundFile import FoundFile
 
 export extern interface WmSettings
 
@@ -117,6 +121,31 @@ export extern interface WmSettings
 
   -- Show a notification for a few seconds: a title and a line under it.
   fn notify(title: string, body: string)
+
+  -- What says back to the app that calls it (`WmAppEvents`): its menus'
+  -- items chosen, its notifications answered. Said once; said again, it
+  -- takes the place of the one before.
+  fn listen(events: WmAppEvents)
+
+  -- The menus the bar shows after the app's name while one of its
+  -- windows has the keyboard: File, Edit, View and the like. Said again
+  -- whenever they change (an item comes or goes, or is ticked, or can
+  -- no longer be chosen); none to have only the app's own menu.
+  fn setMenus(menus: table<BarMenu>)
+
+  -- The search agent offering itself (`SearchAgent`): taken from the
+  -- process the system started for it, and from no other.
+  fn offerSearch(agent: SearchAgent)
+
+  -- The search agent's answer to its question `serial`: the files it
+  -- found, best first.
+  async fn found(serial: integer, files: table<FoundFile>)
+
+  -- A notification with buttons under it (`actions`, their words; two
+  -- at most are shown), and a field to answer it in when `reply` is not
+  -- "" (the words on its button, "Reply"). What it is known by when it
+  -- is answered (`WmAppEvents.noticeAnswered`); 0 where it was not shown.
+  fn ask(title: string, body: string, actions: table<string>, reply: string) -> integer
 
   -- Start the app called `name` ("editor", whatever its case), as the
   -- launcher would, with `arguments` for it: the file a file browser was

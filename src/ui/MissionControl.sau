@@ -1,0 +1,358 @@
+-- Mission Control, as a Mac's: the desktop blurred and darkened, every
+-- window of the workspace on screen spread out over it so that none
+-- covers another, and the workspaces in a row along the top.
+--
+--     ┌──────┐ ┌──────┐ ┌──────┐   +
+--     │ ▭ ▭  │ │  ▭   │ │      │          the workspaces, small
+--     └──────┘ └──────┘ └──────┘
+--      Desktop 1 Desktop 2 Desktop 3
+--
+--        ┌──────────┐   ┌──────────┐
+--        │  Files   │   │  Editor  │       the windows, in a grid
+--        └──────────┘   └──────────┘
+--
+-- Coming, each window flies from where it is on the screen to its place
+-- in the grid, as the blur comes up; going, back again. A click on a
+-- window goes to it; on a workspace, to that workspace; anywhere else,
+-- or Escape, or the shortcut again (`Keymap.missionControl`), puts it
+-- away. The pointer over a window rings it and names it under it.
+
+import shine
+from uikit import *
+from wm import Client, Session
+from Palette import Palette
+from Dock import Dock
+from Wallpaper import Wallpaper
+from WindowPicture import WindowPicture
+
+export class MissionControl extends View
+  session: Session
+
+  -- How long it takes to come or go, in seconds.
+  static duration: float = 0.32
+  -- The row of workspaces: how tall it is, how big each is.
+  static strip: float = 132.0
+  static thumbW: float = 150.0
+  static thumbH: float = 94.0
+  -- Round the windows: the margin at the sides, the gap between them,
+  -- and their corners.
+  static side: float = 48.0
+  static gap: float = 36.0
+  static radius: float = 10.0
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    local target = 0.0
+    if session.missionControl then
+      target = 1.0
+    end
+    local at = session.missionReveal
+    if at == target then
+      return
+    end
+    local step = dt / MissionControl.duration
+    if Palette.reduceMotion then
+      step = 1.0
+    end
+    if target > at then
+      at = Math.min(at + step, 1.0)
+    else
+      at = Math.max(at - step, 0.0)
+    end
+    session.missionReveal = at
+    el.markNeedsBuild()
+  end
+
+  -- The windows it spreads out: the workspace's on screen, not tucked
+  -- away in the Dock, top to bottom and left to right as they are.
+  static fn windows(session: Session) -> table<Client>
+    local out: table<Client> = {}
+    for client in session.clients do
+      if client.workspace == session.current and not client.minimised and not client.leaving and client.drawnW > 0.0 then
+        Table.insert(out, client)
+      end
+    end
+    Table.sort(out, fn(a: Client, b: Client) -> boolean
+      if Math.abs(a.drawnY - b.drawnY) > 40.0 then
+        return a.drawnY < b.drawnY
+      end
+      return a.drawnX < b.drawnX
+    end)
+    return out
+  end
+
+  -- How many columns let the windows be drawn largest: each number tried,
+  -- the smallest any window would be in its cell counted.
+  static fn bestColumns(windows: table<Client>, areaW: float, areaH: float) -> integer
+    local count = #windows
+    local best = 1
+    local most = -1.0
+    for columns = 1, count do
+      local rows = Math.ceil((count as float) / (columns as float))
+      local roomW = areaW / (columns as float) - MissionControl.gap
+      local roomH = areaH / (rows as float) - MissionControl.gap - 24.0
+      local least = 1.0
+      for client in windows do
+        local k = Math.min(Math.min(roomW / client.drawnW, roomH / client.drawnH), 1.0)
+        least = Math.min(least, k)
+      end
+      if least > most + 0.001 then
+        most = least
+        best = columns
+      end
+    end
+    return best
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local t = session.missionReveal
+    if t <= 0.0 and not session.missionControl then
+      return Spacer()
+    end
+    -- Quick at first and settling, both ways.
+    local e = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
+    local w, h = Window.getSize()
+    local sw = Display.toLogical(w as float)
+    local sh = Display.toLogical(h as float)
+    local hover = (context.data().scratch.hover as integer?) ?? 0
+
+    local away = fn()
+      session.closeMission()
+    end
+    local glass = Backdrop(
+      child: Spacer(),
+      blur: Palette.launcherBlur * e,
+      saturation: Palette.glassSaturation,
+      tint: Color(0.0, 0.0, 0.0, 0.38 * e)
+    )
+    -- The wallpaper under the glass: the windows themselves are hidden
+    -- (their pictures are what fly), so it reads the same where the
+    -- glass cannot blur.
+    local behind = ZStack(children: {
+      Spacer(),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Wallpaper(child: Spacer())),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: glass),
+    }).opacity(e)
+    local layers: table<View> = {
+      Spacer(),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: GestureArea(child: behind, onTap: away)),
+    }
+
+    -- The windows, each from where it is to its place in the grid.
+    local windows = MissionControl.windows(session)
+    local count = #windows
+    if count > 0 then
+      local top = MissionControl.strip + 12.0
+      local foot = Dock.height + 24.0
+      local areaW = sw - MissionControl.side * 2.0
+      local areaH = sh - top - foot
+      -- As many columns as let the windows be largest.
+      local columns = MissionControl.bestColumns(windows, areaW, areaH)
+      local rows = Math.ceil((count as float) / (columns as float))
+      local cellW = areaW / (columns as float)
+      local cellH = areaH / (rows as float)
+      local scratch = context.data().scratch
+      for i = 1, count do
+        local client = windows[i]
+        local row = (i - 1) / columns
+        local column = (i - 1) % columns
+        -- The last row, short, is in the middle.
+        local inRow = columns
+        if row == rows - 1 then
+          inRow = count - (rows - 1) * columns
+        end
+        local shift = ((columns - inRow) as float) * cellW / 2.0
+        local roomW = cellW - MissionControl.gap
+        local roomH = cellH - MissionControl.gap - 24.0
+        local k = Math.min(Math.min(roomW / client.drawnW, roomH / client.drawnH), 1.0)
+        local gw = client.drawnW * k
+        local gh = client.drawnH * k
+        local gx = MissionControl.side + shift + (column as float) * cellW + (cellW - gw) / 2.0
+        local gy = top + (row as float) * cellH + (cellH - 24.0 - gh) / 2.0
+        local x = client.drawnX + (gx - client.drawnX) * e
+        local y = client.drawnY + (gy - client.drawnY) * e
+        local ww = client.drawnW + (gw - client.drawnW) * e
+        local wh = client.drawnH + (gh - client.drawnH) * e
+        local lit = hover == client.id and session.missionControl
+        local id = client.id
+        local picked = client
+        local face = MissionWindow(client, session.appName(client), lit, e)
+        local area = GestureArea(child: face, onTap: fn()
+          session.missionPick(picked)
+        end, onHover: fn(over: boolean)
+          if over then
+            scratch.hover = id
+          elseif ((scratch.hover as integer?) ?? 0) == id then
+            scratch.hover = 0
+          end
+          context.markNeedsBuild()
+        end)
+        Table.insert(layers, Positioned(left: x, top: y, width: ww, height: wh, child: area))
+      end
+    end
+
+    -- The workspaces, coming down from above the screen.
+    Table.insert(layers, Positioned(
+      left: 0.0,
+      right: 0.0,
+      top: -MissionControl.strip * (1.0 - e),
+      height: MissionControl.strip,
+      child: MissionControl.spaces(session, sw, sh).opacity(e)
+    ))
+    return ZStack(children: layers)
+  end
+
+  -- The row of workspaces: each in use, small, with its windows on it,
+  -- the one on screen ringed; and + for an empty one.
+  static fn spaces(session: Session, sw: float, sh: float) -> View
+    local items: table<View> = {Spacer().expanded()}
+    local k = MissionControl.thumbW / sw
+    local next = 0
+    for workspace in session.workspaces do
+      local number = workspace.number
+      local shown = number == session.current
+      if shown or not workspace.isEmpty() then
+        local inside: table<View> = {
+          Spacer(),
+          Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Wallpaper(child: Spacer())),
+        }
+        for client in session.clients do
+          if client.workspace == number and not client.minimised and client.drawnW > 0.0 then
+            Table.insert(inside, Positioned(
+              left: client.drawnX * k,
+              top: client.drawnY * k,
+              width: client.drawnW * k,
+              height: client.drawnH * k,
+              child: WindowPicture(client, radius: 2.0, key: "space" .. tostring(client.id))
+            ))
+          end
+        end
+        local thumb = Clip(child: ZStack(children: inside)).frame(width: MissionControl.thumbW, height: MissionControl.thumbH)
+        local ring = Color(1.0, 1.0, 1.0, 0.25)
+        if shown then
+          ring = Palette.accent
+        end
+        local framed = thumb.padding(2.5).background(ring, radius: 8.0)
+        local name = Text("Desktop " .. tostring(number)).font(12.0).foregroundStyle(Palette.text)
+        local go = fn()
+          session.closeMission()
+          session.show(number)
+        end
+        Table.insert(items, GestureArea(child: VStack(alignment: StackAlignment.Center, spacing: 6.0, sizing: StackSize.Fit, children: {framed, name}), onTap: go))
+      elseif next == 0 then
+        next = number
+      end
+    end
+    -- A new workspace: the first empty one.
+    if next != 0 then
+      local plus = Text("+").font(26.0).foregroundStyle(Palette.text)
+        .centered()
+        .frame(width: 54.0, height: MissionControl.thumbH)
+        .background(Color(1.0, 1.0, 1.0, 0.14), radius: 8.0)
+      local number = next
+      Table.insert(items, GestureArea(child: plus, onTap: fn()
+        session.closeMission()
+        session.show(number)
+      end))
+    end
+    Table.insert(items, Spacer().expanded())
+    return HStack(alignment: StackAlignment.Center, spacing: 18.0, children: items)
+      .padding(insets: EdgeInsets(left: 0.0, top: 14.0, right: 0.0, bottom: 0.0))
+  end
+end
+
+-- One window in Mission Control: its title bar and its picture, as much
+-- smaller as the window is, ringed and named under it when the pointer
+-- is on it.
+class MissionWindow extends View
+  client: Client
+  name: string
+  lit: boolean
+  shown: float
+
+  -- Its picture, and its name while it is lit.
+  parts: table<View>
+
+  fn init(client: Client, name: string, lit: boolean, shown: float)
+    self.super(nil)
+    self.client = client
+    self.name = name
+    self.lit = lit
+    self.shown = shown
+    self.parts = {
+      WindowPicture(client, radius: MissionControl.radius, key: "mission" .. tostring(client.id)),
+    }
+    if lit then
+      local label = Text(name, style: TextStyle(Palette.text, 13.0, Palette.boldFace()))
+        .padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0))
+        .background(Color(0.0, 0.0, 0.0, 0.55), radius: 8.0)
+      Table.insert(self.parts, label)
+    end
+  end
+
+  fn childViews() -> table<View>
+    return self.parts
+  end
+
+  -- How tall its title bar is, at the size it is drawn.
+  fn titleIn(width: float) -> float
+    if self.client.drawnW <= 0.0 then
+      return 0.0
+    end
+    return Palette.titleHeight * width / self.client.drawnW
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local size = constraints.biggest()
+    local title = self.titleIn(size.width)
+    for i = 1, el.childCount() do
+      local child: Element? = el.childAt(i)
+      if child != nil then
+        if i == 1 then
+          local high = Math.max(size.height - title, 0.0)
+          child!.layout(Constraints(size.width, size.width, high, high))
+          child!.offset = Offset(0.0, title)
+        else
+          local got = child!.layout(Constraints(0.0, size.width + 200.0, 0.0, 40.0))
+          child!.offset = Offset((size.width - got.width) / 2.0, size.height + 8.0)
+        end
+      end
+    end
+    return size
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local w = el.size.width
+    local h = el.size.height
+    local r = MissionControl.radius
+    local title = self.titleIn(w)
+    -- A soft shadow under it, as it lifts off the desktop.
+    Graphics.setColor(0.0, 0.0, 0.0, 0.25 * self.shown)
+    Graphics.rectangle("fill", x + 2.0, y + 6.0, w - 4.0, h, r)
+    -- The title bar, and its three buttons' places, grey.
+    Palette.titleFill(false).apply()
+    Graphics.rectangle("fill", x, y, w, Math.min(title + r, h), r)
+    local dot = title * 0.22
+    Graphics.setColor(1.0, 1.0, 1.0, 0.25)
+    for i = 0, 2 do
+      Graphics.circle("fill", x + title * 0.55 + (i as float) * dot * 3.0, y + title / 2.0, dot)
+    end
+    el.paintChildren(x, y)
+    if self.lit then
+      Palette.accent.apply()
+      Graphics.setLineWidth(3.0)
+      Graphics.rectangle("line", x - 1.5, y - 1.5, w + 3.0, h + 3.0, r + 1.5)
+      Graphics.setLineWidth(1.0)
+    end
+  end
+end

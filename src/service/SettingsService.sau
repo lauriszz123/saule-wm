@@ -11,7 +11,7 @@
 
 import shine
 from uikit import Color, Date, Display
-from "wmapi" import BluetoothDevice, MachineInfo, Presets, SoundOutput, StorageReport, SystemInfo, SystemLook, Fonts, WifiNetwork, WmOptions, WmService, WmSettings
+from "wmapi" import BarMenu, BarMenuItem, FoundFile, SearchAgent, WmAppEvents, BluetoothDevice, MachineInfo, Presets, SoundOutput, StorageReport, SystemInfo, SystemLook, Fonts, WifiNetwork, WmOptions, WmService, WmSettings
 from wm import Alerts, AppInfo, Hardware, Keymap, Launcher, Layouts, Machine, Pointer, Power, Program, Session, Split, System, Zones
 from ui import Clock, Dock, Palette
 from log import Logger
@@ -55,6 +55,19 @@ export class SettingsService implements WmSettings
         session.lookChanged = false
         Preferences.saveSoon(service.current())
       end
+      -- Light or dark, switched in a tablet's Control Centre: applied as
+      -- Settings would, every app following, and saved.
+      if session.appearanceAsked != "" then
+        local options = service.current()
+        options.appearance = session.appearanceAsked
+        session.appearanceAsked = ""
+        service.apply(options)
+      end
+      -- And the home screen as arranged on it.
+      if session.homeChanged then
+        session.homeChanged = false
+        Preferences.saveSoon(service.current())
+      end
       -- So is the Dock as it was arranged in it.
       if session.dockChanged then
         session.dockChanged = false
@@ -69,6 +82,13 @@ export class SettingsService implements WmSettings
       -- The Dock as it was arranged, read once: it is arranged in the
       -- Dock, not in Settings, whose copy of it may be older.
       session.dockOrder = SettingsService.names(saved!.dockApps)
+      session.homePages = {}
+      for page in String.split(saved!.homeApps, "|") do
+        local names = SettingsService.names(page)
+        if #names > 0 then
+          Table.insert(session.homePages, names)
+        end
+      end
       if saved!.dockKept == "-" then
         session.dockKept = {}
       elseif saved!.dockKept != "" then
@@ -179,6 +199,11 @@ export class SettingsService implements WmSettings
     options.dockAutohide = Dock.autohide
     options.minimiseIntoApp = Dock.intoApp
     options.dockApps = String.join(",", self.session.dockOrder)
+    local pages: table<string> = {}
+    for page in self.session.homePages do
+      Table.insert(pages, String.join(",", page))
+    end
+    options.homeApps = String.join("|", pages)
     options.dockKept = String.join(",", self.session.dockKept)
     if options.dockKept == "" then
       options.dockKept = "-"
@@ -717,6 +742,85 @@ export class SettingsService implements WmSettings
       end
     end
     self.session.notify(heading, String.sub(String.trim(body), 1, 160), app)
+  end
+
+  -- The app calling, by its process, and the name it was started as
+  -- ("" where it is not known).
+  fn caller() -> (integer, string)
+    local pid = Looper.callerPid()
+    if pid == nil then
+      return 0, ""
+    end
+    local program = Launcher.programOf(pid!)
+    if program != nil then
+      return pid!, program!.name
+    end
+    return pid!, ""
+  end
+
+  fn offerSearch(agent: SearchAgent)
+    local pid, app = self.caller()
+    if pid != 0 then
+      self.session.offerSearch(pid, agent)
+    end
+  end
+
+  fn found(serial: integer, files: table<FoundFile>)
+    local pid, app = self.caller()
+    if pid != 0 then
+      self.session.filesFound(pid, serial, files)
+    end
+  end
+
+  fn listen(events: WmAppEvents)
+    local pid, app = self.caller()
+    if pid != 0 then
+      self.session.listenTo(pid, events)
+    end
+  end
+
+  -- Menus from another process, kept to a sensible size: a dozen menus,
+  -- forty items each, their words cut short.
+  fn setMenus(menus: table<BarMenu>)
+    local pid, app = self.caller()
+    if pid == 0 then
+      return
+    end
+    local kept: table<BarMenu> = {}
+    for menu in menus do
+      if #kept < 12 and String.trim(menu.title) != "" then
+        local items: table<BarMenuItem> = {}
+        for item in menu.items do
+          if #items < 40 then
+            Table.insert(items, BarMenuItem.of(
+              String.sub(item.id, 1, 80),
+              String.sub(item.title, 1, 60),
+              String.sub(item.keys, 1, 40),
+              item.enabled,
+              item.checked
+            ))
+          end
+        end
+        Table.insert(kept, BarMenu.of(String.sub(String.trim(menu.title), 1, 24), items))
+      end
+    end
+    self.session.setMenus(pid, kept)
+  end
+
+  fn ask(title: string, body: string, actions: table<string>, reply: string) -> integer
+    local heading = String.sub(String.trim(title), 1, 60)
+    local pid, app = self.caller()
+    if heading == "" or pid == 0 then
+      return 0
+    end
+    local words: table<string> = {}
+    for action in actions do
+      local word = String.sub(String.trim(action), 1, 20)
+      if #words < 2 and word != "" and word != "reply" then
+        Table.insert(words, word)
+      end
+    end
+    return self.session.ask(heading, String.sub(String.trim(body), 1, 160), app, pid, words, String.sub(String.trim(reply), 1, 20))
   end
 
   -- One app asking for another: a file browser for the editor, with the

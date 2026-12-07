@@ -1,16 +1,23 @@
 -- The launcher (Super+Space), after the Mac's Spotlight: a search bar a
 -- little way down the screen, over everything. Typing lists what it finds
--- under it (`Search`): the answer to a sum, the apps, the parts of
--- Settings, and a search through the files. Up and Down pick one, Enter or
--- a click opens it, and Escape or a click anywhere else closes it.
+-- under it (`Search`): the answer to a sum or a conversion, the apps, the
+-- parts of Settings, and the files the search agent found. Up and Down
+-- pick one, Enter or a click opens it, and Escape or a click anywhere
+-- else closes it. Beside the list, a look at the one picked, as a Mac's
+-- has: an app's icon, a sum worked out, a file's first lines.
 --
---   ╭──────────────────────────────────────────╮
---   │ 🔍  ter                                   │
---   │ ──────────────────────────────────────── │
---   │ ▣  Terminal                               │
---   │ ▣  Text Editor                            │
---   ╰──────────────────────────────────────────╯
+--   ╭────────────────────────────────────────────────────────────╮
+--   │ 🔍  meet                                                    │
+--   │ ────────────────────────────────────────────────────────── │
+--   │ ▣  notes.txt          Plain Text │         ▣               │
+--   │ ▣  meeting.png         PNG Image │       notes.txt          │
+--   │ ▣  Search Files for “meet”       │   Kind  Plain Text       │
+--   │                                  │   Where ~/Documents      │
+--   │                                  │   Shopping list…         │
+--   ╰────────────────────────────────────────────────────────────╯
 --
+-- The files are asked for once typing pauses (`pause`): the agent looks
+-- through the disk, which is not worth doing for every letter.
 -- What was typed and which app is picked belong to this view, not to the
 -- session: closing the launcher forgets them, as Spotlight does.
 
@@ -24,9 +31,39 @@ from SearchGlyph import SearchGlyph
 export class LauncherView extends View
   session: Session
 
+  -- How long typing has to stop before the files are asked for, in
+  -- seconds; how wide the card is with the look beside the list, and how
+  -- tall the list is then.
+  static pause: float = 0.15
+  static wide: float = 780.0
+  static listWidth: float = 330.0
+  static tall: float = 330.0
+  static rows: integer = 8
+
   fn init(session: Session, key: string? = nil)
     self.super(key)
     self.session = session
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Ask for the files once what is typed has stayed the same a moment.
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local typed = (bag.typed as string?) ?? ""
+    if typed != ((bag.waited as string?) ?? "") then
+      bag.waited = typed
+      bag.still = 0.0
+      return
+    end
+    local still = ((bag.still as float?) ?? 0.0) + dt
+    bag.still = still
+    if still >= LauncherView.pause and typed != ((bag.asked as string?) ?? "") then
+      bag.asked = typed
+      self.session.findFiles(typed)
+    end
   end
 
   fn body(context: BuildContext) -> View
@@ -35,6 +72,7 @@ export class LauncherView extends View
     local picked = context.state("picked", 1)
 
     local typed = String.trim(query.text())
+    context.data().scratch.typed = typed
     local matches = session.found(typed)
     local count = #matches
     local index = Math.clamp(picked.int(1), 1, Math.max(count, 1))
@@ -73,9 +111,23 @@ export class LauncherView extends View
         height: Palette.launcherRadius * 2.0
       ),
     }
-    if typed != "" then
+    -- With something found, the list and the look at the one picked
+    -- side by side; with nothing, only the list's word saying so.
+    local width = Palette.launcherWidth
+    if typed != "" and count > 0 then
+      width = LauncherView.wide
       Table.insert(column, LauncherView.divider())
-      Table.insert(column, LauncherView.results(matches, index, typed, launch))
+      local list = LauncherView.results(matches, index, typed, launch, LauncherView.rows)
+      local line = Spacer().frame(width: 1.0).background(Palette.launcherOutline)
+      local beside = HStack(alignment: StackAlignment.Fill) do
+        list.frame(width: LauncherView.listWidth)
+        line.padding(insets: EdgeInsets.symmetric(vertical: 12.0))
+        LauncherView.look(matches[index]).expanded()
+      end
+      Table.insert(column, beside.frame(height: LauncherView.tall))
+    elseif typed != "" then
+      Table.insert(column, LauncherView.divider())
+      Table.insert(column, LauncherView.results(matches, index, typed, launch, Palette.launcherRows))
     end
 
     local fill = StackAlignment.Fill
@@ -118,9 +170,7 @@ export class LauncherView extends View
     local held = GestureArea(child: card, onTap: nothing)
     local placed = VStack(alignment: StackAlignment.Center) do
       Spacer().frame(height: Palette.launcherTop)
-      KeyboardListener(onKeyDown: keys, child: held).frame(
-        width: Palette.launcherWidth
-      )
+      KeyboardListener(onKeyDown: keys, child: held).frame(width: width)
       Spacer()
     end
 
@@ -143,7 +193,8 @@ export class LauncherView extends View
     matches: table<SearchHit>,
     index: integer,
     typed: string,
-    launch: ValueChanged<integer>
+    launch: ValueChanged<integer>,
+    most: integer
   ) -> View
     local rows: table<View> = {}
     local count = #matches
@@ -154,8 +205,8 @@ export class LauncherView extends View
       Table.insert(rows, none.padding(insets: EdgeInsets.all(12.0)))
     end
 
-    local first = Math.max(index - Palette.launcherRows + 1, 1)
-    local last = Math.min(first + Palette.launcherRows - 1, count)
+    local first = Math.max(index - most + 1, 1)
+    local last = Math.min(first + most - 1, count)
     for i = first, last do
       local row = LauncherRow(matches[i], i == index, fn()
         launch(i)
@@ -169,5 +220,77 @@ export class LauncherView extends View
     local list = VStack(alignment: fill, spacing: 2.0, children: rows)
     local inset = EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0)
     return list.padding(insets: inset)
+  end
+
+  -- A look at `hit`, beside the list: its picture large and its name
+  -- under it, then what there is to say of it.
+  static fn look(hit: SearchHit) -> View
+    local parts: table<View> = {Spacer().frame(height: 22.0)}
+    if hit.kind == "sum" then
+      return LauncherView.sum(hit)
+    end
+    Table.insert(parts, LauncherRow.icon(hit, 64.0).centered())
+    Table.insert(parts, Spacer().frame(height: 10.0))
+    local title = Text(hit.title, style: TextStyle(Palette.text, 17.0, Palette.boldFace()))
+    Table.insert(parts, title.lineLimit(2).centered())
+    Table.insert(parts, Text(hit.detail).font(12.0).foregroundStyle(Palette.dimText).centered())
+
+    local file = hit.file
+    if file != nil then
+      Table.insert(parts, Spacer().frame(height: 12.0))
+      Table.insert(parts, LauncherView.divider())
+      Table.insert(parts, Spacer().frame(height: 8.0))
+      Table.insert(parts, LauncherView.fact("Where", file!.place))
+      if file!.size != "" then
+        Table.insert(parts, LauncherView.fact("Size", file!.size))
+      end
+      if file!.modified != "" then
+        Table.insert(parts, LauncherView.fact("Modified", file!.modified))
+      end
+      -- The line it was found by, lit; then its first lines.
+      if file!.line != "" then
+        Table.insert(parts, Spacer().frame(height: 8.0))
+        local line = Text(file!.line).font(12.0).foregroundStyle(Palette.text).lineLimit(2)
+        Table.insert(parts, line.padding(insets: EdgeInsets.symmetric(horizontal: 8.0, vertical: 5.0))
+          .background(Palette.accent.withAlpha(0.35), 6.0)
+          .padding(insets: EdgeInsets.symmetric(horizontal: 16.0)))
+      end
+      if file!.preview != "" then
+        Table.insert(parts, Spacer().frame(height: 8.0))
+        local shown = Text(file!.preview).font(11.5).foregroundStyle(Palette.dimText).lineLimit(9)
+        Table.insert(parts, shown.padding(insets: EdgeInsets.symmetric(horizontal: 20.0)))
+      end
+    end
+    Table.insert(parts, Spacer())
+    return Clip(child: VStack(alignment: StackAlignment.Fill, spacing: 2.0, children: parts))
+  end
+
+  -- A sum, or a conversion: what was typed, and the answer large under
+  -- it.
+  static fn sum(hit: SearchHit) -> View
+    local asked = Text(hit.typed).font(15.0).foregroundStyle(Palette.dimText).lineLimit(2)
+    local answer = Text(hit.title, style: TextStyle(Palette.text, 30.0, Palette.boldFace())).lineLimit(2)
+    local said = Text(hit.detail).font(12.0).foregroundStyle(Palette.dimText)
+    return VStack(alignment: StackAlignment.Center) do
+      Spacer().expanded()
+      show(asked.centered())
+      Spacer().frame(height: 6.0)
+      show(answer.centered())
+      Spacer().frame(height: 10.0)
+      show(said.centered())
+      Spacer().expanded()
+    end.padding(insets: EdgeInsets.symmetric(horizontal: 16.0))
+  end
+
+  -- One thing said of a file: what, on the right of a middle line, and
+  -- its value on the left of it, as a Mac's Get Info has them.
+  static fn fact(name: string, value: string) -> View
+    return HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      HStack(alignment: StackAlignment.Center) do
+        Spacer().expanded()
+        Text(name).font(12.0).foregroundStyle(Palette.dimText)
+      end.frame(width: 110.0)
+      Text(value).font(12.0).foregroundStyle(Palette.text).lineLimit(1).expanded()
+    end.padding(insets: EdgeInsets.symmetric(horizontal: 12.0))
   end
 end

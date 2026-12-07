@@ -12,6 +12,7 @@ import shine
 from uikit import *
 from wm import Session
 from Palette import Palette
+from Pressable import Pressable
 
 export class TouchKeyboard extends View
   session: Session
@@ -180,7 +181,7 @@ export class TouchKeyboard extends View
       face = Palette.accent
     end
     local text = Text(label).font(18.0).foregroundStyle(Palette.text).centered()
-    return GestureArea(child: text.background(face, 6.0), onTap: tapped).expanded(weight: weight)
+    return Pressable(text.background(face, 6.0), onTap: tapped, shrink: 0.96, radius: 6.0).expanded(weight: weight)
   end
 
   static fn wide(label: string, weight: integer, lit: boolean, tapped: Action) -> View

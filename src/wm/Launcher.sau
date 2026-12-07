@@ -332,12 +332,66 @@ export class Launcher
     for line in String.split(text, "\n") do
       local parts = String.split(line, "\t")
       local id = Launcher.meant(parts[1] ?? "")
+      -- The search agent, which init lists as an app of its own.
+      if id == "search" and #parts >= 3 then
+        Launcher.heardSearch((parts[2] as integer?) ?? 0, parts[3])
+        continue
+      end
       local program: Program? = Launcher.askedFor[id]
       if program != nil and #parts >= 3 then
         local pid = (parts[2] as integer?) ?? 0
         Launcher.heard(id, program!, pid, parts[3], Launcher.meant(parts[4] ?? ""))
       end
     end
+  end
+
+  -- The search agent's process, while it runs (0 otherwise): Spotlight's
+  -- reader of the person's files (saule-linux's `agents/search`), started
+  -- as the person by init, or here when nested. Its offer is taken from
+  -- this process only (`Session.offerSearch`).
+  static searchPid: integer = 0
+  static local searchAskedAt: float = -100.0
+  static local searchSaidAt: float = -200.0
+  static searchProgram: string = "/bin/saule-search"
+
+  -- Start the search agent, unless it runs or was asked for a moment ago.
+  static fn startSearch() -> nil
+    if Launcher.searchPid != 0 or Os.clock() - Launcher.searchAskedAt < 10.0 then
+      return
+    end
+    Launcher.searchAskedAt = Os.clock()
+    if Launcher.asking != nil then
+      Launcher.send("search")
+      return
+    end
+    local path = Os.getenv("SAULE_SEARCH") ?? Launcher.searchProgram
+    if not Os.exists(path) then
+      return
+    end
+    local process = Os.spawn(path, {})
+    if process != nil then
+      Table.insert(Launcher.running, process!)
+      Launcher.searchPid = process!.pid()
+      Launcher.log.info("search agent started", {pid: Launcher.searchPid})
+    end
+  end
+
+  -- What init said of the search agent.
+  static fn heardSearch(pid: integer, stands: string) -> nil
+    if stands == "running" then
+      if Launcher.searchPid != pid then
+        Launcher.searchPid = pid
+        Launcher.log.info("search agent started", {pid: pid})
+      end
+      return
+    end
+    -- Said once: the answer lists it until init has forgotten it.
+    if Launcher.searchPid != 0 or Launcher.searchAskedAt > Launcher.searchSaidAt then
+      Launcher.searchSaidAt = Launcher.searchAskedAt
+      Launcher.log.info("search agent ended", {stands: stands})
+      Launcher.send("forget\tsearch")
+    end
+    Launcher.searchPid = 0
   end
 
   -- What init said of the app asked for as `id`.
@@ -410,6 +464,9 @@ export class Launcher
         -- Ended already, so this does not wait. Not 0: it gave up with
         -- an error, or (-1) the system ended it.
         local code = process.wait()
+        if process.pid() == Launcher.searchPid then
+          Launcher.searchPid = 0
+        end
         local program: Program? = Launcher.started[process.pid()]
         if code != 0 and program != nil and not Launcher.asked(code) then
           Launcher.log.warn("app failed", {name: program!.name, pid: process.pid(), code: code})

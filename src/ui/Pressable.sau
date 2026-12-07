@@ -1,0 +1,225 @@
+-- Something to tap that answers the finger as Apple's do: held, it sinks
+-- a little (smaller, and dimmed where `radius` says its shape), and let
+-- go it springs back up, a touch past its size and home again. A
+-- `GestureArea` with the same callbacks, which it is built on.
+--
+--   Pressable(icon, onTap: open)
+--   Pressable(module, onTap: toggle, shrink: 0.94, radius: 20.0)
+
+import shine
+from uikit import *
+from Palette import Palette
+
+export class Pressable extends View
+  child: View
+  onTap: Action?
+  onTapDown: Action?
+  onTapUp: Action?
+  onTapAt: PointAction?
+  onDragTo: PointAction?
+  onHover: ValueChanged<boolean>?
+  onSecondaryTap: Action?
+  -- Held still this long (`holdFor` seconds): instead of a tap, as a
+  -- press and hold on an iPad opens more.
+  onHold: Action?
+  holdFor: float
+  -- How small it gets held, and the corners of the shade over it (nil:
+  -- no shade, only smaller).
+  shrink: float
+  radius: float?
+
+  fn init(
+    child: View,
+    onTap: Action? = nil,
+    onTapDown: Action? = nil,
+    onTapUp: Action? = nil,
+    onTapAt: PointAction? = nil,
+    onDragTo: PointAction? = nil,
+    onHover: ValueChanged<boolean>? = nil,
+    onSecondaryTap: Action? = nil,
+    onHold: Action? = nil,
+    holdFor: float = 0.45,
+    shrink: float = 0.94,
+    radius: float? = nil,
+    key: string? = nil
+  )
+    self.super(key)
+    self.child = claimed(child) ?? child
+    self.onTap = onTap
+    self.onTapDown = onTapDown
+    self.onTapUp = onTapUp
+    self.onTapAt = onTapAt
+    self.onDragTo = onDragTo
+    self.onHover = onHover
+    self.onSecondaryTap = onSecondaryTap
+    self.onHold = onHold
+    self.holdFor = holdFor
+    self.shrink = shrink
+    self.radius = radius
+  end
+
+  fn body(context: BuildContext) -> View
+    -- Whether the finger is down, kept on the element: the view is built
+    -- again under the finger, and what it shows springs from where it was.
+    local held = context.data().scratch
+    local down = self.onTapDown
+    local up = self.onTapUp
+    local tap = self.onTap
+    local face = PressFace(self.child, held, self.shrink, self.radius, hold: self.onHold, holdFor: self.holdFor)
+    return GestureArea(
+      child: face,
+      onTap: fn()
+        -- Held till its hold came, it was not a tap.
+        if (held.fired as boolean?) ?? false then
+          return
+        end
+        if tap != nil then
+          tap!()
+        end
+      end,
+      onTapDown: fn()
+        held.down = true
+        held.fired = false
+        held.heldFor = 0.0
+        if down != nil then
+          down!()
+        end
+      end,
+      onTapUp: fn()
+        held.down = false
+        if up != nil then
+          up!()
+        end
+      end,
+      onTapAt: self.onTapAt,
+      onDragTo: self.onDragTo,
+      onHover: self.onHover,
+      onSecondaryTap: self.onSecondaryTap
+    )
+  end
+end
+
+-- What a `Pressable` shows: its child, drawn smaller about its middle as
+-- far as it is pressed. Pressed goes in quickly and comes back on a
+-- spring. A view that follows the finger itself (`HomeTile`, `DockApp`)
+-- uses it alone, with its own field for held.
+export class PressFace extends View
+  child: View
+  held: table<string, any>
+  shrink: float
+  radius: float?
+  -- Which of `held`'s fields says it is held.
+  flag: string
+  -- Done once held still `holdFor` seconds (`Pressable.onHold`).
+  hold: Action?
+  holdFor: float
+
+  -- How quickly it sinks, and the spring it comes back on: how stiff,
+  -- and how much each swing is damped.
+  static sink: float = 30.0
+  static stiffness: float = 520.0
+  static damping: float = 26.0
+
+  fn init(
+    child: View,
+    held: table<string, any>,
+    shrink: float,
+    radius: float?,
+    flag: string = "down",
+    hold: Action? = nil,
+    holdFor: float = 0.45,
+    key: string? = nil
+  )
+    self.super(key)
+    self.hold = hold
+    self.holdFor = holdFor
+    self.child = child
+    self.held = held
+    self.shrink = shrink
+    self.radius = radius
+    self.flag = flag
+  end
+
+  fn body(context: BuildContext) -> View
+    return self.child
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local state = el.data.scratch
+    local at = (state.at as float?) ?? 0.0
+    local speed = (state.speed as float?) ?? 0.0
+    local down = (self.held[self.flag] as boolean?) ?? false
+    if down and self.hold != nil and not ((self.held.fired as boolean?) ?? false) then
+      local since = ((self.held.heldFor as float?) ?? 0.0) + dt
+      self.held.heldFor = since
+      if since >= self.holdFor then
+        self.held.fired = true
+        self.held[self.flag] = false
+        self.hold!()
+        return
+      end
+    end
+    if Palette.reduceMotion then
+      local next = 0.0
+      if down then
+        next = 1.0
+      end
+      if next != at then
+        state.at = next
+        el.markNeedsPaint()
+      end
+      return
+    end
+    if down then
+      local next = at + (1.0 - at) * Math.min(dt * PressFace.sink, 1.0)
+      if Math.abs(next - at) > 0.0005 then
+        state.at = next
+        state.speed = 0.0
+        el.markNeedsPaint()
+      end
+      return
+    end
+    if at == 0.0 and speed == 0.0 then
+      return
+    end
+    -- Let go: a spring back to 0, which overshoots a little (it grows a
+    -- touch past its size) and settles.
+    local step = Math.min(dt, 1.0 / 30.0)
+    speed += (-PressFace.stiffness * at - PressFace.damping * speed) * step
+    at += speed * step
+    if Math.abs(at) < 0.002 and Math.abs(speed) < 0.02 then
+      at = 0.0
+      speed = 0.0
+    end
+    state.at = at
+    state.speed = speed
+    el.markNeedsPaint()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local at = (el.data.scratch.at as float?) ?? 0.0
+    if at == 0.0 then
+      el.paintChildren(x, y)
+      return
+    end
+    local w = el.size.width
+    local h = el.size.height
+    local k = 1.0 - (1.0 - self.shrink) * at
+    local cx = x + w / 2.0
+    local cy = y + h / 2.0
+    Graphics.push()
+    Graphics.translate(cx, cy)
+    Graphics.scale(k, k)
+    Graphics.translate(-cx, -cy)
+    el.paintChildren(x, y)
+    if self.radius != nil and at > 0.0 then
+      Graphics.setColor(0.0, 0.0, 0.0, 0.22 * Math.clamp(at, 0.0, 1.0))
+      Graphics.rectangle("fill", x, y, w, h, self.radius!)
+    end
+    Graphics.pop()
+  end
+end

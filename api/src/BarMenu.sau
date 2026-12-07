@@ -1,0 +1,60 @@
+-- A menu an app gives the bar, after its name, as a Mac's app has File,
+-- Edit and View there (`WmApp.menus`): its title and its items. An item
+-- chosen is sent back to the app by its `id`.
+--
+--   BarMenu.of("File", {
+--     BarMenuItem.of("new", "New", "ctrl+n"),
+--     BarMenuItem.of("open", "Open…", "ctrl+o"),
+--     BarMenuItem.separator(),
+--     BarMenuItem.of("save", "Save", "ctrl+s", enabled: changed),
+--   })
+
+export class BarMenuItem
+  -- What the app knows it by; "" for a line between groups of items.
+  id: string = ""
+  title: string = ""
+
+  -- Its shortcut, written as Settings writes them ("ctrl+shift+s"),
+  -- shown at its right; "" for none. Only shown: the app still sees the
+  -- keys themselves, as ever.
+  keys: string = ""
+
+  -- Faint, and not chosen, when false.
+  enabled: boolean = true
+
+  -- A tick before it: the one of a group in force ("Wrap Lines").
+  checked: boolean = false
+
+  static fn of(
+    id: string,
+    title: string,
+    keys: string = "",
+    enabled: boolean = true,
+    checked: boolean = false
+  ) -> BarMenuItem
+    local item = BarMenuItem()
+    item.id = id
+    item.title = title
+    item.keys = keys
+    item.enabled = enabled
+    item.checked = checked
+    return item
+  end
+
+  -- A line between groups of items.
+  static fn separator() -> BarMenuItem
+    return BarMenuItem()
+  end
+end
+
+export class BarMenu
+  title: string = ""
+  items: table<BarMenuItem> = {}
+
+  static fn of(title: string, items: table<BarMenuItem>) -> BarMenu
+    local menu = BarMenu()
+    menu.title = title
+    menu.items = items
+    return menu
+  end
+end

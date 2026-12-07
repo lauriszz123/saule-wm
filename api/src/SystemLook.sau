@@ -42,6 +42,7 @@
 
 import shine
 from uikit import AppLoop, Color, Colors, TextStyle
+from Fonts import Fonts
 
 export class SystemLook
   static name: string = "modern"
@@ -239,11 +240,35 @@ export class SystemLook
 
   static fn useFont(path: string) -> nil
     SystemLook.font = path
-    if path == "" then
-      TextStyle.systemFace = nil
-    else
-      TextStyle.systemFace = path
+    TextStyle.systemFace = SystemLook.face()
+  end
+
+  -- The typeface Saule Linux comes with, where it is installed: Inter,
+  -- drawn for screens, as Apple's San Francisco is. Elsewhere (a program
+  -- run on another system) the engine's own.
+  static standard: string = "/usr/share/fonts/truetype/inter/Inter-Regular.ttf"
+
+  -- The file text is drawn in: the one chosen, else the standard one if
+  -- it is there, else nil for the engine's.
+  static fn face() -> string?
+    if SystemLook.font != "" then
+      return SystemLook.font
     end
+    if Os.exists(SystemLook.standard) then
+      return SystemLook.standard
+    end
+    return nil
+  end
+
+  -- The face for emphasis (a heading, the app's name in the menu bar):
+  -- the system font's semibold, as Apple's interfaces use, else its bold;
+  -- nil where it has neither.
+  static fn strongFace() -> string?
+    local regular = SystemLook.face()
+    if regular == nil then
+      return nil
+    end
+    return Fonts.semiboldOf(regular!) ?? Fonts.boldOf(regular!)
   end
 
   -- Use theme `name`, light or `dark`, with `accent`: for a program that

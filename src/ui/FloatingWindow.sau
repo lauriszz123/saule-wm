@@ -1,5 +1,6 @@
--- A floating window: its title bar over the app's pixels, as one rounded
--- card with an outline and a deep, soft shadow. Dragging the title bar
+-- A floating window (or a tiled one, `tiled`): its title bar over the
+-- app's pixels, as one rounded card with an outline and a deep, soft
+-- shadow. Dragging the title bar
 -- moves it; dragging its bottom right corner resizes it, when its app
 -- lets it be resized.
 --
@@ -12,6 +13,7 @@ from uikit import *
 from wm import Client, Session
 from Palette import Palette
 from ClientWindow import ClientWindow
+from ClientView import ClientView
 from DragArea import DragArea
 from TitleBar import TitleBar
 from WindowDrag import WindowDrag
@@ -22,6 +24,10 @@ from WindowMotion import WindowMotion
 export class FloatingWindow extends View
   client: Client
   session: Session
+  -- In the tiling: the same frame, title bar and buttons, but not moved
+  -- or resized by its edges (the tiling places it), and with only the
+  -- small shadow that fits the gap between windows.
+  tiled: boolean
 
   -- How far into the window its sides and bottom corners can be grabbed
   -- to resize it; and along the top, where the title bar is for moving
@@ -31,17 +37,27 @@ export class FloatingWindow extends View
   static topEdge: float = 3.0
   static topCorner: float = 8.0
 
-  fn init(client: Client, session: Session, key: string? = nil)
+  fn init(client: Client, session: Session, tiled: boolean = false, key: string? = nil)
     self.super(key)
     self.client = client
     self.session = session
+    self.tiled = tiled
   end
 
   fn body(context: BuildContext) -> View
     local client = self.client
     local session = self.session
 
-    local title = TitleBar(client, session, self.drag("arrow", ""))
+    local mover = self.drag("arrow", "")
+    if self.tiled then
+      -- Its title bar only takes the keyboard to it.
+      mover = GestureArea(child: Spacer(), onTapDown: fn()
+        if session.focused != client then
+          session.focus(client)
+        end
+      end)
+    end
+    local title = TitleBar(client, session, mover)
     local bar = title.frame(height: Palette.titleHeight)
     local app = ClientWindow(client, session, decorated: true)
     local window = VStack(alignment: StackAlignment.Fill) do
@@ -52,7 +68,7 @@ export class FloatingWindow extends View
     local layers: table<View> = {
       Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: window),
     }
-    if client.resizable then
+    if client.resizable and not self.tiled then
       -- Each side moves itself, each corner its two sides, with the
       -- pointer saying which. Each is sized, and then placed: a frame
       -- round the placing would be a box of its own at the window's top
@@ -84,7 +100,11 @@ export class FloatingWindow extends View
 
     -- Down past the bar by a corner's height, under the app's square top.
     local focused = self.session.focused == self.client
-    FloatingWindow.shadow(x, y, w, h, focused)
+    if self.tiled then
+      ClientView.shadow(x, y, w, h)
+    else
+      FloatingWindow.shadow(x, y, w, h, focused)
+    end
 
     Palette.titleFill(focused).apply()
     Graphics.rectangle("fill", x, y, w, Palette.titleHeight + r, r)

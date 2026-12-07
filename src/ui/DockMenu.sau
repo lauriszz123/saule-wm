@@ -11,6 +11,8 @@
 --   ─────────────────────
 --   Remove from Dock
 --   ─────────────────────
+--   Edit Home Screen      (held on the home screen)
+--   ─────────────────────
 --   Quit
 
 from uikit import *
@@ -70,6 +72,13 @@ export class DockMenu extends View
       else
         Table.insert(items, DockMenu.item(session, "Keep in Dock", {}, true, fn()
           session.keepInDock(name, true)
+        end))
+      end
+      -- Held on the home screen: its icons can be moved, as an iPad's.
+      if session.onHomeScreen() then
+        Table.insert(items, DockMenu.separator(session))
+        Table.insert(items, DockMenu.item(session, "Edit Home Screen", {}, true, fn()
+          session.editHome(true)
         end))
       end
       if #windows > 0 then

@@ -17,6 +17,7 @@ from uikit import *
 from wm import SearchHit, Session
 from Palette import Palette
 from LauncherRow import LauncherRow
+from LauncherView import LauncherView
 from SearchGlyph import SearchGlyph
 from AppIcon import AppIcon
 from HomeGrid import HomeGrid
@@ -37,6 +38,28 @@ export class TabletSearch extends View
   fn init(session: Session, key: string? = nil)
     self.super(key)
     self.session = session
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- The files are asked of the search agent once typing pauses, as the
+  -- launcher does (`LauncherView.pause`).
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local typed = String.trim(self.session.searchText)
+    if typed != ((bag.waited as string?) ?? "") then
+      bag.waited = typed
+      bag.still = 0.0
+      return
+    end
+    local still = ((bag.still as float?) ?? 0.0) + dt
+    bag.still = still
+    if still >= LauncherView.pause and typed != ((bag.asked as string?) ?? "") then
+      bag.asked = typed
+      self.session.findFiles(typed)
+    end
   end
 
   fn body(context: BuildContext) -> View
@@ -147,7 +170,7 @@ export class TabletSearch extends View
   end
 
   static fn row(session: Session, hit: SearchHit) -> View
-    local icon = LauncherRow.icon(hit)
+    local icon = LauncherRow.icon(hit, 22.0)
     if hit.kind == "app" and hit.program != nil then
       icon = AppIcon(hit.program!.name)
     end

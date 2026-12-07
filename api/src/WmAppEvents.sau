@@ -1,0 +1,16 @@
+-- What the window manager says back to an app (`WmSettings.listen`):
+-- an item of its menus in the bar chosen, a button of one of its
+-- notifications pressed, or an answer typed into one. Neither waits for
+-- the app; `WmApp` answers them between frames.
+
+export extern interface WmAppEvents
+  -- The item of the app's menus (`WmSettings.setMenus`) known as `id`.
+  async fn menuChosen(id: string)
+
+  -- The notification `notice` (as `WmSettings.ask` gave it) answered:
+  -- by the button called `action`, or with `reply` typed into its
+  -- field, `action` then being "reply". "" for `action` when it was
+  -- clicked itself, not a button of it; "dismissed" when it went
+  -- unanswered (its time ran out, or it was sent away).
+  async fn noticeAnswered(notice: integer, action: string, reply: string)
+end

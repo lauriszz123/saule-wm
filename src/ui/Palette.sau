@@ -67,12 +67,10 @@ export class Palette
   static local boldPath: string? = nil
 
   static fn boldFace() -> string?
-    -- The chosen typeface's own bold, where it has one.
-    if SystemLook.font != "" then
-      local bold = Fonts.boldOf(SystemLook.font)
-      if bold != nil then
-        return bold
-      end
+    -- The system typeface's own semibold or bold, where it has one.
+    local strong = SystemLook.strongFace()
+    if strong != nil then
+      return strong
     end
     if not Palette.boldLooked then
       Palette.boldLooked = true

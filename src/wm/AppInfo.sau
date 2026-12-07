@@ -38,6 +38,15 @@ export class Notice
   app: string
   stamp: integer
 
+  -- An app's question (`WmSettings.ask`): the words on its buttons, and
+  -- on the one that opens a field to answer it in ("" for none); the
+  -- process that asked, to be told the answer (0 for none). And the
+  -- pointer is on its card: it stays while it is.
+  actions: table<string>
+  reply: string
+  pid: integer
+  held: boolean
+
   fn init(title: string, body: string, at: float, app: string = "", stamp: integer = 0)
     self.title = title
     self.body = body
@@ -48,5 +57,14 @@ export class Notice
     self.id = Notice.count
     self.leaving = false
     self.leftAt = 0.0
+    self.actions = {}
+    self.reply = ""
+    self.pid = 0
+    self.held = false
+  end
+
+  -- It has buttons, or a field, to answer it with.
+  fn asks() -> boolean
+    return #self.actions > 0 or self.reply != ""
   end
 end

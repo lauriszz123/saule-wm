@@ -1,0 +1,144 @@
+-- A card a finger can push off the screen sideways, as a notification
+-- is on an iPad: it follows the finger to the left (to the right only
+-- a little, held back), and let go past a third of its width it slides
+-- the rest of the way out and is gone (`gone`); short of that it
+-- springs back. A tap that does not move is `tapped`. Moved more up or
+-- down than across, it is left alone.
+--
+--   SwipeAway(card, gone: fn() session.clearHistory(id) end)
+
+import shine
+from uikit import *
+from Palette import Palette
+
+export class SwipeAway extends View
+  child: View
+  gone: Action
+  tapped: Action?
+
+  -- How far a finger moves before it is a swipe, how far across (a share
+  -- of the width) it is let go to be gone, how fast it leaves, and how
+  -- quickly it comes back.
+  static slack: float = 8.0
+  static share: float = 0.35
+  static leave: float = 2600.0
+  static back: float = 16.0
+
+  fn init(child: View, gone: Action, tapped: Action? = nil, key: string? = nil)
+    self.super(key)
+    self.child = claimed(child) ?? child
+    self.gone = gone
+    self.tapped = tapped
+  end
+
+  fn body(context: BuildContext) -> View
+    return self.child
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local scratch = el.data.scratch
+    local offset = (scratch.offset as float?) ?? 0.0
+    if (scratch.leaving as boolean?) ?? false then
+      local w = el.size.width
+      offset -= SwipeAway.leave * dt
+      if Palette.reduceMotion then
+        offset = -w - 40.0
+      end
+      scratch.offset = offset
+      el.markNeedsPaint()
+      if offset <= -w - 40.0 then
+        scratch.leaving = false
+        scratch.left = true
+        self.gone()
+      end
+      return
+    end
+    if ((scratch.down as boolean?) ?? false) or offset == 0.0 or ((scratch.left as boolean?) ?? false) then
+      return
+    end
+    local next = offset * (1.0 - Math.min(dt * SwipeAway.back, 1.0))
+    if Math.abs(next) < 0.5 or Palette.reduceMotion then
+      next = 0.0
+    end
+    scratch.offset = next
+    el.markNeedsPaint()
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local data = el.data
+    local scratch = data.scratch
+    match event.kind
+      case PointerKind.Down then
+        if not inside or not event.isPrimary() or ((scratch.leaving as boolean?) ?? false) then
+          return false
+        end
+        data.dragging = true
+        scratch.down = true
+        scratch.way = ""
+        scratch.fromX = event.x
+        scratch.fromY = event.y
+        return true
+
+      case PointerKind.Move then
+        if not ((scratch.down as boolean?) ?? false) then
+          return false
+        end
+        local dx = event.x - ((scratch.fromX as float?) ?? event.x)
+        local dy = event.y - ((scratch.fromY as float?) ?? event.y)
+        local way = (scratch.way as string?) ?? ""
+        if way == "" then
+          if Math.abs(dx) > SwipeAway.slack and Math.abs(dx) > Math.abs(dy) then
+            way = "across"
+          elseif Math.abs(dy) > SwipeAway.slack then
+            way = "along"
+          end
+          scratch.way = way
+        end
+        if way == "across" then
+          local offset = dx
+          if dx > 0.0 then
+            offset = dx * 0.2
+          end
+          scratch.offset = offset
+          el.markNeedsPaint()
+        end
+        return true
+
+      case PointerKind.Up then
+        if not ((scratch.down as boolean?) ?? false) then
+          return false
+        end
+        scratch.down = false
+        data.dragging = false
+        local way = (scratch.way as string?) ?? ""
+        if way == "across" then
+          local offset = (scratch.offset as float?) ?? 0.0
+          if offset < -el.size.width * SwipeAway.share then
+            scratch.leaving = true
+          end
+        elseif way == "" and inside and self.tapped != nil then
+          self.tapped!()
+        end
+        return true
+
+      case _ then
+        return false
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local offset = (el.data.scratch.offset as float?) ?? 0.0
+    if offset == 0.0 then
+      el.paintChildren(x, y)
+      return
+    end
+    Graphics.push()
+    Graphics.translate(offset, 0.0)
+    el.paintChildren(x, y)
+    Graphics.pop()
+  end
+end

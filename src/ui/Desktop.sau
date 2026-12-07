@@ -9,6 +9,8 @@ from Palette import Palette
 from Wallpaper import Wallpaper
 from StatusBar import StatusBar
 from ClientWindow import ClientWindow
+from FloatingWindow import FloatingWindow
+from MissionControl import MissionControl
 from ClientView import ClientView
 from SplitView import SplitView
 from FloatingLayer import FloatingLayer
@@ -28,7 +30,6 @@ from Dock import Dock, DockReveal
 from HomeGrid import HomeGrid
 from TouchKeyboard import TouchKeyboard
 from TabletSearch import TabletSearch
-from Swipe import Swipe
 from HomeBar import HomeBar
 from AppSwitcher import AppSwitcher
 from TabletApps import TabletApps
@@ -241,9 +242,9 @@ export class Desktop extends View
           Positioned(left: 0.0, top: 0.0, right: 0.0, height: Palette.barHeight, child: StatusBar(session)),
         })
       else
-        local home = Swipe(HomeGrid(session), Desktop.searchSwipe, onSwipe: fn()
+        local home = HomeGrid(session, fn()
           session.openSearch()
-        end)
+        end, key: "homeGrid")
         screen = VStack(alignment: StackAlignment.Fill) do
           StatusBar(session)
           if session.splitPending != nil then
@@ -285,6 +286,11 @@ export class Desktop extends View
     end
     if session.dock and Dock.autohide then
       Table.insert(layers, Desktop.cover(DockReveal(session), "dock"))
+    end
+    -- Mission Control, over the windows and the Dock, under the bar's
+    -- menus and banners.
+    if not session.tablet() then
+      Table.insert(layers, Desktop.cover(MissionControl(session, key: "missionControl"), "mission"))
     end
     for layer in {
       Desktop.cover(Notices(session), "notices"),
@@ -403,6 +409,15 @@ export class Desktop extends View
       return true
     end
 
+    -- Mission Control: Escape, or its shortcut again, puts it away; the
+    -- rest of the keyboard waits.
+    if session.missionControl then
+      if e.key == "escape" or Keys.pressed(e, Keymap.missionControl) then
+        session.closeMission()
+      end
+      return true
+    end
+
     -- The window switcher: Mod+Tab on, with Shift back, Escape away.
     if session.switching and e.key == "escape" then
       session.switchCancel()
@@ -419,6 +434,23 @@ export class Desktop extends View
 
     if session.resizing then
       return Desktop.resizeKey(session, e)
+    end
+
+    -- A tablet's search, with a keyboard plugged in: Escape closes it,
+    -- Backspace takes a letter back, Return opens what was found first,
+    -- and a letter, a digit or a space is typed into it.
+    if session.tablet() and session.searching then
+      return Desktop.searchKey(session, e)
+    end
+
+    -- An answer being typed into a notification: Escape stops, and what
+    -- else is typed is for its field.
+    if session.replying != 0 then
+      if e.key == "escape" then
+        session.stopReply()
+        return true
+      end
+      return false
     end
 
     -- A panel under the bar: Escape closes it, and what else is typed is
@@ -487,9 +519,34 @@ export class Desktop extends View
   end
 
   -- The shortcut `e` is, done; false when it is none.
+  static fn searchKey(session: Session, e: KeyEvent) -> boolean
+    if e.ctrl or e.alt or e.meta then
+      return false
+    end
+    match e.key
+      case "escape" then session.closeSearch()
+      case "backspace" then session.eraseSearch()
+      case "return" then session.submitSearch()
+      case "kpenter" then session.submitSearch()
+      case "space" then session.typeSearch(" ")
+      case _ then
+        if String.len(e.key) != 1 then
+          return false
+        end
+        local typed = e.key
+        if e.shift then
+          typed = String.upper(typed)
+        end
+        session.typeSearch(typed)
+    end
+    return true
+  end
+
   static fn command(session: Session, e: KeyEvent) -> boolean
     if Keys.pressed(e, Keymap.launcher) then
       session.toggleLauncher()
+    elseif Keys.pressed(e, Keymap.missionControl) and not session.tablet() then
+      session.toggleMission()
     elseif Keys.pressed(e, Keymap.float) then
       session.toggleFloating()
     elseif Keys.pressed(e, Keymap.resize) then
@@ -913,9 +970,6 @@ export class Desktop extends View
     return front
   end
 
-  -- How far down a swipe on a tablet's home screen goes to open search.
-  static searchSwipe: float = 40.0
-
   -- The room round the windows at the screen's edges: the gap, or none
   -- where Settings says (none at all, or none round a window alone).
   static fn edgeGap(session: Session) -> float
@@ -946,8 +1000,11 @@ export class Desktop extends View
   static fn tile(node: Node, session: Session) -> View
     local client = node.client
     if client != nil then
+      -- Framed as a floating window is, title bar and all, as a Mac's
+      -- tiled windows are: the one with the keyboard told apart by its
+      -- buttons' colours, not a coloured edge.
       local window = fn() -> View
-        return ClientWindow(client!, session)
+        return FloatingWindow(client!, session, tiled: true)
       end
       return WindowMotion(client!, true, window, key: tostring(client!.id))
     end

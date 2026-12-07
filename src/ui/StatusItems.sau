@@ -36,6 +36,12 @@ export class StatusItems extends View
       Table.insert(items, StatusItems.keyboard(session))
     end
 
+    -- Do Not Disturb on: a moon first, as a Mac shows its Focus; a click
+    -- opens Notification Centre, where it is switched.
+    if Session.doNotDisturb then
+      Table.insert(items, StatusItems.item(session, "notifications", "moon", 0, "", self.still))
+    end
+
     if System.there and (System.wired or System.radio != "none") then
       local kind, level = StatusItems.network()
       Table.insert(items, StatusItems.item(session, "network", kind, level, "", self.still))

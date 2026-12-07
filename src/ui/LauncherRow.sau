@@ -34,7 +34,7 @@ export class LauncherRow extends View
 
     local hit = self.hit
     local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
-      LauncherRow.icon(hit)
+      LauncherRow.icon(hit, 22.0)
       Text(hit.title).font(15.0).foregroundStyle(text).lineLimit(1).expanded()
       Text(hit.detail).font(12.0).foregroundStyle(Palette.dimText)
     end
@@ -46,7 +46,7 @@ export class LauncherRow extends View
 
   -- An app's own icon; Settings' and Files' for what opens in them; a
   -- tile with "=" on it for a sum.
-  static fn icon(hit: SearchHit) -> View
+  static fn icon(hit: SearchHit, size: float) -> View
     local name = ""
     match hit.kind
       case "app" then
@@ -56,18 +56,28 @@ export class LauncherRow extends View
       case "setting" then name = "Settings"
       case "files" then name = "Files"
       case "linux" then name = hit.title
+      -- A file: the app it opens in, a folder Files'.
+      case "file" then
+        if hit.file != nil then
+          name = LauncherRow.appName(hit.file!.app)
+        end
       case _ then nil
     end
     if name == "" then
-      return LauncherRow.badge("=")
+      return LauncherRow.badge("=", size)
     end
-    return AppIcon(name).frame(width: 22.0, height: 22.0)
+    return AppIcon(name).frame(width: size, height: size)
+  end
+
+  -- An app as the search agent names it ("editor") as it is called.
+  static fn appName(app: string) -> string
+    return String.upper(String.sub(app, 1, 1)) .. String.sub(app, 2)
   end
 
   -- A tile with the first letter of `name` on it.
-  static fn badge(name: string) -> View
-    local letter = Text(String.sub(name, 1, 1)).font(12.0)
+  static fn badge(name: string, size: float) -> View
+    local letter = Text(String.sub(name, 1, 1)).font(size * 0.55)
     local shown = letter.foregroundStyle(Palette.text).centered()
-    return shown.frame(width: 22.0, height: 22.0).background(Palette.badge, 6.0)
+    return shown.frame(width: size, height: size).background(Palette.badge, size * 0.27)
   end
 end

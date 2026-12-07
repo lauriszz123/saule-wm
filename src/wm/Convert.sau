@@ -1,0 +1,189 @@
+-- Units turned into others, as a Mac's Spotlight does: "10 km" gives the
+-- miles, "5 ft in cm" the centimetres, "72 f" the degrees Celsius.
+--
+--   10 km            = 6.2137 mi
+--   5 ft in cm       = 152.4 cm
+--   100 c to f       = 212 °F
+--   3 gib in gb      = 3.2212 GB
+--
+-- A unit with nothing said to turn it into goes to the one a person
+-- usually wants beside it (kilometres to miles, and back).
+
+class Unit
+  -- What it measures ("length", "mass"…), how many of the measure's base
+  -- one of it is, and how it is written in the answer.
+  measure: string
+  factor: float
+  shown: string
+
+  fn init(measure: string, factor: float, shown: string)
+    self.measure = measure
+    self.factor = factor
+    self.shown = shown
+  end
+end
+
+export class Convert
+  static local units: table<string, Unit> = {}
+  static local partners: table<string, string> = {}
+
+  -- `names`: every way of writing it, the first the one others refer to.
+  static local fn add(names: table<string>, measure: string, factor: float, shown: string, partner: string = "") -> nil
+    local unit = Unit(measure, factor, shown)
+    for name in names do
+      Convert.units[name] = unit
+      if partner != "" then
+        Convert.partners[name] = partner
+      end
+    end
+  end
+
+  static local fn known() -> nil
+    if Convert.units["m"] != nil then
+      return
+    end
+    -- Length, in metres.
+    Convert.add({"mm", "millimetre", "millimetres", "millimeter", "millimeters"}, "length", 0.001, "mm", "in")
+    Convert.add({"cm", "centimetre", "centimetres", "centimeter", "centimeters"}, "length", 0.01, "cm", "in")
+    Convert.add({"m", "metre", "metres", "meter", "meters"}, "length", 1.0, "m", "ft")
+    Convert.add({"km", "kilometre", "kilometres", "kilometer", "kilometers"}, "length", 1000.0, "km", "mi")
+    Convert.add({"in", "inch", "inches"}, "length", 0.0254, "in", "cm")
+    Convert.add({"ft", "foot", "feet"}, "length", 0.3048, "ft", "m")
+    Convert.add({"yd", "yard", "yards"}, "length", 0.9144, "yd", "m")
+    Convert.add({"mi", "mile", "miles"}, "length", 1609.344, "mi", "km")
+    -- Mass, in grams.
+    Convert.add({"mg", "milligram", "milligrams"}, "mass", 0.001, "mg")
+    Convert.add({"g", "gram", "grams"}, "mass", 1.0, "g", "oz")
+    Convert.add({"kg", "kilo", "kilos", "kilogram", "kilograms"}, "mass", 1000.0, "kg", "lb")
+    Convert.add({"t", "tonne", "tonnes"}, "mass", 1000000.0, "t")
+    Convert.add({"oz", "ounce", "ounces"}, "mass", 28.349523125, "oz", "g")
+    Convert.add({"lb", "lbs", "pound", "pounds"}, "mass", 453.59237, "lb", "kg")
+    Convert.add({"st", "stone", "stones"}, "mass", 6350.29318, "st", "kg")
+    -- Volume, in litres.
+    Convert.add({"ml", "millilitre", "millilitres", "milliliter", "milliliters"}, "volume", 0.001, "ml", "cup")
+    Convert.add({"l", "litre", "litres", "liter", "liters"}, "volume", 1.0, "L", "gal")
+    Convert.add({"gal", "gallon", "gallons"}, "volume", 3.785411784, "gal", "l")
+    Convert.add({"qt", "quart", "quarts"}, "volume", 0.946352946, "qt", "l")
+    Convert.add({"pt", "pint", "pints"}, "volume", 0.473176473, "pt", "ml")
+    Convert.add({"cup", "cups"}, "volume", 0.2365882365, "cups", "ml")
+    -- Data, in bytes.
+    Convert.add({"b", "byte", "bytes"}, "data", 1.0, "B")
+    Convert.add({"kb", "kilobyte", "kilobytes"}, "data", 1000.0, "KB", "kib")
+    Convert.add({"mb", "megabyte", "megabytes"}, "data", 1000000.0, "MB", "mib")
+    Convert.add({"gb", "gigabyte", "gigabytes"}, "data", 1000000000.0, "GB", "gib")
+    Convert.add({"tb", "terabyte", "terabytes"}, "data", 1000000000000.0, "TB", "tib")
+    Convert.add({"kib"}, "data", 1024.0, "KiB", "kb")
+    Convert.add({"mib"}, "data", 1048576.0, "MiB", "mb")
+    Convert.add({"gib"}, "data", 1073741824.0, "GiB", "gb")
+    Convert.add({"tib"}, "data", 1099511627776.0, "TiB", "tb")
+    -- Time, in seconds.
+    Convert.add({"ms", "millisecond", "milliseconds"}, "time", 0.001, "ms", "s")
+    Convert.add({"s", "sec", "secs", "second", "seconds"}, "time", 1.0, "s", "min")
+    Convert.add({"min", "mins", "minute", "minutes"}, "time", 60.0, "min", "s")
+    Convert.add({"h", "hr", "hrs", "hour", "hours"}, "time", 3600.0, "h", "min")
+    Convert.add({"day", "days"}, "time", 86400.0, "days", "h")
+    Convert.add({"week", "weeks"}, "time", 604800.0, "weeks", "day")
+    -- Speed, in metres a second.
+    Convert.add({"m/s"}, "speed", 1.0, "m/s", "km/h")
+    Convert.add({"km/h", "kph", "kmh"}, "speed", 1.0 / 3.6, "km/h", "mph")
+    Convert.add({"mph"}, "speed", 0.44704, "mph", "km/h")
+    Convert.add({"knot", "knots", "kn"}, "speed", 0.514444, "kn", "km/h")
+    -- Temperature: not so many of a base, but worked out apart.
+    Convert.add({"c", "celsius"}, "temperature", 1.0, "°C", "f")
+    Convert.add({"f", "fahrenheit"}, "temperature", 1.0, "°F", "c")
+    Convert.add({"k", "kelvin"}, "temperature", 1.0, "K", "c")
+  end
+
+  -- `text` worked out: the whole answer as it is shown ("6.2137 mi"),
+  -- and the number alone (what is copied); nil when it is no conversion.
+  static fn answer(text: string) -> (string?, string?)
+    Convert.known()
+    local said = String.lower(String.trim(text))
+    said = String.replace(said, "°", "")
+    said = String.replace(said, ",", "")
+
+    -- The number first.
+    local at = 1
+    local length = String.len(said)
+    while at <= length and String.contains("0123456789.-", String.sub(said, at, at)) do
+      at += 1
+    end
+    local amount = String.sub(said, 1, at - 1) as float?
+    if amount == nil then
+      return nil, nil
+    end
+
+    -- Then the unit, perhaps "to" (or "in", "as", "=") and another.
+    local words: table<string> = {}
+    for word in String.split(String.sub(said, at), " ") do
+      if word != "" then
+        Table.insert(words, word)
+      end
+    end
+    local given = ""
+    local into = ""
+    if #words == 1 then
+      given = words[1]!
+      into = Convert.partners[given] ?? ""
+    elseif #words == 2 then
+      given = words[1]!
+      into = words[2]!
+    elseif #words == 3 and (words[2] == "to" or words[2] == "in" or words[2] == "as" or words[2] == "=") then
+      given = words[1]!
+      into = words[3]!
+    else
+      return nil, nil
+    end
+    local a: Unit? = Convert.units[given]
+    local b: Unit? = Convert.units[into]
+    if a == nil or b == nil or a!.measure != b!.measure or a! == b! then
+      return nil, nil
+    end
+
+    local value = 0.0
+    if a!.measure == "temperature" then
+      value = Convert.degrees(amount!, a!.shown, b!.shown)
+    else
+      value = amount! * a!.factor / b!.factor
+    end
+    local number = Convert.written(value)
+    return number .. " " .. b!.shown, number
+  end
+
+  -- Degrees in one scale to another, through Celsius.
+  static local fn degrees(value: float, given: string, into: string) -> float
+    local celsius = value
+    if given == "°F" then
+      celsius = (value - 32.0) * 5.0 / 9.0
+    elseif given == "K" then
+      celsius = value - 273.15
+    end
+    if into == "°F" then
+      return celsius * 9.0 / 5.0 + 32.0
+    elseif into == "K" then
+      return celsius + 273.15
+    end
+    return celsius
+  end
+
+  -- At most four places after the point, and none left over.
+  static fn written(value: float) -> string
+    local places = 4
+    if Math.abs(value) >= 1000.0 then
+      places = 2
+    end
+    local text = String.format("%." .. tostring(places) .. "f", value)
+    if String.contains(text, ".") then
+      while String.ends(text, "0") do
+        text = String.sub(text, 1, String.len(text) - 1)
+      end
+      if String.ends(text, ".") then
+        text = String.sub(text, 1, String.len(text) - 1)
+      end
+    end
+    if text == "-0" then
+      text = "0"
+    end
+    return text
+  end
+end

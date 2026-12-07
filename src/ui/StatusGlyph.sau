@@ -14,6 +14,8 @@
 --   "lock"      a padlock: a network that wants a password
 --   "bluetooth" the rune
 --   "moon"      a crescent: Do Not Disturb
+--   "keyboard"  a keyboard's outline with rows of keys
+--   "appearance" a circle, half filled: light or dark
 
 import shine
 from uikit import *
@@ -52,6 +54,8 @@ export class StatusGlyph extends View
       case "brightness" then self.sun(x, y, w, h)
       case "bluetooth" then self.rune(x, y, w, h)
       case "moon" then self.moon(x, y, w, h)
+      case "keyboard" then self.keys(x, y, w, h)
+      case "appearance" then self.halves(x, y, w, h)
       case _ then nil
     end
   end
@@ -335,5 +339,37 @@ export class StatusGlyph extends View
       end
       row += step
     end
+  end
+
+  local fn keys(x: float, y: float, w: float, h: float) -> nil
+    local s = Math.min(w, h * 1.5)
+    local bw = s
+    local bh = s * 0.62
+    local left = x + (w - bw) / 2.0
+    local top = y + (h - bh) / 2.0
+    self.ink(true)
+    Graphics.setLineWidth(Math.max(s * 0.06, 1.0))
+    Graphics.rectangle("line", left, top, bw, bh, s * 0.1)
+    -- Two rows of keys and the space bar.
+    local key = s * 0.09
+    for row = 0, 1 do
+      for i = 0, 5 do
+        local kx = left + s * 0.12 + (i as float) * s * 0.135
+        local ky = top + bh * 0.2 + (row as float) * bh * 0.25
+        Graphics.rectangle("fill", kx, ky, key, key * 0.9)
+      end
+    end
+    Graphics.rectangle("fill", left + bw * 0.28, top + bh * 0.72, bw * 0.44, key * 0.9)
+  end
+
+  local fn halves(x: float, y: float, w: float, h: float) -> nil
+    local s = Math.min(w, h)
+    local cx = x + w / 2.0
+    local cy = y + h / 2.0
+    local r = s * 0.42
+    self.ink(true)
+    Graphics.setLineWidth(Math.max(s * 0.08, 1.2))
+    Graphics.circle("line", cx, cy, r)
+    Graphics.arc("fill", cx, cy, r, Math.pi / 2.0, Math.pi * 1.5)
   end
 end
