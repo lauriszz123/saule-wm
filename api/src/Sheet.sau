@@ -9,6 +9,7 @@
 
 from uikit import *
 from SystemLook import SystemLook
+from DeviceForm import DeviceForm
 
 export class Sheet extends View
   content: View
@@ -46,7 +47,38 @@ export class Sheet extends View
     self.cancelOutside = cancelOutside
   end
 
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Coming in: the window dims, and the card fades in moving a little
+  -- (`shown`). Started the first time it is drawn.
+  fn tick(el: Element, dt: float) -> nil
+    local shown = motionIn(el.data.scratch, "shown", 0.22, EasingTypes.OutCubic)
+    if el.data.scratch.begun != true then
+      el.data.scratch.begun = true
+      shown.forward()
+    end
+    if shown.step(Math.min(dt, 0.05)) then
+      Repaint.requestMarked()
+    end
+  end
+
   fn body(context: BuildContext) -> View
+    local bag: table = context.element().data.scratch
+    local shown = fn() -> float
+      local motion = bag.shown as AnimationController?
+      if motion == nil then
+        return 0.0
+      end
+      return motion!.value
+    end
+    -- From a little above on a computer, as a Mac's sheet comes down; up
+    -- from a little below on a tablet, as an iPad's alert rises.
+    local rise = -18.0
+    if DeviceForm.tablet() then
+      rise = 10.0
+    end
     local onCancel = self.onCancel
     local onReturn = self.onReturn
     local holdKeys = self.holdKeys
@@ -58,7 +90,14 @@ export class Sheet extends View
     local nothing = fn()
     end
     local held = GestureArea(child: card.frame(width: self.width), onTap: nothing)
-    local over = held.centered().background(SystemLook.screen)
+    local dim = Motion(child: Spacer().background(SystemLook.screen), opacity: shown)
+    local moving = Motion(child: held.centered(), dy: fn() -> float
+      return (1.0 - shown()) * rise
+    end, opacity: shown)
+    local over = ZStack(children: {
+      Positioned(child: dim, left: 0.0, top: 0.0, right: 0.0, bottom: 0.0),
+      Positioned(child: moving, left: 0.0, top: 0.0, right: 0.0, bottom: 0.0),
+    })
     local keys = fn(e: KeyEvent) -> boolean
       if e.key == "escape" then
         onCancel()
