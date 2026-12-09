@@ -29,12 +29,12 @@ export class Preferences
   -- Save `options` once they have stopped changing (see `frame`).
   static fn saveSoon(options: WmOptions) -> nil
     Preferences.waiting = options
-    Preferences.changedAt = Os.timeMillis()
+    Preferences.changedAt = Math.floor(Os.clock() * 1000.0)
   end
 
   -- Every frame: save what is waiting, if it has settled.
   static fn frame() -> nil
-    local settled = Os.timeMillis() - Preferences.changedAt >= Preferences.settle
+    local settled = Math.floor(Os.clock() * 1000.0) - Preferences.changedAt >= Preferences.settle
     if Preferences.waiting != nil and settled then
       Preferences.flush()
     end
@@ -151,14 +151,19 @@ export class Preferences
       "dockSize = " .. options.dockSize,
       "dockAutohide = " .. tostring(options.dockAutohide),
       "minimiseIntoApp = " .. tostring(options.minimiseIntoApp),
+      "dockInApps = " .. tostring(options.dockInApps),
       "dockApps = " .. options.dockApps,
       "dockKept = " .. options.dockKept,
       "homeApps = " .. options.homeApps,
+      "homeHidden = " .. options.homeHidden,
       "linuxApps = " .. tostring(options.linuxApps),
       "dateFormat = " .. options.dateFormat,
       "firstWeekday = " .. options.firstWeekday,
       "doNotDisturb = " .. tostring(options.doNotDisturb),
+      "rotationLock = " .. tostring(options.rotationLock),
       "noticeSeconds = " .. tostring(options.noticeSeconds),
+      "noticeRules = " .. options.noticeRules,
+      "noticePreviews = " .. options.noticePreviews,
     }
     local names = Table.keys(options.shortcuts)
     Table.sort(names, fn(a: string, b: string) -> boolean
@@ -306,12 +311,16 @@ export class Preferences
         options.dockAutohide = value == "true"
       case "minimiseIntoApp" then
         options.minimiseIntoApp = value == "true"
+      case "dockInApps" then
+        options.dockInApps = value == "true"
       case "dockApps" then
         options.dockApps = value
       case "dockKept" then
         options.dockKept = value
       case "homeApps" then
         options.homeApps = value
+      case "homeHidden" then
+        options.homeHidden = value
       case "linuxApps" then
         options.linuxApps = value == "true"
       case "dateFormat" then
@@ -320,8 +329,18 @@ export class Preferences
         options.firstWeekday = value
       case "doNotDisturb" then
         options.doNotDisturb = value == "true"
+      case "rotationLock" then
+        options.rotationLock = value == "true"
       case "noticeSeconds" then
         options.noticeSeconds = Math.clamp((value as integer?) ?? 5, 2, 30)
+      case "noticeRules" then
+        options.noticeRules = value
+      case "noticePreviews" then
+        if value == "unlocked" or value == "never" then
+          options.noticePreviews = value
+        else
+          options.noticePreviews = "always"
+        end
       case _ then nil
     end
   end

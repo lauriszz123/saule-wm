@@ -4,7 +4,9 @@
 -- far. A tap that does not move is `onTap`.
 --
 -- `GestureArea.onDragTo` says where the finger is, not how far it has
--- come: where it was when the drag began is kept here.
+-- come: where it went down (`onTapAt`, from the press itself, not the
+-- first move after it, by which a quick swipe on a slow frame is half
+-- done) is kept here.
 
 from uikit import *
 
@@ -38,24 +40,19 @@ export class Swipe extends View
     local distance = self.distance
     local swiped = self.onSwipe
     local began = self.onSwipeFrom
-    -- Whether the drag has begun (and where), and whether it has swiped
-    -- already: kept on the element, which outlives this view as what is
-    -- under the finger is built again.
+    -- Where the finger went down, and whether it has swiped already: kept
+    -- on the element, which outlives this view as what is under the
+    -- finger is built again.
     local track = context.data().scratch
     return GestureArea(
       child: self.child,
       onTap: self.onTap,
-      onTapDown: fn()
-        track.begun = false
+      onTapAt: fn(x: float, y: float)
+        track.x = x
+        track.from = y
         track.done = false
       end,
       onDragTo: fn(x: float, y: float)
-        if not ((track.begun as boolean?) ?? false) then
-          track.begun = true
-          track.x = x
-          track.from = y
-          return
-        end
         local start = (track.from as float?) ?? y
         local moved = y - start
         local far = (distance > 0.0 and moved > distance) or (distance < 0.0 and moved < distance)

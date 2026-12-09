@@ -4,14 +4,23 @@
 -- button to put it away. Escape does too.
 --
 --   [ Entire Screen ] [ Window ] [ Selection ]  │  Timer: [None] 5 s 10 s  │  [ × ]
+--
+-- On a screen too narrow for one row (a tablet held upright), two: what
+-- to take a picture of over the timer and the close button.
 
+import shine
 from uikit import *
 from wm import Session
 from Palette import Palette
 from Dock import Dock
+from HomeBar import HomeBar
+from wm import System
 
 export class ShotTools extends View
   session: Session
+
+  -- Narrower than this, the bar is two rows.
+  static oneRow: float = 640.0
 
   fn init(session: Session, key: string? = nil)
     self.super(key)
@@ -38,18 +47,40 @@ export class ShotTools extends View
         session.startShot("tools")
       end
     end
-    local line = Spacer().frame(width: 1.0, height: 22.0).background(Palette.launcherOutline)
-    local row = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 6.0) do
+    local line = fn() -> View
+      local rule = Spacer().frame(width: 1.0, height: 22.0).background(Palette.launcherOutline)
+      return rule.padding(insets: EdgeInsets.symmetric(horizontal: 6.0))
+    end
+    local what = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 4.0) do
       show(ShotTools.button("Entire Screen", false, whole))
       show(ShotTools.button("Window", false, window))
       show(ShotTools.button("Selection", false, area))
-      show(line.padding(insets: EdgeInsets.symmetric(horizontal: 6.0)))
-      Text("Timer").font(12.0).foregroundStyle(Palette.dimText)
+    end
+    local timing = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 4.0) do
+      Text("Timer").font(13.0).foregroundStyle(Palette.dimText)
       show(ShotTools.button("None", Session.shotDelay == 0, timer(0)))
       show(ShotTools.button("5 s", Session.shotDelay == 5, timer(5)))
       show(ShotTools.button("10 s", Session.shotDelay == 10, timer(10)))
-      show(line.padding(insets: EdgeInsets.symmetric(horizontal: 6.0)))
+    end
+    local w, h = Window.getSize()
+    local row: View = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 4.0) do
+      show(what)
+      show(line())
+      show(timing)
+      show(line())
       show(ShotTools.button("×", false, close))
+    end
+    -- In the window manager's points, not the screen's pixels.
+    if (w as float) / Display.scale() < ShotTools.oneRow then
+      local foot = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 4.0) do
+        show(timing)
+        show(line())
+        show(ShotTools.button("×", false, close))
+      end
+      row = VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 6.0) do
+        show(what)
+        show(foot)
+      end
     end
     local corner = Palette.round(12.0)
     local glass = Backdrop(
@@ -66,19 +97,35 @@ export class ShotTools extends View
     local placed = VStack(alignment: StackAlignment.Center) do
       Spacer()
       show(held)
-      Spacer().frame(height: Dock.height + 10.0)
+      Spacer().frame(height: ShotTools.above())
     end
     return placed
   end
 
-  -- A word on a pill, lit when it is the one in force.
+  -- How far over the foot of the screen it is: clear of the Dock, and on
+  -- a tablet of the home bar's strip under it too.
+  static fn above() -> float
+    if System.form == "tablet" then
+      return Dock.height + HomeBar.height + 10.0
+    end
+    return Dock.height + 10.0
+  end
+
+  -- A word, as a Mac's toolbar has it: plain, on an accent pill when it
+  -- is the one in force. Taller on a tablet, for a finger.
   static fn button(label: string, on: boolean, pressed: Action) -> View
-    local fill = Palette.confirmCancel
+    local fill = Color(0.0, 0.0, 0.0, 0.0)
+    local colour = Palette.text
     if on then
       fill = Palette.accent
+      colour = Color(1.0, 1.0, 1.0, 1.0)
     end
-    local word = Text(label).font(13.0).foregroundStyle(Palette.text)
-    local pill = word.padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0)).background(fill, Palette.round(6.0))
+    local high = 4.0
+    if System.form == "tablet" then
+      high = 8.0
+    end
+    local word = Text(label).font(13.0).foregroundStyle(colour)
+    local pill = word.padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: high)).background(fill, Palette.round(6.0))
     return GestureArea(child: pill, onTap: pressed)
   end
 end

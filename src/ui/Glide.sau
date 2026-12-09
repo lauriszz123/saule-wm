@@ -1,0 +1,76 @@
+-- Where an icon that has changed places is drawn on its way to the new
+-- one, as an iPad's icons slide aside for one being moved. Kept by a
+-- key (where it is and the app's path: "home:…", "dock:…", an app being
+-- on both at once), not by the element, which may be a new one in
+-- a new row; and in places (a column and a row, or a place along the
+-- Dock), not points, so that a page swiped across or the screen turned
+-- does not set everything sliding. In a new `group` (another page) it is
+-- where it is at once.
+
+import shine
+from uikit import *
+from Palette import Palette
+
+class GlidePlace
+  group: integer = 0
+  fromA: float = 0.0
+  fromB: float = 0.0
+  toA: float = 0.0
+  toB: float = 0.0
+  since: float = -10.0
+
+  fn init(group: integer, a: float, b: float)
+    self.group = group
+    self.fromA = a
+    self.fromB = b
+    self.toA = a
+    self.toB = b
+  end
+
+  -- How far along the way it is, 0 to 1, and where that is.
+  fn along(now: float) -> float
+    return Math.clamp((now - self.since) / (Glide.time * Palette.motionPace), 0.0, 1.0)
+  end
+
+  fn at(now: float) -> (float, float)
+    local u = 1.0 - self.along(now)
+    -- Quick at first and settling.
+    local k = 1.0 - u * u * u
+    return self.fromA + (self.toA - self.fromA) * k, self.fromB + (self.toB - self.fromB) * k
+  end
+end
+
+export class Glide
+  -- How long the slide takes (seconds).
+  static time: float = 0.3
+  static places: table<string, GlidePlace> = {}
+
+  -- Where `key`, laid out at place (`a`, `b`) in `group` now, is drawn:
+  -- on its way there from where it was drawn last, if it moved and
+  -- `slide` says it may.
+  static fn at(key: string, group: integer, a: float, b: float, slide: boolean) -> (float, float)
+    local now = Os.clock()
+    if Glide.places[key] == nil or Glide.places[key].group != group then
+      Glide.places[key] = GlidePlace(group, a, b)
+      return a, b
+    end
+    local p = Glide.places[key]
+    if p.toA != a or p.toB != b then
+      local ca, cb = p.at(now)
+      p.fromA = ca
+      p.fromB = cb
+      p.toA = a
+      p.toB = b
+      p.since = now
+      if not slide or Palette.reduceMotion then
+        p.since = -10.0
+      end
+    end
+    return p.at(now)
+  end
+
+  -- Whether `key` is still on its way: drawn again next frame.
+  static fn moving(key: string) -> boolean
+    return Glide.places[key] != nil and Glide.places[key].along(Os.clock()) < 1.0
+  end
+end

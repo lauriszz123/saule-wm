@@ -10,6 +10,7 @@
 --   New Window
 --   ─────────────────────
 --   Remove from Dock
+--   Add to Home Screen    (taken off it)
 --   ─────────────────────
 --   Edit Home Screen      (held on the home screen)
 --   ─────────────────────
@@ -60,11 +61,14 @@ export class DockMenu extends View
       if #windows > 0 then
         start = "New Window"
       end
-      Table.insert(items, DockMenu.item(session, start, {}, true, fn()
-        session.closeDockMenu()
-        Launcher.start(app)
-      end))
-      Table.insert(items, DockMenu.separator(session))
+      -- On a tablet an app runs once (`Session.startApp`): no second.
+      if #windows == 0 or not session.tablet() then
+        Table.insert(items, DockMenu.item(session, start, {}, true, fn()
+          session.closeDockMenu()
+          Launcher.start(app)
+        end))
+        Table.insert(items, DockMenu.separator(session))
+      end
       if session.inDock(name) then
         Table.insert(items, DockMenu.item(session, "Remove from Dock", {}, true, fn()
           session.keepInDock(name, false)
@@ -72,6 +76,13 @@ export class DockMenu extends View
       else
         Table.insert(items, DockMenu.item(session, "Keep in Dock", {}, true, fn()
           session.keepInDock(name, true)
+        end))
+      end
+      -- Taken off the home screen: put back from here, as an iPad's App
+      -- Library does.
+      if session.tablet() and not session.onHome(name) then
+        Table.insert(items, DockMenu.item(session, "Add to Home Screen", {}, true, fn()
+          session.showOnHome(name, true)
         end))
       end
       -- Held on the home screen: its icons can be moved, as an iPad's.

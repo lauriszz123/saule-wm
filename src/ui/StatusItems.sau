@@ -19,15 +19,31 @@ export class StatusItems extends View
   -- Only to be seen, as on a tablet's bar: nothing opens a panel, and
   -- there is no keyboard layout to change.
   still: boolean
+  -- Their colour, where not the theme's text (`Palette.text`): on the
+  -- wallpaper, `Palette.onWallpaper`.
+  ink: Color?
 
-  fn init(session: Session, still: boolean = false, key: string? = nil)
+  fn init(session: Session, still: boolean = false, ink: Color? = nil, key: string? = nil)
     self.super(key)
     self.session = session
     self.still = still
+    self.ink = ink
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- What the system says changed: built again, alone.
+  fn tick(el: Element, dt: float) -> nil
+    if System.generation != ((el.data.scratch.generation as integer?) ?? -1) then
+      el.markNeedsBuild()
+    end
   end
 
   fn body(context: BuildContext) -> View
     local session = self.session
+    context.data().scratch.generation = System.generation
     local items: table<View> = {}
 
     -- The keyboard layout, where there is more than one to be in: its
@@ -39,16 +55,16 @@ export class StatusItems extends View
     -- Do Not Disturb on: a moon first, as a Mac shows its Focus; a click
     -- opens Notification Centre, where it is switched.
     if Session.doNotDisturb then
-      Table.insert(items, StatusItems.item(session, "notifications", "moon", 0, "", self.still))
+      Table.insert(items, StatusItems.item(session, "notifications", "moon", 0, "", self.still, self.ink ?? Palette.text))
     end
 
     if System.there and (System.wired or System.radio != "none") then
       local kind, level = StatusItems.network()
-      Table.insert(items, StatusItems.item(session, "network", kind, level, "", self.still))
+      Table.insert(items, StatusItems.item(session, "network", kind, level, "", self.still, self.ink ?? Palette.text))
     end
     if System.there and System.card then
       local kind, level = StatusItems.sound()
-      Table.insert(items, StatusItems.item(session, "sound", kind, level, "", self.still))
+      Table.insert(items, StatusItems.item(session, "sound", kind, level, "", self.still, self.ink ?? Palette.text))
     end
     if System.battery then
       local kind = "battery"
@@ -58,7 +74,7 @@ export class StatusItems extends View
       local said = tostring(System.charge) .. "%"
       Table.insert(
         items,
-        StatusItems.item(session, "battery", kind, System.charge, said, self.still)
+        StatusItems.item(session, "battery", kind, System.charge, said, self.still, self.ink ?? Palette.text)
       )
     end
 
@@ -134,7 +150,8 @@ export class StatusItems extends View
     kind: string,
     level: integer,
     said: string,
-    still: boolean
+    still: boolean,
+    ink: Color
   ) -> View
     local fill: Color? = nil
     if session.panel == panel then
@@ -142,10 +159,10 @@ export class StatusItems extends View
     end
 
     local parts: table<View> = {
-      StatusGlyph(kind, level, Palette.text).frame(width: 22.0, height: 18.0),
+      StatusGlyph(kind, level, ink).frame(width: 22.0, height: 18.0),
     }
     if said != "" then
-      Table.insert(parts, Text(said).font(12.0).foregroundStyle(Palette.text))
+      Table.insert(parts, Text(said).font(12.0).foregroundStyle(ink))
     end
     local row = HStack(
       alignment: StackAlignment.Center,

@@ -10,9 +10,9 @@
 -- room for windows at all.
 
 import shine
-from uikit import Color, Date, Display
+from uikit import Color, Date, Display, Element, Repaint
 from "wmapi" import BarMenu, BarMenuItem, FoundFile, SearchAgent, WmAppEvents, BluetoothDevice, MachineInfo, Presets, SoundOutput, StorageReport, SystemInfo, SystemLook, Fonts, WifiNetwork, WmOptions, WmService, WmSettings
-from wm import Alerts, AppInfo, Hardware, Keymap, Launcher, Layouts, Machine, Pointer, Power, Program, Session, Split, System, Zones
+from wm import Alerts, AppInfo, Hardware, Keymap, Launcher, Layouts, Machine, Pointer, Power, Program, Rotation, Session, Split, System, Zones
 from ui import Clock, Dock, Palette
 from log import Logger
 from GraphicsCard import GraphicsCard
@@ -89,6 +89,7 @@ export class SettingsService implements WmSettings
           Table.insert(session.homePages, names)
         end
       end
+      session.homeHidden = SettingsService.names(saved!.homeHidden)
       if saved!.dockKept == "-" then
         session.dockKept = {}
       elseif saved!.dockKept != "" then
@@ -198,12 +199,14 @@ export class SettingsService implements WmSettings
     options.dockSize = Dock.size
     options.dockAutohide = Dock.autohide
     options.minimiseIntoApp = Dock.intoApp
+    options.dockInApps = Session.dockInApps
     options.dockApps = String.join(",", self.session.dockOrder)
     local pages: table<string> = {}
     for page in self.session.homePages do
       Table.insert(pages, String.join(",", page))
     end
     options.homeApps = String.join("|", pages)
+    options.homeHidden = String.join(",", self.session.homeHidden)
     options.dockKept = String.join(",", self.session.dockKept)
     if options.dockKept == "" then
       options.dockKept = "-"
@@ -211,7 +214,14 @@ export class SettingsService implements WmSettings
     options.dateFormat = Clock.dateFormat
     options.firstWeekday = Clock.firstWeekday
     options.doNotDisturb = Session.doNotDisturb
+    options.rotationLock = Rotation.locked
     options.noticeSeconds = Math.floor(Session.noticeTime + 0.5)
+    local rules = Table.keys(Session.noticeOff)
+    Table.sort(rules, fn(a: string, b: string) -> boolean
+      return a < b
+    end)
+    options.noticeRules = String.join(",", rules)
+    options.noticePreviews = Session.noticePreviews
     local custom: table<string, string> = {}
     for name, keys in Keymap.custom do
       custom[name] = keys
@@ -242,8 +252,12 @@ export class SettingsService implements WmSettings
     )
   end
 
-  -- Make `options` the window manager's, each kept to its range.
+  -- Make `options` the window manager's, each kept to its range. All
+  -- of it is built again: the look and the settings are read
+  -- everywhere, past what a `Memo` stamps.
   fn use(options: WmOptions) -> nil
+    Element.remakes = Element.remakes + 1
+    Repaint.request()
     Palette.gap = Math.clamp(options.gap, 0.0, 24.0)
     Palette.grab = Math.clamp(options.grab, 0.0, 12.0)
     Session.resizeStep = Math.clamp(options.resizeStep, 1, 50)
@@ -326,9 +340,18 @@ export class SettingsService implements WmSettings
     Palette.snapWindows = options.snapWindows
     Palette.menuBarTitle = options.menuBarTitle
     Dock.configure(options.dockSize, options.dockAutohide, options.minimiseIntoApp)
+    if options.dockInApps != Session.dockInApps then
+      Session.dockInApps = options.dockInApps
+      -- From the one way to the other, the Dock as the new way has it.
+      self.session.dockHidden = false
+      self.session.dockRaised = false
+      self.session.refresh()
+    end
     Clock.configure(options.dateFormat, options.firstWeekday)
     Session.doNotDisturb = options.doNotDisturb
+    Rotation.locked = options.rotationLock
     Session.noticeTime = Math.clamp(options.noticeSeconds, 2, 30) as float
+    Session.useNoticeRules(options.noticeRules, options.noticePreviews)
 
     local split = Split.Horizontal
     if options.newWindows == "below" then
@@ -432,6 +455,7 @@ export class SettingsService implements WmSettings
     local info = MachineInfo()
     info.managed = System.there
     info.devices = Hardware.devices()
+    info.form = System.form
 
     info.soundCard = System.card
     info.volume = System.volume
@@ -673,6 +697,12 @@ export class SettingsService implements WmSettings
     Clipboard.set(text)
   end
 
+  fn rotate(turns: integer) -> boolean
+    local done = Rotation.ask(turns)
+    self.session.refresh()
+    return done
+  end
+
   fn screenshot(mode: string, name: string, delay: integer)
     -- A name in Pictures, and nothing else: the person's other folders
     -- are not the window manager's to write in.
@@ -779,6 +809,13 @@ export class SettingsService implements WmSettings
     end
   end
 
+  fn takeOpens()
+    local pid, app = self.caller()
+    if pid != 0 then
+      self.session.takeOpens(pid)
+    end
+  end
+
   -- Menus from another process, kept to a sensible size: a dozen menus,
   -- forty items each, their words cut short.
   fn setMenus(menus: table<BarMenu>)
@@ -826,7 +863,7 @@ export class SettingsService implements WmSettings
   -- One app asking for another: a file browser for the editor, with the
   -- file to open.
   fn launch(name: string, arguments: table<string>) -> boolean
-    return Launcher.startNamed(name, arguments)
+    return self.session.openNamed(name, arguments)
   end
 
   -- The first line of `path`, or "" where there is no such file (on a

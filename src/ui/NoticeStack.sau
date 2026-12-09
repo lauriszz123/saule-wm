@@ -1,0 +1,404 @@
+-- One app's notifications in Notification Centre, more than one of them,
+-- as an iPad stacks them: closed, the newest card with the next two as
+-- edges peeking out under it; opened (a tap), the app's name over every
+-- card. Between the two the cards slide: out from under the top one to
+-- their places, widening and their words fading in, and back under it,
+-- with the stack's height following them.
+--
+-- It moves itself: each frame how far open it is (`unfold`, kept by app
+-- so that it outlives the panel being built again) is eased toward where
+-- it is headed. The stack is built when it opens or closes; between,
+-- its cards are laid out again further along (`Fan`) and faded as they
+-- are drawn (`Motion`).
+
+from shine import Graphics
+from uikit import *
+from wm import Session, Notice
+from Clock import Clock
+from Palette import Palette
+from AppIcon import AppIcon
+from SunLogo import SunLogo
+from SwipeAway import SwipeAway
+
+export class NoticeStack extends View
+  session: Session
+  app: string
+  notices: table<Notice>
+  opened: Binding
+
+  -- How quickly it opens and closes: the larger, the quicker.
+  static ease: float = 11.0
+
+  -- How far open each app's stack is, 0 to 1.
+  static unfold: table<string, float> = {}
+
+  fn init(session: Session, app: string, notices: table<Notice>, opened: Binding, key: string? = nil)
+    self.super(key)
+    self.session = session
+    self.app = app
+    self.notices = notices
+    self.opened = opened
+  end
+
+  -- What `opened` holds while this app's stack is open: never empty, as a
+  -- notice from the system has no app ("").
+  static fn keyOf(app: string) -> string
+    return "app:" .. app
+  end
+
+  fn isOpen() -> boolean
+    return self.opened.text() == NoticeStack.keyOf(self.app)
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local target = 0.0
+    if self.isOpen() then
+      target = 1.0
+    end
+    local now = NoticeStack.unfold[self.app] ?? 0.0
+    if Math.abs(target - now) > 0.002 then
+      now = now + (target - now) * Math.min(dt * NoticeStack.ease, 1.0)
+    else
+      now = target
+    end
+    NoticeStack.unfold[self.app] = now
+    if self.closed() != ((el.data.scratch.closed as boolean?) ?? false) then
+      el.markNeedsBuild()
+    end
+  end
+
+  -- Shut and not opening: one thing, which a tap opens.
+  fn closed() -> boolean
+    return (NoticeStack.unfold[self.app] ?? 0.0) == 0.0 and not self.isOpen()
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local app = self.app
+    local opened = self.opened
+    local notices = self.notices
+    local closed = self.closed()
+    context.data().scratch.closed = closed
+    local open = fn() -> float
+      return NoticeStack.unfold[app] ?? 0.0
+    end
+    local name = app
+    if name == "" then
+      name = "Saule"
+    end
+
+    local less = GestureArea(
+      child: Text("Show Less").font(15.0).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+      onTap: fn()
+        opened.set("")
+      end
+    )
+    local clear = GestureArea(
+      child: Text("✕").font(14.0).foregroundStyle(Palette.text).centered().frame(width: 30.0, height: 30.0).background(Palette.tabletField, 15.0),
+      onTap: fn()
+        opened.set("")
+        session.clearHistory(0, app)
+      end
+    )
+    local head = HStack(alignment: StackAlignment.Center, children: {
+      Text(name, style: TextStyle(Palette.text, 20.0, Palette.boldFace())).lineLimit(1).expanded(),
+      less,
+      clear,
+    })
+    local heading = Motion(child: head, opacity: open)
+
+    -- The cards, the newest last so that it is drawn over the others.
+    -- Closed, each under the top one is as faint as the edge of a stack
+    -- (its words not shown); open, each is a card a finger clears alone.
+    local cards: table<View> = {}
+    local i = #notices
+    while i >= 1 do
+      local notice = notices[i]
+      local id = notice.id
+      local more = 0
+      if i == 1 then
+        more = #notices - 1
+      end
+      local ink = fn() -> float
+        return 1.0
+      end
+      local faint = ink
+      if i > 1 then
+        ink = open
+        -- The edges are fainter the further down; past the second
+        -- under the top card, there is none.
+        local edge = 1.0 - 0.3 * ((i - 1) as float)
+        if i > 3 then
+          edge = 0.0
+        end
+        faint = fn() -> float
+          return edge + (1.0 - edge) * open()
+        end
+      end
+      local folding = fn() -> float
+        return 1.0 - open()
+      end
+      local card: View = Motion(child: NoticeStack.notice(notice, more, ink, folding), opacity: faint)
+      if not closed then
+        card = SwipeAway(card, fn()
+          session.clearHistory(id)
+        end, nil, key: "notice" .. tostring(id))
+      end
+      Table.insert(cards, card)
+      i -= 1
+    end
+
+    local fan = Fan(heading, cards, open)
+    if closed then
+      -- Closed, it is one thing: tapped, it opens; pushed away, the
+      -- app's notifications all go.
+      return SwipeAway(fan, fn()
+        session.clearHistory(0, app)
+      end, fn()
+        opened.set(NoticeStack.keyOf(app))
+      end, key: "stack:" .. app)
+    end
+    return fan
+  end
+
+  -- One notification's card, as an iPad's: the app's icon, its name and
+  -- when, the title in bold and what it says; `more` others under it,
+  -- said as far as `saysMore` says (0 to 1: it folds away as the stack
+  -- opens). `ink` says how strongly its words are drawn. Both are read
+  -- as it is laid out and drawn, not built again as they change. On the
+  -- lock screen (`locked`), or anywhere, Settings' Show Previews may
+  -- keep its words back: "Notification", under its app's name.
+  static fn notice(notice: Notice, more: integer, ink: (fn() -> float)? = nil, saysMore: (fn() -> float)? = nil, locked: boolean = false) -> View
+    local hidden = Session.hidesPreview(locked)
+    local said = notice.title
+    if hidden then
+      said = "Notification"
+    end
+    local app = notice.app
+    local icon: View = SunLogo(Palette.text).frame(width: 14.0, height: 14.0).centered().background(Palette.badge, 5.0)
+    if app == "" then
+      app = "Saule"
+    else
+      icon = AppIcon(notice.app)
+    end
+    local head = HStack(alignment: StackAlignment.Center, spacing: 8.0, children: {
+      icon.frame(width: 20.0, height: 20.0),
+      Text(String.upper(app)).font(12.0).foregroundStyle(Palette.dimText).lineLimit(1).expanded(),
+      Text(Clock.timeOf(notice.stamp)).font(13.0).foregroundStyle(Palette.dimText),
+    })
+    local words: table<View> = {
+      head,
+      Text(said, style: TextStyle(Palette.text, 16.0, Palette.boldFace())).lineLimit(1),
+    }
+    if notice.body != "" and not hidden then
+      Table.insert(words, Text(notice.body).font(15.0).foregroundStyle(Palette.text).lineLimit(3))
+    end
+    if more > 0 then
+      local said = "1 more notification"
+      if more > 1 then
+        said = tostring(more) .. " more notifications"
+      end
+      local share = saysMore ?? fn() -> float
+        return 1.0
+      end
+      local line = Text(said).font(13.0).foregroundStyle(Palette.dimText)
+      Table.insert(words, Fold(child: Motion(child: line, opacity: fn() -> float
+        local s = share()
+        return s * s
+      end), share: share, full: 17.0))
+    end
+    local inset = EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0)
+    local shown = VStack(alignment: StackAlignment.Fill, spacing: 4.0, children: words)
+    return Motion(child: shown, opacity: ink).padding(insets: inset).background(Palette.tabletField, 16.0)
+  end
+end
+
+-- The stack's layout: `head` over `cards` (the top card last), `open`
+-- of the way from all under the top card to one under the other.
+--
+--   closed                 open
+--   ╭────────────╮         App              Show Less ✕
+--   │ newest     │         ╭────────────╮
+--   ╰┬──────────┬╯         │ newest     │
+--    ╰┬────────┬╯          ╰────────────╯
+--     ╰────────╯           ╭────────────╮
+--                          │ older      │ …
+class Fan extends View
+  head: View
+  cards: table<View>
+  -- How far open it is, read as it is laid out.
+  open: fn() -> float
+
+  -- Between cards open, how far each edge under the top card shows, and
+  -- how much narrower each is on either side.
+  static spacing: float = 10.0
+  static peek: float = 10.0
+  static narrower: float = 14.0
+
+  fn init(head: View, cards: table<View>, open: fn() -> float)
+    self.super(nil)
+    self.head = head
+    self.cards = cards
+    self.open = open
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Further open or shut: laid out again, not built.
+  fn tick(el: Element, dt: float) -> nil
+    local now: fn() -> float = self.open
+    local open = now()
+    if open != ((el.data.scratch.laid as float?) ?? -1.0) then
+      el.markNeedsLayout()
+      Repaint.requestMarked()
+    end
+  end
+
+  fn childViews() -> table<View>
+    local all: table<View> = {self.head}
+    for card in self.cards do
+      Table.insert(all, card)
+    end
+    return all
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local width = constraints.maxWidth
+    local now: fn() -> float = self.open
+    local open = now()
+    el.data.scratch.laid = open
+    local count = el.childCount()
+    local tall = Math.huge
+    local head: Element? = el.childAt(1)
+    local top = 0.0
+    if head != nil then
+      local size = head!.layout(Constraints(width, width, 0.0, tall))
+      head!.offset = Offset(0.0, 0.0)
+      top = (size.height + Fan.spacing) * open
+    end
+
+    -- Children 2..count are the cards, the top card last: card k (1 the
+    -- newest) is child count + 1 - k.
+    local cards = count - 1
+    local heights: table<float> = {}
+    for k = 1, cards do
+      local child: Element? = el.childAt(count + 1 - k)
+      local under = Math.min(k - 1, 2) as float
+      local side = Fan.narrower * under * (1.0 - open)
+      local w = Math.max(width - 2.0 * side, 0.0)
+      local height = 0.0
+      if child != nil then
+        height = child!.layout(Constraints(w, w, 0.0, tall)).height
+      end
+      Table.insert(heights, height)
+    end
+
+    local first = heights[1] ?? 0.0
+    local at = top
+    for k = 1, cards do
+      local child: Element? = el.childAt(count + 1 - k)
+      local height = heights[k] ?? 0.0
+      local under = Math.min(k - 1, 2) as float
+      local side = Fan.narrower * under * (1.0 - open)
+      -- Closed, its foot shows `peek` under the one over it.
+      local tucked = top + first + Fan.peek * under - height
+      if k == 1 then
+        tucked = top
+      end
+      if child != nil then
+        child!.offset = Offset(side, tucked + (at - tucked) * open)
+      end
+      at = at + height + Fan.spacing
+    end
+
+    local shut = top + first + Fan.peek * (Math.min(cards - 1, 2) as float)
+    local full = at - Fan.spacing
+    return constraints.constrain(Size(width, shut + (full - shut) * open))
+  end
+
+  -- The cards are glass: one tucked under another would show through
+  -- it. Each is drawn only below the card over it, so that it comes out
+  -- from under that card rather than being seen behind it.
+  fn paint(el: Element, x: float, y: float) -> nil
+    local count = el.childCount()
+    for i = 1, count do
+      local child: Element? = el.childAt(i)
+      local over: Element? = nil
+      -- Child i + 1 is the card over card child i (the head is over none).
+      if i > 1 and i < count then
+        over = el.childAt(i + 1)
+      end
+      if child != nil then
+        local cut = 0.0
+        if over != nil then
+          cut = over!.offset.dy + over!.size.height - child!.offset.dy
+        end
+        if cut > 0.0 then
+          local sx: float, sy: float, sw: float, sh: float = Graphics.getScissor()
+          local wide = el.size.width
+          Graphics.intersectScissor(x - wide, y + child!.offset.dy + cut, wide * 3.0, child!.size.height)
+          child!.paint(x, y)
+          Graphics.setScissor(sx, sy, sw, sh)
+        else
+          child!.paint(x, y)
+        end
+      end
+    end
+  end
+end
+
+-- What it holds at its full height (`full`) drawn in as much of it as
+-- `share` says (0 to 1), read as it is laid out: a line that folds away
+-- as a stack of notifications opens, without being built again.
+class Fold extends SingleChildView
+  share: fn() -> float
+  full: float
+
+  fn init(child: View, share: fn() -> float, full: float)
+    self.super(child, nil)
+    self.share = share
+    self.full = full
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if self.height() != el.size.height then
+      el.markNeedsLayout()
+      Repaint.requestMarked()
+    end
+  end
+
+  fn height() -> float
+    local now: fn() -> float = self.share
+    return self.full * Math.clamp(now(), 0.0, 1.0)
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local child: Element? = el.childAt(1)
+    local width = constraints.maxWidth
+    if child != nil then
+      child!.layout(Constraints(width, width, self.full, self.full))
+      child!.offset = Offset(0.0, 0.0)
+    end
+    return constraints.constrain(Size(width, self.height()))
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    if el.size.height <= 0.0 then
+      return
+    end
+    local sx: float, sy: float, sw: float, sh: float = Graphics.getScissor()
+    Graphics.intersectScissor(x, y, el.size.width, el.size.height)
+    el.paintChildren(x, y)
+    Graphics.setScissor(sx, sy, sw, sh)
+  end
+end

@@ -1,0 +1,262 @@
+-- A tablet turned in the hand, as an iPad's: the screen turned with it,
+-- upright, on either side, or upside down. The accelerometer (an IIO
+-- device: `in_accel_x_raw` and the rest under /sys/bus/iio/devices) is
+-- read a few times a second; gravity pulling hardest toward an edge,
+-- tilted far enough from flat, and staying so for a moment, the screen
+-- is turned that way (`Window.setRotation`, which Shine does on the
+-- screen itself: the window manager is laid out again at the new size,
+-- and touches are turned back).
+--
+-- As iio-sensor-proxy reads it: with y the device's long axis, pointing
+-- up out of its top edge, an upright tablet reads y below zero (gravity
+-- down it); lying on its right side, x below zero. Flat on a table it is
+-- neither: the screen stays as it is.
+--
+--   turns  0  upright         1  on its left side (turned anticlockwise:
+--          2  upside down        its right edge up, the picture a quarter
+--          3  on its right side  turn clockwise)
+--
+-- `Rotation.locked` (Control Centre's lock) keeps it as it is.
+
+import shine
+
+export class Rotation
+  -- Every so often, in seconds; and how long a new way up has to hold.
+  static every: float = 0.25
+  static settle: float = 0.5
+  -- How far from flat (as a share of gravity across the screen) before
+  -- an edge counts.
+  static tilt: float = 0.45
+
+  static locked: boolean = false
+  -- The quarter turns the screen has, and the way up last read and since
+  -- when.
+  static turns: integer = 0
+  static local seen: integer = 0
+  static local seenAt: float = 0.0
+  static local readAt: float = -10.0
+  -- A way up asked for (`ask`), -1 for none.
+  static local asked: integer = -1
+  -- Where the device's readings are: "" not looked for yet, "none" where
+  -- there is none.
+  static local device: string = ""
+
+  -- Each frame, on a tablet: the way up the screen is to be turned to
+  -- (`turnTo`, or `Turning`'s motion), held so long enough; -1 for as
+  -- it is.
+  static fn frame() -> integer
+    if Rotation.asked >= 0 then
+      local asked = Rotation.asked
+      Rotation.asked = -1
+      if asked != Rotation.turns then
+        return asked
+      end
+    end
+    local now = Os.clock()
+    if Rotation.locked or now - Rotation.readAt < Rotation.every then
+      return -1
+    end
+    Rotation.readAt = now
+    local found = Rotation.reading()
+    if found == nil then
+      return -1
+    end
+    local way = found!
+    if way < 0 then
+      return -1
+    end
+    if way != Rotation.seen then
+      Rotation.seen = way
+      Rotation.seenAt = now
+      return -1
+    end
+    if way == Rotation.turns or now - Rotation.seenAt < Rotation.settle then
+      return -1
+    end
+    return way
+  end
+
+  -- Asked for in so many words (`wmctl rotate`): turned to `turns` on
+  -- the next frame, as a turn in the hand is, lock or no lock. False
+  -- where the screen cannot be turned.
+  static fn ask(turns: integer) -> boolean
+    if not Window.setRotation(Rotation.turns) then
+      return false
+    end
+    Rotation.asked = ((turns % 4) + 4) % 4
+    return true
+  end
+
+  -- Turned to `turns`, where the screen can be.
+  static fn turnTo(turns: integer) -> boolean
+    if not Window.setRotation(turns) then
+      return false
+    end
+    Rotation.turns = turns
+    return true
+  end
+
+  -- Back upright: locked in another way up, a lock means as it is, but a
+  -- computer with no accelerometer stays upright.
+  static fn upright() -> nil
+    if Rotation.turns != 0 then
+      Rotation.turnTo(0)
+    end
+  end
+
+  -- The way up the tablet is held now: its turns, -1 when it lies flat or
+  -- is between two, nil where there is no accelerometer.
+  static fn reading() -> integer?
+    if Rotation.device == "" then
+      Rotation.device = Rotation.find()
+    end
+    if Rotation.device == "none" then
+      return nil
+    end
+    local x = Rotation.number(Rotation.device .. "/in_accel_x_raw")
+    local y = Rotation.number(Rotation.device .. "/in_accel_y_raw")
+    local z = Rotation.number(Rotation.device .. "/in_accel_z_raw")
+    if x == nil or y == nil or z == nil then
+      return nil
+    end
+    -- As the screen lies, not as the chip does (`mounted`).
+    Rotation.said = String.format("%d %d %d", Math.floor(x!), Math.floor(y!), Math.floor(z!))
+    local m = Rotation.mounted()
+    local sx = m[1]! * x! + m[2]! * y! + m[3]! * z!
+    local sy = m[4]! * x! + m[5]! * y! + m[6]! * z!
+    local sz = m[7]! * x! + m[8]! * y! + m[9]! * z!
+    return Rotation.wayUp(sx, sy, sz)
+  end
+
+  -- How the chip lies against the screen, row by row: what the kernel
+  -- says (`in_accel_mount_matrix`, from the firmware), else what is known
+  -- of the tablet, else as the screen does. Found once.
+  static local mount: table<float>? = nil
+
+  -- Tablets whose chip lies otherwise and whose firmware does not say:
+  -- their DMI board or product names and matrices.
+  --
+  -- The Acer Iconia Tab 8 W1-810 (board "Aigner"): its chip reads both
+  -- axes across the screen the other way. Upright it reads y +23, so the
+  -- long axis is turned (without that the tablet, turned onto a side and
+  -- back upright, went upside down). The short axis is turned too: with
+  -- only the long one, a reading of x +21 turned the screen to 1 where
+  -- it was held for 3, and -21 to 3 for 1 (landscape came out upside
+  -- down either way round: its report of 2026-12-08 14:49).
+  static local known: table<string, string> = {
+    "Aigner": "-1, 0, 0; 0, -1, 0; 0, 0, 1",
+  }
+
+  -- The last readings, as the chip gave them, for the flight recorder's
+  -- note of a turn.
+  static said: string = ""
+
+  static fn mounted() -> table<float>
+    if Rotation.mount != nil then
+      return Rotation.mount!
+    end
+    local said = Rotation.line(Rotation.device .. "/in_accel_mount_matrix")
+    if said == "" then
+      said = Rotation.line(Rotation.device .. "/mount_matrix")
+    end
+    local quirk: string? = Rotation.known[Rotation.line("/sys/class/dmi/id/board_name")]
+    if quirk == nil then
+      quirk = Rotation.known[Rotation.line("/sys/class/dmi/id/product_name")]
+    end
+    if quirk != nil and Rotation.plain(Rotation.matrix(said)) then
+      said = quirk!
+    end
+    local m = Rotation.matrix(said)
+    if #m != 9 then
+      m = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0}
+    end
+    Rotation.mount = m
+    return m
+  end
+
+  -- Whether `m` says nothing: not nine numbers, or as the screen lies.
+  static fn plain(m: table<float>) -> boolean
+    if #m != 9 then
+      return true
+    end
+    for i = 1, 9 do
+      local want = 0.0
+      if i == 1 or i == 5 or i == 9 then
+        want = 1.0
+      end
+      if m[i]! != want then
+        return false
+      end
+    end
+    return true
+  end
+
+  -- "a, b, c; d, e, f; g, h, i" as nine numbers ({} where it is not).
+  static fn matrix(text: string) -> table<float>
+    local out: table<float> = {}
+    for row in String.split(text, ";") do
+      for cell in String.split(row, ",") do
+        local n = String.trim(cell) as float?
+        if n == nil then
+          return {}
+        end
+        Table.insert(out, n!)
+      end
+    end
+    return out
+  end
+
+  -- The way up for readings `x`, `y`, `z` (any one scale): -1 flat or
+  -- in between.
+  static fn wayUp(x: float, y: float, z: float) -> integer
+    local whole = Math.sqrt(x * x + y * y + z * z)
+    if whole <= 0.0 then
+      return -1
+    end
+    local ax = Math.abs(x) / whole
+    local ay = Math.abs(y) / whole
+    if Math.max(ax, ay) < Rotation.tilt then
+      return -1
+    end
+    if ay >= ax then
+      if y < 0.0 then
+        return 0
+      end
+      return 2
+    end
+    if x < 0.0 then
+      return 3
+    end
+    return 1
+  end
+
+  static fn find() -> string
+    for i = 0, 9 do
+      local folder = "/sys/bus/iio/devices/iio:device" .. tostring(i)
+      if Rotation.number(folder .. "/in_accel_x_raw") != nil then
+        return folder
+      end
+    end
+    return "none"
+  end
+
+  static fn line(path: string) -> string
+    local file = Io.open(path, IoMode.Read)
+    if file == nil then
+      return ""
+    end
+    local read = file!.read("l") ?? ""
+    file!.close()
+    return String.trim(read)
+  end
+
+  static fn number(path: string) -> float?
+    local file = Io.open(path, IoMode.Read)
+    if file == nil then
+      return nil
+    end
+    local line = file!.read("l") ?? ""
+    file!.close()
+    return String.trim(line) as float?
+  end
+end

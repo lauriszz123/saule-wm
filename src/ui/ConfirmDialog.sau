@@ -38,6 +38,9 @@ export class ConfirmDialog extends View
       case "logOut" then
         title = "Log Out"
         question = "Are you sure you want to quit all apps and log out now?"
+      case "power" then
+        title = "Turn Off"
+        question = "Turn off this tablet, or restart it?"
       case _ then nil
     end
 
@@ -53,6 +56,17 @@ export class ConfirmDialog extends View
       ConfirmDialog.button("Cancel", Palette.confirmCancel, cancel).expanded(),
       ConfirmDialog.button(title, Palette.accent, go).expanded(),
     }
+    -- A tablet's power button held: Restart as well, the way off first.
+    if asked == "power" then
+      local again = fn()
+        session.confirmedRestart()
+      end
+      buttons = {
+        ConfirmDialog.button("Cancel", Palette.confirmCancel, cancel).expanded(),
+        ConfirmDialog.button("Restart", Palette.confirmCancel, again).expanded(),
+        ConfirmDialog.button("Turn Off", Palette.accent, go).expanded(),
+      }
+    end
     local fill = StackAlignment.Fill
     local row = HStack(alignment: fill, spacing: 10.0, children: buttons)
 

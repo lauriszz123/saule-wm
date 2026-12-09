@@ -127,6 +127,12 @@ export extern interface WmSettings
   -- takes the place of the one before.
   fn listen(events: WmAppEvents)
 
+  -- The app that calls it opens what it is asked to while it runs
+  -- (`WmAppEvents.opened`), once it has said where to tell it (`listen`).
+  -- One that does not is only brought to the front when asked for again
+  -- on a tablet, with what it was to open left aside.
+  fn takeOpens()
+
   -- The menus the bar shows after the app's name while one of its
   -- windows has the keyboard: File, Edit, View and the like. Said again
   -- whenever they change (an item comes or goes, or is ticked, or can
@@ -182,4 +188,9 @@ export extern interface WmSettings
   -- an hour): what `caffeinate` asks for, again and again, while what it
   -- runs runs.
   fn stayAwake(seconds: integer)
+
+  -- Turn the screen `turns` quarter turns clockwise from upright (0 to
+  -- 3), as a tablet turned in the hand is: what `wmctl rotate` asks.
+  -- False where the screen cannot be turned.
+  fn rotate(turns: integer) -> boolean
 end

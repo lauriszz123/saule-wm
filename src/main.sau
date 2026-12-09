@@ -17,7 +17,7 @@ The code is layered; each folder only uses the ones above it:
 ]]
 
 -- `App` too: `run` is inherited from it.
-from uikit import App, AppLoop
+from uikit import App, AppLoop, Touch
 from WindowManagerApp import WindowManagerApp
 from service import Preferences
 
@@ -33,6 +33,10 @@ class Main
     -- none the worse for half a second. Going round ten times a second
     -- for nothing was a tenth of the netbook's processor.
     AppLoop.idleWait = 0.5
+    -- Its sizes are its own, a tablet's in `Palette`: what `SAULE_FORM`
+    -- says is for the apps it starts (larger text on a tablet), not for
+    -- its own text.
+    Touch.setOn(false)
     local app = WindowManagerApp(Os.args())
     app.run()
 

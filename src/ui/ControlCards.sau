@@ -1,0 +1,280 @@
+-- Control Centre's modules opened out, as an iPad's are. Held, a module
+-- grows out of its place into a larger card over the rest of Control
+-- Centre, which dims behind it; from one card to another (the
+-- connections to Wi-Fi's networks, and back) the card changes shape into
+-- the next; a tap beside it sends it back into its module.
+--
+--   ╭─────────────╮ ╭───╮ ╭───╮          ╭───────────────────────────╮
+--   │ (Wi-Fi) (ᛒ) │ │   │ │   │   held   │ (Wi-Fi)  Wi-Fi          › │
+--   │ (🔈)    (☾) │ │ ☀ │ │ 🔊│  ──────▶ │          Home             │
+--   ╰─────────────╯ ╰───╯ ╰───╯          │ (ᛒ)      Bluetooth      › │
+--                                        │ …                         │
+--                                        ╰───────────────────────────╯
+--
+-- Every change is on a spring (`step`), quick and settling with a little
+-- give, as an iPad's. The card is laid out once, at its full size; where
+-- it is and how large, and its face's fade, are read as it is drawn
+-- (`GrowingCard`, `Motion`), so a change is built once and the frames
+-- after it only draw.
+--
+-- What is on each card is Control Centre's to say (`TabletPanel.detail`);
+-- here is where the cards are and how they move.
+
+import shine
+from uikit import *
+from wm import Session, System
+from Palette import Palette
+
+-- A rectangle in Control Centre's grid: from its top left corner.
+export class CardBox
+  x: float
+  y: float
+  w: float
+  h: float
+
+  fn init(x: float, y: float, w: float, h: float)
+    self.x = x
+    self.y = y
+    self.w = w
+    self.h = h
+  end
+
+  -- `self` toward `to`, `t` of the way (0 to 1, a little past on a
+  -- spring's way).
+  fn toward(to: CardBox, t: float) -> CardBox
+    return CardBox(
+      self.x + (to.x - self.x) * t,
+      self.y + (to.y - self.y) * t,
+      Math.max(self.w + (to.w - self.w) * t, 1.0),
+      Math.max(self.h + (to.h - self.h) * t, 1.0)
+    )
+  end
+end
+
+-- A card drawn at `box` (in its own coordinates), its face moving with
+-- its top left corner and cut to it: what is laid out is the card at its
+-- full size, and only what is drawn grows. Each frame the box has moved,
+-- where it was and where it is are drawn again.
+export class GrowingCard extends SingleChildView
+  box: fn() -> CardBox
+  fill: Color
+  corner: float
+
+  fn init(child: View, box: fn() -> CardBox, fill: Color, corner: float, key: string? = nil)
+    self.super(child, key)
+    self.box = box
+    self.fill = fill
+    self.corner = corner
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local now: fn() -> CardBox = self.box
+    local b = now()
+    local scratch: table = el.data.scratch
+    local was: CardBox? = scratch.box as CardBox?
+    scratch.box = b
+    if was == nil then
+      return
+    end
+    local w = was!
+    if w.x == b.x and w.y == b.y and w.w == b.w and w.h == b.h then
+      return
+    end
+    local m = Element.paintMargin
+    el.markMovedWithin(
+      Math.min(w.x, b.x) - m,
+      Math.min(w.y, b.y) - m,
+      Math.max(w.x + w.w, b.x + b.w) + m,
+      Math.max(w.y + w.h, b.y + b.h) + m,
+      false
+    )
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local now: fn() -> CardBox = self.box
+    local b = now()
+    self.fill.apply()
+    Graphics.rectangle("fill", x + b.x, y + b.y, b.w, b.h, Math.min(self.corner, b.w / 2.0, b.h / 2.0))
+    local sx: float, sy: float, sw: float, sh: float = Graphics.getScissor()
+    Graphics.intersectScissor(x + b.x, y + b.y, b.w, b.h)
+    el.paintChildren(x + b.x, y + b.y)
+    Graphics.setScissor(sx, sy, sw, sh)
+  end
+end
+
+export class ControlCards
+  -- The spring: how stiff and how damped. Settling in about a third of
+  -- a second, just past where it is going and back.
+  static stiffness: float = 270.0
+  static damping: float = 27.0
+  -- The step it is worked out in, at most: a slow frame is several.
+  static slice: float = 1.0 / 120.0
+
+  static corner: float = 20.0
+
+  -- A card's own fill: nearly solid, so that the dimmed modules under it
+  -- do not show through what is on it.
+  static fn fill() -> Color
+    if Palette.dark then
+      return Color(0.15, 0.15, 0.17, 0.96)
+    end
+    return Color(0.96, 0.96, 0.97, 0.96)
+  end
+  -- The most sound outputs the sound's card lists.
+  static outputs: integer = 3
+  -- How much of the rest of Control Centre is left behind a card: none,
+  -- as an iPad's. At an eighth, its tiles showed round the card's edges.
+  static dimmed: float = 0.0
+
+  -- Each frame: the spring a step on. True while it moves. A card going
+  -- back into its module is done with once it is there.
+  static fn step(session: Session, dt: float) -> boolean
+    if session.panelDetail == "" and session.panelGoing == "" then
+      return false
+    end
+    local target = 1.0
+    if session.panelDetail == "" then
+      target = 0.0
+    end
+    local at = session.panelOpen
+    local speed = session.panelOpenSpeed
+    if at == target and speed == 0.0 then
+      return false
+    end
+    local left = Math.min(dt, 0.1)
+    while left > 0.0 do
+      local h = Math.min(left, ControlCards.slice)
+      local pull = (target - at) * ControlCards.stiffness - speed * ControlCards.damping
+      speed += pull * h
+      at += speed * h
+      left -= h
+    end
+    if Math.abs(target - at) < 0.002 and Math.abs(speed) < 0.02 then
+      at = target
+      speed = 0.0
+    end
+    session.panelOpen = at
+    session.panelOpenSpeed = speed
+    if target == 0.0 and at == 0.0 then
+      session.panelGoing = ""
+    end
+    return true
+  end
+
+  -- How wide a card is: the whole of Control Centre's grid.
+  static fn width(unit: float, gap: float) -> float
+    return unit * 4.0 + gap * 3.0
+  end
+
+  -- How tall the card `name` is: what is on it, with 18 points round
+  -- it (`TabletPanel.detail`).
+  static fn height(name: string) -> float
+    match name
+      case "connect" then return 4.0 * 52.0 + 3.0 * 14.0 + 36.0
+      case "brightness" then return 36.0 + 240.0 + 36.0 + 1.0 + 36.0 + 5.0 * 10.0 + 36.0 + 20.0
+      case "sound" then
+        local outputs = 0
+        if #System.outputs > 1 then
+          outputs = Math.min(#System.outputs, ControlCards.outputs)
+        end
+        local extra = 0.0
+        if outputs > 0 then
+          extra = 11.0 + (outputs as float) * 46.0
+        end
+        return 36.0 + 240.0 + 46.0 + 1.0 + 36.0 + 4.0 * 10.0 + 36.0 + 20.0 + extra
+      case _ then return 440.0
+    end
+  end
+
+  -- The card `name` opened out: along the top of the grid.
+  static fn card(name: string, unit: float, gap: float) -> CardBox
+    return CardBox(0.0, 0.0, ControlCards.width(unit, gap), ControlCards.height(name))
+  end
+
+  -- The module the card `name` comes out of and goes back into: the
+  -- connections (Wi-Fi's and Bluetooth's cards too), brightness, or the
+  -- sound.
+  static fn module(name: string, unit: float, gap: float) -> CardBox
+    local tall = unit * 2.0 + gap
+    match name
+      case "brightness" then return CardBox(tall + gap, 0.0, unit, tall)
+      case "sound" then return CardBox(tall + gap * 2.0 + unit, 0.0, unit, tall)
+      case _ then return CardBox(0.0, 0.0, tall, tall)
+    end
+  end
+
+  -- Control Centre's `grid`, and over it the card opened out (or going
+  -- back), what is on it from `face`. A tap beside the card is `beside`.
+  -- With no card, the grid as it is.
+  static fn over(
+    session: Session,
+    grid: View,
+    unit: float,
+    gap: float,
+    face: fn(string) -> View,
+    beside: Action
+  ) -> View
+    local name = session.panelDetail
+    if name == "" then
+      name = session.panelGoing
+    end
+    if name == "" then
+      return grid
+    end
+    local to = ControlCards.card(name, unit, gap)
+    local start = ControlCards.module(name, unit, gap)
+    if session.panelDetail != "" and session.panelFrom != "" then
+      start = ControlCards.card(session.panelFrom, unit, gap)
+    end
+    -- From one card to another the grid stays dimmed; out of the grid, or
+    -- back into it, it dims and comes back with the card.
+    local between = session.panelDetail != "" and session.panelFrom != ""
+    local dim = fn() -> float
+      if between then
+        return ControlCards.dimmed
+      end
+      local t = Math.clamp(session.panelOpen, 0.0, 1.0)
+      return 1.0 - (1.0 - ControlCards.dimmed) * t
+    end
+    -- What is on the card fades in as it has nearly grown, and out as it
+    -- starts back.
+    local shows = fn() -> float
+      return Math.clamp((session.panelOpen - 0.4) / 0.5, 0.0, 1.0)
+    end
+    local now = fn() -> CardBox
+      return start.toward(to, Math.max(session.panelOpen, 0.0))
+    end
+    local nothing = fn()
+    end
+    -- Laid out at the card's full size; drawn as large as it has grown.
+    local card = Positioned(
+      left: to.x,
+      top: to.y,
+      width: to.w,
+      height: to.h,
+      child: GestureArea(
+        child: GrowingCard(child: Motion(child: face(name), opacity: shows), box: fn() -> CardBox
+          local box = now()
+          return CardBox(box.x - to.x, box.y - to.y, box.w, box.h)
+        end, fill: ControlCards.fill(), corner: ControlCards.corner),
+        onTap: nothing
+      ),
+      key: "card-" .. name
+    )
+    local layers: table<View> = {
+      Motion(child: grid, opacity: dim),
+      Spacer().frame(width: to.w, height: to.h),
+    }
+    -- The grid under a card is not to be pressed: a tap there is beside
+    -- the card. Going back, the grid is there to press again at once.
+    if session.panelDetail != "" then
+      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: GestureArea(child: Spacer(), onTap: beside)))
+    end
+    Table.insert(layers, card)
+    return ZStack(children: layers)
+  end
+end

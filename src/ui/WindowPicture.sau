@@ -6,15 +6,20 @@ import shine
 from uikit import *
 from wm import Client
 from Palette import Palette
+from ClientView import ClientView
 
 export class WindowPicture extends View
   client: Client
   radius: float
+  -- The corners' radius read as it is drawn, for a card that grows and
+  -- shrinks without being built again (the app switcher's).
+  radiusOf: (fn() -> float)?
 
-  fn init(client: Client, radius: float = 12.0, key: string? = nil)
+  fn init(client: Client, radius: float = 12.0, radiusOf: (fn() -> float)? = nil, key: string? = nil)
     self.super(key)
     self.client = client
     self.radius = radius
+    self.radiusOf = radiusOf
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
@@ -25,7 +30,12 @@ export class WindowPicture extends View
     local w = el.size.width
     local h = el.size.height
     local r = self.radius
+    if self.radiusOf != nil then
+      local now: fn() -> float = self.radiusOf!
+      r = now()
+    end
     local image = Compositor.image(self.client.id) ?? self.client.picture
+    ClientView.drawnBy(self.client.id, el)
     local iw = 0.0
     local ih = 0.0
     if image != nil then
@@ -41,15 +51,18 @@ export class WindowPicture extends View
     -- How much smaller: to the card's width, cut at its foot. A window
     -- shorter than the card (it had the keyboard under it) makes a
     -- shorter card, not one with an empty foot.
+    -- An app that runs on up under a tablet's status bar: its picture
+    -- from below the bar, where the card shows it.
+    local cut = Math.min(self.client.underBar as float, ih - 1.0)
     local k = w / iw
     Palette.windowBlank.apply()
-    Graphics.rectangle("fill", x, y, w, Math.min(h, ih * k), r)
+    Graphics.rectangle("fill", x, y, w, Math.min(h, (ih - cut) * k), r)
     Graphics.push("all")
     Graphics.intersectScissor(x, y, w, h)
     Graphics.setColor(1.0, 1.0, 1.0)
     Graphics.translate(x, y)
     Graphics.scale(k, k)
-    Graphics.drawRounded(image!, 0.0, 0.0, r / k, w / k, Math.min(h / k, ih))
+    Graphics.drawRounded(image!, 0.0, 0.0, r / k, w / k, Math.min(h / k, ih - cut), 0.0, cut)
     Graphics.pop()
   end
 end

@@ -33,7 +33,8 @@ from TabletApps import TabletApps
 
 export class StatusBar extends View
   session: Session
-  -- A tablet's app in front, which the bar is over (see `body`).
+  -- A tablet's app in front, which the bar is over (see `body`): not
+  -- while the switcher is open, whose cards are over the wallpaper.
   front: Client?
 
   fn init(session: Session, front: Client? = nil, key: string? = nil)
@@ -47,10 +48,11 @@ export class StatusBar extends View
     return true
   end
 
-  -- The volume or the brightness changed: the bar alone is built again
-  -- for its speaker, not the whole screen.
+  -- The volume or the brightness changed, or the switcher opened over
+  -- the app or closed: the bar alone is built again, not the whole
+  -- screen.
   fn tick(el: Element, dt: float) -> nil
-    local now = tostring(System.volume) .. " " .. tostring(System.muted) .. " " .. tostring(System.card)
+    local now = tostring(System.volume) .. " " .. tostring(System.muted) .. " " .. tostring(System.card) .. " " .. tostring(self.session.switcherOpen)
     if now != (el.data.scratch.levels as string?) then
       el.data.scratch.levels = now
       el.markNeedsBuild()
@@ -86,7 +88,11 @@ export class StatusBar extends View
     end
     local inset = EdgeInsets.symmetric(horizontal: Palette.padding)
     if session.tablet() then
-      return StatusBar.tablet(session, self.front, inset)
+      local over = self.front
+      if session.switcherOpen then
+        over = nil
+      end
+      return StatusBar.tablet(session, over, inset)
     end
     -- What is on the bar is kept as a picture over the glass: drawn again
     -- only when some of it changes, not whenever a window does.
@@ -130,14 +136,28 @@ export class StatusBar extends View
   -- app's name). Over an app it is the app's: its top carried on up
   -- under the bar (`AppEdge`), with its ••• button in the middle.
   static fn tablet(session: Session, front: Client?, inset: EdgeInsets) -> View
+    -- Over the wallpaper (the home screen), in its own colour.
+    local ink: Color? = nil
+    if front == nil then
+      ink = Palette.onWallpaper()
+    end
     local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
-      Clock(timeFirst: true, brief: front != nil and not session.splitStacked and session.splitPartner(front!) != nil)
+      Clock(timeFirst: true, brief: front != nil and not session.splitStacked and session.splitPartner(front!) != nil, ink: ink)
       Spacer()
-      StatusItems(session, still: true)
+      StatusItems(session, still: true, ink: ink)
     end
     local layers: table<View> = {}
     if front != nil then
-      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: TabletApps.edges(session, front!, true)))
+      -- Over the apps' tops (a Saule app's own, a Linux app's edge
+      -- carried on, `TabletApps.pane`): glass, melting away toward its
+      -- foot, so that the time and the battery read over anything.
+      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Backdrop(
+        child: Spacer(),
+        blur: Palette.barBlur,
+        saturation: Palette.glassSaturation,
+        tint: Palette.barTint,
+        fade: Palette.barHeight * Palette.barFade
+      )))
     end
     Table.insert(layers, row.padding(insets: inset).lazy())
     if front != nil then
@@ -168,8 +188,8 @@ export class StatusBar extends View
         session.pullPanel(side, dy / StatusBar.pull)
       end
     end
-    local ended = fn()
-      session.letGoPanel()
+    local ended = fn(speed: float)
+      session.letGoPanel(speed)
     end
     return Pull(bar, onStart: began, onMove: moved, onEnd: ended)
   end

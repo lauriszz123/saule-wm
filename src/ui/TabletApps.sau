@@ -56,7 +56,7 @@ export class TabletApps extends View
     local wide = (w as float) / Window.getScale()
     local partner = session.splitPartner(self.front)
     if partner == nil then
-      return TabletApps.pane(session, self.front)
+      return TabletApps.pane(session, self.front, true, true)
     end
 
     local first = session.splitLeft!
@@ -74,19 +74,19 @@ export class TabletApps extends View
     local apps: View = Spacer()
     if not stacked then
       apps = HStack(alignment: StackAlignment.Fill, children: {
-        TabletApps.pane(session, first).frame(width: firstLength),
+        TabletApps.pane(session, first, true, true).frame(width: firstLength),
         line.frame(width: TabletApps.divider),
-        TabletApps.pane(session, second).expanded(),
+        TabletApps.pane(session, second, true, true).expanded(),
       })
     else
       -- The lower app's ••• is in a strip of its own along its top: the
       -- status bar is the upper one's.
       local lower = VStack(alignment: StackAlignment.Fill) do
         TabletApps.strip(session, second).frame(height: TabletApps.stripHeight)
-        TabletApps.pane(session, second).expanded()
+        TabletApps.pane(session, second, false, true).expanded()
       end
       apps = VStack(alignment: StackAlignment.Fill, children: {
-        TabletApps.pane(session, first).frame(height: firstLength),
+        TabletApps.pane(session, first, true).frame(height: firstLength + Palette.barHeight),
         line.frame(height: TabletApps.divider),
         lower.expanded(),
       })
@@ -98,7 +98,7 @@ export class TabletApps extends View
       local at = TabletApps.divider / 2.0 + room * session.splitPreview
       local mark = Spacer().background(Palette.accent, radius: 3.0)
       if stacked then
-        Table.insert(layers, Positioned(left: 0.0, right: 0.0, top: at - 3.0, height: 6.0, child: mark))
+        Table.insert(layers, Positioned(left: 0.0, right: 0.0, top: Palette.barHeight + at - 3.0, height: 6.0, child: mark))
       else
         Table.insert(layers, Positioned(left: at - 3.0, top: 0.0, bottom: 0.0, width: 6.0, child: mark))
       end
@@ -106,14 +106,15 @@ export class TabletApps extends View
     return ZStack(children: layers)
   end
 
-  -- How tall the apps are between the status bar and the home bar, the
-  -- keyboard taken off where it is up.
+  -- How tall the apps are under the status bar: down to the foot of the
+  -- screen, the home bar's line over them; with the keyboard up, down to
+  -- the keyboard, the home bar under it.
   static fn appHeight(session: Session) -> float
     local w, h = Window.getSize()
     local high = (h as float) / Window.getScale()
-    local room = high - Palette.barHeight - HomeBar.height
-    if session.showsKeyboard() then
-      room -= TouchKeyboard.height()
+    local room = high - Palette.barHeight
+    if session.showsKeyboard() and session.keyboardUp then
+      room -= TouchKeyboard.height() + HomeBar.height
     end
     return room
   end
@@ -134,10 +135,28 @@ export class TabletApps extends View
   end
 
   -- One app: its window, with the ••• button over its top, and the
-  -- button's menu when open.
-  static fn pane(session: Session, client: Client) -> View
+  -- button's menu when open. Along the top of the screen (`top`), its
+  -- stretch of the status bar is its own: a Saule app runs on up under
+  -- the bar (`Session.underBar`), a Linux app's top edge is carried on
+  -- up behind it (`AppEdge`). Along the foot (`foot`), a Saule app keeps
+  -- its own foot above the home bar's line, as an iPad's apps do; with
+  -- the keyboard up the line is under the keyboard, not the app.
+  static fn pane(session: Session, client: Client, top: boolean = false, foot: boolean = false) -> View
     local id = tostring(client.id)
-    local window = ClientWindow(client, session, key: "tablet " .. id)
+    local below = 0.0
+    if foot and session.underBar(client) and not session.showsKeyboard() then
+      -- Over it, the home bar's line, or the Dock kept in apps.
+      below = Math.max(HomeBar.height, HomeBar.dockOver(session))
+    end
+    local window: View = ClientWindow(client, session, below: below, key: "tablet " .. id)
+    if top and session.underBar(client) then
+      window = ClientWindow(client, session, under: Palette.barHeight, below: below, key: "tablet " .. id)
+    elseif top then
+      window = VStack(alignment: StackAlignment.Fill, children: {
+        AppEdge(client, true).frame(height: Palette.barHeight),
+        window.expanded(),
+      })
+    end
     local layers: table<View> = {window}
     if session.paneMenu == client.id then
       Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: GestureArea(
@@ -328,26 +347,24 @@ export class TabletApps extends View
     end
     return GestureArea(
       child: handle.background(Color(0.0, 0.0, 0.0, 1.0)),
-      onTapDown: fn()
-        track.begun = false
+      -- Where the finger went down, from the press itself.
+      onTapAt: fn(x: float, y: float)
+        track.along = x
+        if stacked then
+          track.along = y
+        end
+        track.share = session.splitShare
       end,
       onDragTo: fn(x: float, y: float)
         local along = x
         if stacked then
           along = y
         end
-        if not ((track.begun as boolean?) ?? false) then
-          track.begun = true
-          track.along = along
-          track.share = session.splitShare
-          return
-        end
         local start = (track.share as float?) ?? session.splitShare
         local moved = along - ((track.along as float?) ?? along)
         session.previewSplit(Math.clamp(start + moved / room, 0.0, 1.0))
       end,
       onTapUp: fn()
-        track.begun = false
         local share = session.splitPreview
         session.previewSplit(-1.0)
         if share < 0.0 then
@@ -396,21 +413,16 @@ export class TabletApps extends View
         .background(Palette.text.withAlpha(0.6), radius: 2.5)
         .centered()
         .frame(height: 20.0),
-      onTapDown: fn()
-        track.begun = false
+      -- Where the finger went down, from the press itself.
+      onTapAt: fn(x: float, y: float)
+        track.x = x
         track.dx = 0.0
       end,
       onDragTo: fn(x: float, y: float)
-        if not ((track.begun as boolean?) ?? false) then
-          track.begun = true
-          track.x = x
-          return
-        end
         track.dx = x - ((track.x as float?) ?? x)
       end,
       onTapUp: fn()
         local dx = (track.dx as float?) ?? 0.0
-        track.begun = false
         track.dx = 0.0
         if dx > 60.0 then
           session.hideSlideOver(true)

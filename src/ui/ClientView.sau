@@ -22,6 +22,14 @@ export class ClientView extends View
   -- only, square at the top where they meet the bar, round at the bottom.
   decorated: boolean
 
+  -- How far its top runs on up under a tablet's status bar (points):
+  -- the app is told to keep its buttons below that (`Session.underBar`).
+  under: float
+  -- And how far its foot runs on under the home bar's line, for the app
+  -- to keep its own foot above: its path and buttons had the line drawn
+  -- through them.
+  below: float
+
   -- The pointer moving onto the window gives it the keyboard, without a
   -- click (Settings' "focus follows the pointer").
   follows: boolean
@@ -30,16 +38,47 @@ export class ClientView extends View
   -- app has drawn again (`newFrame`).
   static local shown: table<integer, Element> = {}
 
-  -- The app of window `id` has a new picture: the window's own box is
-  -- drawn again, and nothing else changed for it. Where the window is not
-  -- shown here, the whole screen is drawn again.
+  -- What else draws a window's picture, by the window's id: a switcher's
+  -- card, the app zooming, the edge of the app beside (`WindowPicture`,
+  -- `AppZoom`, `AppEdge`, each saying so as it paints: `drawnBy`).
+  static local pictures: table<integer, table<Element>> = {}
+
+  -- `el` has just drawn window `id`'s picture.
+  static fn drawnBy(id: integer, el: Element) -> nil
+    local seen: table<Element>? = ClientView.pictures[id]
+    if seen == nil then
+      ClientView.pictures[id] = {el}
+      return
+    end
+    for one: Element in seen! do
+      if one == el then
+        return
+      end
+    end
+    Table.insert(seen!, el)
+  end
+
+  -- The app of window `id` has a new picture: where it is shown, that box
+  -- is drawn again, and nothing else changed for it. Shown nowhere (an
+  -- app behind the home screen, or behind another), nothing is drawn: a
+  -- hidden app's frames used to draw the whole screen again, every time.
   static fn newFrame(id: integer) -> nil
     local el: Element? = ClientView.shown[id]
     if el != nil and el!.isMounted() then
       el!.markNeedsPaint()
-    else
-      Repaint.request()
     end
+    local seen: table<Element>? = ClientView.pictures[id]
+    if seen == nil then
+      return
+    end
+    local kept: table<Element> = {}
+    for one: Element in seen! do
+      if one.isMounted() then
+        one.markNeedsPaint()
+        Table.insert(kept, one)
+      end
+    end
+    ClientView.pictures[id] = kept
   end
 
   fn init(
@@ -48,6 +87,8 @@ export class ClientView extends View
     focused: boolean,
     decorated: boolean = false,
     follows: boolean = false,
+    under: float = 0.0,
+    below: float = 0.0,
     key: string? = nil
   )
     self.super(key)
@@ -56,6 +97,8 @@ export class ClientView extends View
     self.focused = focused
     self.decorated = decorated
     self.follows = follows
+    self.under = under
+    self.below = below
   end
 
   -- Take all the room there is, and tell the app when that changes: the
@@ -74,6 +117,17 @@ export class ClientView extends View
 
     local scratch = el.data.scratch
     local resized = w != (scratch.w as integer?) or h != (scratch.h as integer?)
+
+    -- How much of its top is under the status bar, told before its size
+    -- so that it lays itself out once for both.
+    local cut = Math.floor(self.under * scale + 0.5)
+    local foot = Math.floor(self.below * scale + 0.5)
+    if cut != (scratch.cut as integer?) or foot != (scratch.foot as integer?) then
+      scratch.cut = cut
+      scratch.foot = foot
+      self.client.underBar = cut
+      Compositor.setInsets(self.client.id, cut, 0, foot, 0)
+    end
 
     if resized then
       el.data.scratch.w = w
@@ -225,6 +279,7 @@ export class ClientView extends View
         end
         self.node.requestFocus()
         data.pressed = true
+        self.client.touchedAt = Os.clock()
         Compositor.sendButton(id, event.button, true)
         return true
 
@@ -233,6 +288,7 @@ export class ClientView extends View
           return false
         end
         data.pressed = false
+        self.client.touchedAt = Os.clock()
         Compositor.sendButton(id, event.button, false)
         return true
 
@@ -241,6 +297,16 @@ export class ClientView extends View
           return false
         end
         Compositor.sendWheel(id, event.scrollX, event.scrollY)
+        return true
+
+      -- A pinch over the app: the app zooms, about the point between the
+      -- fingers, in its pixels.
+      case PointerKind.Zoom then
+        if not inside then
+          return false
+        end
+        local s = Display.scale()
+        Compositor.sendZoom(id, event.scrollX, x * s, y * s)
         return true
     end
 

@@ -67,13 +67,19 @@ export class Notices extends View
   -- A banner, as a Mac's: the app's icon, its title in bold with "now"
   -- at the right, and what it said under it.
   static fn card(session: Session, notice: Notice) -> View
-    local title = Text(notice.title, style: TextStyle(Palette.text, 13.0, Palette.boldFace()))
+    -- Settings' Show Previews: "Never", only that there is one.
+    local hidden = Session.hidesPreview(false)
+    local said = notice.title
+    if hidden then
+      said = "Notification"
+    end
+    local title = Text(said, style: TextStyle(Palette.text, 13.0, Palette.boldFace()))
     local head = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
       title.lineLimit(1).expanded()
       Text("now").font(11.0).foregroundStyle(Palette.dimText)
     end
     local parts: table<View> = {head}
-    if notice.body != "" then
+    if notice.body != "" and not hidden then
       local body = Text(notice.body).font(12.5).foregroundStyle(Palette.text.withAlpha(0.85))
       Table.insert(parts, body.lineLimit(3))
     end

@@ -3,8 +3,9 @@
 -- around each, and the floating ones over them. The launcher, when it is
 -- open, goes over all of it.
 
+import shine
 from uikit import *
-from wm import Changed, Client, Direction, Keymap, Node, Power, Session, SessionEnd, Split, System
+from wm import Changed, Client, Direction, Flight, Keymap, Node, Power, Rotation, Session, SessionEnd, Split, System
 from Palette import Palette
 from Wallpaper import Wallpaper
 from StatusBar import StatusBar
@@ -27,15 +28,19 @@ from StatusPanel import StatusPanel
 from Hud import Hud
 from Dimmer import Dimmer
 from Dock import Dock, DockReveal
-from HomeGrid import HomeGrid
-from TouchKeyboard import TouchKeyboard
-from TabletSearch import TabletSearch
+from Covering import Covering
+from HomeGrid import HomeGrid, Carried
+from KeyboardSlide import KeyboardSlide
+from SearchLayer import SearchLayer
 from HomeBar import HomeBar
 from AppSwitcher import AppSwitcher
+from AppDock import AppDock
 from TabletApps import TabletApps
+from TabletSlide import TabletSlide
 from SlideOver import SlideOver
 from TabletLock import TabletLock
 from ScreenOff import ScreenOff
+from Turning import Turning
 from AppZoom import AppZoom
 from SpaceSlide import SpaceSlide
 from DockBounce import DockBounce
@@ -47,6 +52,7 @@ from DockMenu import DockMenu
 from ShotOverlay import ShotOverlay
 from ShotTools import ShotTools
 from ShotThumbnail import ShotThumbnail
+from ShotCard import ShotCard
 from AppAbout import AppAbout
 from Keys import Keys
 from log import Logger
@@ -84,6 +90,17 @@ export class Desktop extends View
 
     self.session.start(self.apps)
 
+    -- The home screen's Dock rising into its place, an app gone home
+    -- from under it (`Session.dockRise`).
+    local rise = self.session.dockRise
+    if rise > 0.0 then
+      local left = rise * (1.0 - Math.min(Math.min(dt, 0.04) * 10.0, 1.0))
+      if left < 0.5 then
+        left = 0.0
+      end
+      self.session.dockRise = left
+    end
+
     -- How the computer stands, a couple of times a second: the bar shows
     -- it. And when it has been put to sleep, by the lid or by anything
     -- else, what wakes is a locked screen.
@@ -96,29 +113,56 @@ export class Desktop extends View
       if System.sleeps > slept then
         Activity.touch()
       end
-      -- Only the volume or the brightness: the bar sees to its speaker
-      -- itself (`StatusBar.tick`), unless a panel of the bar's is open,
-      -- which shows them too.
-      if not System.onlyLevels or self.session.panel != "" then
+      -- The views that show what it says build themselves again (the
+      -- bar's items, the panels: `System.generation`); the whole screen
+      -- only for what it is built from.
+      local shape = System.shape()
+      if shape != ((el.data.scratch.shape as string?) ?? "") then
+        el.data.scratch.shape = shape
         el.markNeedsBuild()
       end
     end
     -- The battery and the lid: the screen dimmed or not, the processor's
     -- speed, the lid locking the screen (see `Power`).
     Power.frame(self.session)
+    -- The screen's size changed (a tablet turned, another display mode):
+    -- everything is built again at it. Views here read the size as they
+    -- are built (`Window.getSize`), and the size changes a frame after
+    -- the turn is asked for, once Shine has turned the screen: built on
+    -- the turn's own frame, they kept the size from before it, and the
+    -- app in front was told the old width with the new height.
+    local sw, sh = Window.getSize()
+    local size = tostring(sw) .. "x" .. tostring(sh)
+    if size != ((el.data.scratch.size as string?) ?? "") then
+      el.data.scratch.size = size
+      el.markNeedsBuild()
+    end
+    -- A tablet turned in the hand: the screen with it (`Rotation`).
+    -- The turn is shown as an iPad's is (`Turning`).
+    if self.session.tablet() then
+      local way = Rotation.frame()
+      local turned = way >= 0 and Turning.begin(way, self.session.screenOff)
+      if Turning.step(self.session, dt) or turned then
+        -- What the chip read, for a report to say which way it is mounted.
+        Flight.note("sensor", "turned to " .. tostring(Rotation.turns) .. " reading " .. Rotation.said)
+        el.markNeedsBuild()
+      end
+    end
+    Desktop.opening(self.session)
     -- Left alone, the screen dims and then locks (uikit's `Activity`
     -- says for how long nothing was pressed or moved).
     if self.session.leftAlone(Activity.idle()) then
       el.markNeedsBuild()
     end
-    -- Dimming comes and goes over a moment: drawn again while it moves.
-    if self.session.dimStep(dt) then
-      Repaint.request()
-    end
+    -- Dimming comes and goes over a moment (the `Dimmer` draws itself
+    -- again as it does).
+    self.session.dimStep(dt)
     -- A password being checked has its answer, and what a key changed
     -- has been shown long enough.
     self.session.answered()
     self.session.hudDue()
+    self.session.powerDue()
+    self.session.volumeDue()
     self.session.noticesDue()
     self.session.leavingDue()
     -- A picture of the screen waiting to be taken: drawn again until it
@@ -132,21 +176,24 @@ export class Desktop extends View
       self.session.switchDone()
     end
 
-    -- A drive plugged in or let go of is said.
+    -- A drive plugged in is said. Drives are told apart by their device
+    -- (sdb1): a label may be empty, or the same on two sticks.
     local bag: table = el.data.scratch
-    local drives: table<string> = {}
+    local devices: table<string> = {}
     for drive in System.drives do
-      Table.insert(drives, drive.label)
+      Table.insert(devices, drive.device)
     end
-    local now = String.join("\n", drives)
+    local now = "\n" .. String.join("\n", devices) .. "\n"
     local before = bag.drives as string?
     if before != nil and now != before! then
-      if #drives > #String.split(before!, "\n") or before! == "" then
-        local label = drives[#drives] ?? ""
-        if label == "" then
-          label = "USB Drive"
+      for drive in System.drives do
+        if not String.contains(before!, "\n" .. drive.device .. "\n") then
+          local label = drive.label
+          if label == "" then
+            label = "USB Drive"
+          end
+          self.session.notify("Drive Connected", label .. " is available in Files.")
         end
-        self.session.notify("Drive Connected", label .. " is available in Files.")
       end
     end
     bag.drives = now
@@ -177,6 +224,137 @@ export class Desktop extends View
     end
   end
 
+  -- What an app's window is told as it opens (`Compositor.setOpening`):
+  -- the scale everything is drawn at and, on a tablet, the whole screen,
+  -- its top under the status bar (`setOpeningInsets`), as `ClientView`
+  -- gives a Saule app (a Linux app, which takes no insets, is laid out
+  -- once more, below the bar). Its first frame
+  -- is then laid out as it is shown: an app zooming open does not lay
+  -- itself out again once it is there.
+  static local opened: string = ""
+
+  static fn opening(session: Session) -> nil
+    local scale = Window.getScale()
+    local width = 0
+    local height = 0
+    local under = 0
+    if session.tablet() then
+      -- Laid out as `ClientView` is: in the screen's pixels over the
+      -- scale, rounded back to pixels.
+      local w, h = Window.getSize()
+      width = Math.floor(((w as float) / scale) * scale + 0.5)
+      height = Math.floor(((h as float) / scale) * scale + 0.5)
+      under = Math.floor(Palette.barHeight * scale + 0.5)
+    end
+    local said = width .. "x" .. height .. "+" .. under .. "@" .. scale
+    if said != Desktop.opened then
+      Desktop.opened = said
+      Compositor.setOpening(width, height, scale)
+      Compositor.setOpeningInsets(under, 0, 0, 0)
+    end
+  end
+
+  -- A tablet's screen: the home screen, and over it the app in front
+  -- with its Dock and home bar. Both are always there, as layers that
+  -- stay the same elements: the home screen is built once and kept under
+  -- the app, not drawn while it is covered, so going home or opening an
+  -- app builds next to nothing and the motion that goes with it starts
+  -- on time (a home screen built afresh took 60 to 100 ms on the
+  -- Iconia, which the app's zoom into its icon lost in a frame or two).
+  static fn tabletScreen(session: Session, full: Client?) -> View
+    -- The home screen: every app, and the Dock to open or go back to
+    -- one. A swipe down on it brings the search over it, with the
+    -- keyboard under it.
+    local home = VStack(alignment: StackAlignment.Fill) do
+      StatusBar(session)
+      if session.splitPending != nil then
+        Desktop.splitChooser(session)
+      end
+      Memo(stamp: HomeGrid.stamp(session), child: HomeGrid(session, key: "homeGrid"), key: "homeGrid").expanded()
+      if Dock.shown(session) then
+        -- Not drawn while the switcher's Dock stands over it, in the
+        -- same place: that one's glass blurs what is behind it, and
+        -- this one's icons came through it blurred, fading as the
+        -- switcher's frost came in (the Iconia; there is no blur where
+        -- the processor draws). Read from what is built of the
+        -- switcher, not from whether it is open: the two change a
+        -- frame apart, and that frame had no Dock at all.
+        local under = fn() -> float
+          if AppSwitcher.withDock then
+            return 0.0
+          end
+          return 1.0
+        end
+        local below = fn() -> float
+          return session.dockRise
+        end
+        Motion(child: Memo(stamp: Dock.stamp(session), child: Dock(session), key: "dock"), dy: below, opacity: under)
+          .frame(height: Dock.height)
+      end
+      HomeBar(session, onHome: true, key: "homeBar")
+    end
+    -- Covered by an app, the home screen is not drawn at all.
+    local seen = fn() -> float
+      if session.fullscreenClient() != nil then
+        return 0.0
+      end
+      return 1.0
+    end
+    -- The search over it, there or not.
+    local search: View = Spacer()
+    local searchBar: View = Spacer()
+    if full == nil and session.searchShown() then
+      search = SearchLayer(session, key: "searchLayer")
+      searchBar = StatusBar(session)
+    end
+    -- The app in front under the status bar, down to the foot of the
+    -- screen, the home bar's line over it, as an iPad's. The keyboard
+    -- slides up over it (`KeyboardSlide`), the line then under the
+    -- keyboard, on its glass; once it is up the app is made room for.
+    -- The app is the same element either way, in the same place.
+    --
+    -- Its Dock comes up over it from the foot (`AppDock`), kept in apps
+    -- or not; not while the keyboard is up.
+    local app: View = Spacer()
+    local appDock: View = Spacer()
+    local appBar: View = Spacer()
+    local keys: View = Spacer()
+    -- The app's Dock, built always (`AppDock`).
+    if Dock.shown(session) then
+      appDock = AppDock(session, key: "appDock")
+    end
+    if full != nil then
+      local room = session.showsKeyboard() and session.keyboardUp
+      -- The apps from the top of the screen, the status bar over them:
+      -- a Saule app runs on up under its glass (`Session.underBar`).
+      local column = VStack(alignment: StackAlignment.Fill) do
+        ZStack(children: {
+          Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: TabletSlide(session, full!, key: "tabletSlide"), key: "slide"),
+          Positioned(left: 0.0, top: 0.0, right: 0.0, height: Palette.barHeight, child: StatusBar(session, front: full!), key: "bar"),
+        }).expanded()
+        if room then
+          Spacer().frame(height: KeyboardSlide.height())
+        end
+      end
+      app = Covering(column, key: "covering")
+      if not room then
+        appBar = HomeBar(session, key: "homeBar")
+      end
+      keys = KeyboardSlide(session, key: "keyboardSlide")
+    end
+    return ZStack(children: {
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Motion(child: home, opacity: seen), key: "home"),
+      -- An icon carried on the home screen, over its Dock too.
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Carried(HomeGrid.icon, key: "carried"), key: "carried"),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: search, key: "search"),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, height: Palette.barHeight, child: searchBar, key: "searchBar"),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: app, key: "app"),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: appDock, key: "dock"),
+      Positioned(left: 0.0, right: 0.0, bottom: 0.0, height: HomeBar.height, child: appBar, key: "bar"),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: keys, key: "keys"),
+    })
+  end
+
   fn body(context: BuildContext) -> View
     local session = self.session
     if session.tablet() != Dock.forFingers then
@@ -189,7 +367,7 @@ export class Desktop extends View
       StatusBar(session)
       Desktop.windows(session).padding(Desktop.edgeGap(session)).expanded()
       if session.dock and not Dock.autohide and Dock.shown(session) then
-        Dock(session).frame(height: Dock.height)
+        Memo(stamp: Dock.stamp(session), child: Dock(session), key: "dock").frame(height: Dock.height)
       end
     end
     -- A window that asked for the whole screen has it: no bar, no Dock,
@@ -198,65 +376,19 @@ export class Desktop extends View
     local full = session.fullscreenClient()
     if full != nil and full!.fullscreen then
       screen = ClientWindow(full!, session, key: "fullscreen " .. tostring(full!.id))
-    elseif full != nil then
-      -- A tablet: the app in front under the status bar, and the home
-      -- bar along the foot.
-      -- The app's own edges run on under both, as an iPad's do; under
-      -- the keyboard the home bar is the keyboard's glass.
-      local keyboard = session.showsKeyboard()
-      local foot: View = TabletApps.edges(session, full!, false)
-      if keyboard then
-        foot = Backdrop(
-          child: Spacer(),
-          blur: Palette.launcherBlur,
-          saturation: Palette.glassSaturation,
-          tint: Palette.keyboardGlass
-        )
-      end
-      local homeBar = ZStack(children: {
-        Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: foot),
-        HomeBar(session, key: "homeBar"),
-      })
-      screen = VStack(alignment: StackAlignment.Fill) do
-        StatusBar(session, front: Desktop.under(session, full!))
-        TabletApps(session, full!, key: "tabletApps").expanded()
-        if keyboard then
-          TouchKeyboard(session, key: "keyboard").frame(height: TouchKeyboard.height())
-        end
-        show(homeBar)
-      end
     elseif session.tablet() then
-      -- A tablet's home screen: every app, and the Dock to open or go
-      -- back to one. A swipe down on it opens the search, over it, with
-      -- the keyboard under it.
-      if session.searching then
-        -- Its glass over the whole screen, the status bar's strip too.
-        local search = VStack(alignment: StackAlignment.Fill) do
-          TabletSearch(session, key: "search").expanded()
-          if session.showsKeyboard() then
-            TouchKeyboard(session, key: "keyboard").frame(height: TouchKeyboard.height())
-          end
+      screen = Desktop.tabletScreen(session, full)
+    end
+    -- A tablet's screen hidden whole, under its lock screen or dark, is not
+    -- drawn: each frame of the screen going dark and lighting again drew
+    -- the app and the glass over it under the lock screen, for nothing.
+    if session.tablet() then
+      screen = Motion(child: screen, opacity: fn() -> float
+        if Desktop.hidden(session) then
+          return 0.0
         end
-        screen = ZStack(children: {
-          search,
-          Positioned(left: 0.0, top: 0.0, right: 0.0, height: Palette.barHeight, child: StatusBar(session)),
-        })
-      else
-        local home = HomeGrid(session, fn()
-          session.openSearch()
-        end, key: "homeGrid")
-        screen = VStack(alignment: StackAlignment.Fill) do
-          StatusBar(session)
-          if session.splitPending != nil then
-            Desktop.splitChooser(session)
-          end
-          home.expanded()
-          if Dock.shown(session) then
-            Dock(session).frame(height: Dock.height)
-          end
-          HomeBar(session, onHome: true, key: "homeBar")
-        end
-      end
+        return 1.0
+      end)
     end
 
     -- Over the windows: the launcher, the system menu, a question, and
@@ -302,16 +434,21 @@ export class Desktop extends View
       about,
       Desktop.cover(Desktop.switcher(session), "switcher"),
       Desktop.cover(Desktop.appSwitcher(session), "appSwitcher"),
-      confirm,
       thumbnail,
       shotTools,
       shot,
-      Desktop.cover(KeyboardLayer(session), "keyboard"),
     } do
       Table.insert(layers, layer)
     end
     Table.insert(layers, Desktop.cover(Desktop.lockScreen(session), "lock"))
+    -- Shut Down, Restart, Log Out: over the lock screen too, where a
+    -- tablet's power button held asks (as an iPad lets it be turned off
+    -- from there).
+    Table.insert(layers, confirm)
     Table.insert(layers, Desktop.cover(Desktop.setup(session), "setup"))
+    -- A tablet's keyboard over all that can have a field: the lock
+    -- screen's and the first start's included.
+    Table.insert(layers, Desktop.cover(KeyboardLayer(session), "keyboard"))
     -- Over everything, the lock screen too: the volume keys work there.
     Table.insert(layers, Desktop.cover(Desktop.hud(session), "hud"))
     -- And the shade of a screen left alone, over that.
@@ -319,6 +456,8 @@ export class Desktop extends View
     -- A tablet's screen turned off by its power button: black over all.
     if session.tablet() then
       Table.insert(layers, Desktop.cover(ScreenOff(session, key: "screenOff"), "screenOff"))
+      -- Over all of it, the screen turning (`Turning`).
+      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Turning(session, key: "turning"), key: "turning"))
     end
 
     local shortcuts = fn(e: KeyEvent) -> boolean
@@ -326,7 +465,19 @@ export class Desktop extends View
     end
 
     local all = ZStack(children: layers)
-    local desktop = KeyboardListener(onKeyDown: shortcuts, child: all)
+    -- A tablet's power button let go of: a press, or the end of a hold.
+    local released = fn(e: KeyEvent) -> boolean
+      if e.key == "power" and session.tablet() then
+        session.powerUp()
+        return true
+      end
+      if e.key == "volumedown" and session.tablet() then
+        session.volumeDownLetGo()
+        return true
+      end
+      return false
+    end
+    local desktop = KeyboardListener(onKeyDown: shortcuts, onKeyUp: released, child: all)
     return Wallpaper(child: desktop)
   end
 
@@ -487,17 +638,25 @@ export class Desktop extends View
   static fn machineKey(session: Session, e: KeyEvent) -> boolean
     match e.key
       case "volumeup" then session.volumeBy(1)
-      case "volumedown" then session.volumeBy(-1)
+      case "volumedown" then
+        -- A tablet's, held with the power button, takes a picture of the
+        -- screen (`Session.volumeDown`).
+        if session.tablet() then
+          session.volumeDown()
+        else
+          session.volumeBy(-1)
+        end
       case "mute" then session.toggleMute()
       case "brightnessup" then session.brightnessBy(1)
       case "brightnessdown" then session.brightnessBy(-1)
       case "sleep" then session.sleep()
       case "printscreen" then session.screenshot()
       case "power" then
-        -- A tablet's turns the screen off, locked, and wakes it, as an
-        -- iPad's does.
+        -- A tablet's, pressed, turns the screen off, locked, and wakes it;
+        -- held, asks whether to turn the tablet off or restart it, as an
+        -- iPad's does (`Session.powerDown`).
         if session.tablet() then
-          session.pressPower()
+          session.powerDown()
           return true
         end
         -- As Settings' Battery pane says: ask, sleep, shut down or nothing.
@@ -782,8 +941,16 @@ export class Desktop extends View
     return Transition(shown, content, 0.12, 0.98)
   end
 
-  -- The picture just taken, in the corner for a moment.
+  -- The picture just taken, in the corner for a moment. A tablet's
+  -- flies there out of the whole screen, and says itself when it is gone
+  -- (`ShotCard`).
   static fn thumbnail(session: Session) -> View
+    if session.tablet() then
+      if session.lastShot != "" and session.lastShotAt >= 0.0 then
+        return ShotCard(session, key: "shotCard")
+      end
+      return Spacer()
+    end
     local shown = fn() -> boolean
       return session.lastShot != "" and Os.clock() - session.lastShotAt < ShotThumbnail.time
     end
@@ -849,6 +1016,19 @@ export class Desktop extends View
     end
   end
 
+  -- Whether nothing of a tablet's screen can be seen: the screen gone
+  -- dark, or the lock screen over all of it, its wallpaper opaque (with a
+  -- passcode, always; without, until it is lifted).
+  static fn hidden(session: Session) -> boolean
+    if session.screenDark >= 1.0 then
+      return true
+    end
+    if not session.locked then
+      return false
+    end
+    return session.lockLift <= 0.0 or session.lockPage != "cover" or session.needsPassword()
+  end
+
   -- The lock screen, as a Mac's: locking fades it in over the desktop,
   -- coming out of a blur as it does; unlocking blurs it again as it fades
   -- out, and the desktop is there behind it. Without the launcher's change
@@ -858,11 +1038,18 @@ export class Desktop extends View
     local shown = fn() -> boolean
       return session.locked
     end
-    -- A tablet's is an iPad's: swiped up, with a number pad.
-    local content = fn() -> View
-      if session.tablet() then
+    -- A tablet's is an iPad's: swiped up, with a number pad. Its motion
+    -- is its own, the swipe up and away (and it comes with the screen
+    -- off): faded out after it as well, a picture of the whole lock
+    -- screen came back over the screen and faded.
+    -- Built as the screen wakes, not while it is dark.
+    if session.tablet() then
+      if session.locked and not session.screenOff then
         return TabletLock(session, key: "tabletLock")
       end
+      return Spacer()
+    end
+    local content = fn() -> View
       return LockScreen(session)
     end
     return Transition(shown, content, 0.35, 1.0, blur: Palette.lockBlur)
@@ -959,15 +1146,6 @@ export class Desktop extends View
       Spacer().expanded(),
       cancel,
     }).background(Palette.tabletPanel, radius: 12.0).padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0))
-  end
-
-  -- The app a tablet's status bar is over: none while the switcher is
-  -- open, whose cards are over the wallpaper.
-  static fn under(session: Session, front: Client) -> Client?
-    if session.switcherOpen then
-      return nil
-    end
-    return front
   end
 
   -- The room round the windows at the screen's edges: the gap, or none

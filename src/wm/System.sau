@@ -19,6 +19,7 @@
 
 from Machine import Machine
 from Launcher import Launcher
+from Flight import Flight
 
 -- A Wi-Fi network in range.
 export class SeenNetwork
@@ -86,6 +87,9 @@ export class System
   -- What the machine is used as: "tablet" (touched, its apps filling the
   -- screen) or "laptop".
   static form: string = "laptop"
+  -- The form asked for as this started (`SAULE_FORM`), whatever the
+  -- machine is; nil to follow it.
+  static local askedForm: string? = Os.getenv("SAULE_FORM")
   static local readAt: float = -1.0
 
   -- The folder's time at the last read of its files (-1: read them
@@ -233,6 +237,18 @@ export class System
   end
 
   -- Read the files again if it is time. True when what they say changed.
+  -- How many times what it says has changed (`refresh`): a view that
+  -- shows some of it builds itself again when this moves on (`Shown`),
+  -- not the whole screen.
+  static generation: integer = 0
+
+  -- What the whole screen is built from, of what it says: tablet or
+  -- laptop, whether there is a system at all, the apps installed, and
+  -- who is logged in. A change to it builds the screen anew.
+  static fn shape() -> string
+    return System.form .. " " .. tostring(System.there) .. " " .. tostring(System.apps) .. " " .. System.person
+  end
+
   static fn refresh() -> boolean
     local clock = Os.clock()
     if System.readAt >= 0.0 and clock - System.readAt < System.readEvery then
@@ -263,11 +279,17 @@ export class System
       local disks = System.read(folder .. "/disks")
       local update = System.read(folder .. "/update")
       -- Tablet or laptop (saule-linux's system/src/form.rs);
-      -- `SAULE_FORM` here says which whatever the machine is.
+      -- `SAULE_FORM` as this started says which whatever the machine is.
       local form = System.read(folder .. "/form")
-      System.form = Os.getenv("SAULE_FORM") ?? System.value(form, "form")
+      System.form = System.askedForm ?? System.value(form, "form")
       if System.form != "tablet" then
         System.form = "laptop"
+      end
+      -- The apps it starts told which (uikit's `Form`: larger text,
+      -- touch-sized rows and icons on a tablet). Its own sizes are its
+      -- own: `Palette` has a tablet's.
+      if Os.getenv("SAULE_FORM") != System.form then
+        Os.setenv("SAULE_FORM", System.form)
       end
       System.takeTools(System.read(folder .. "/tools"))
       System.there = power != "" or sound != "" or network != ""
@@ -322,6 +344,7 @@ export class System
     ) .. tostring(System.battery)
     System.onlyLevels = rest == System.shownRest
     System.shownRest = rest
+    System.generation += 1
     return true
   end
 
@@ -566,7 +589,10 @@ export class System
     for name in Os.list(supplies) do
       local supply = supplies .. "/" .. name
       local kind = String.trim(System.read(supply .. "/type"))
-      if kind == "Mains" then
+      -- A wall adapter, or a charger at a USB port (a tablet's, the
+      -- Iconia's "axp288_charger": its battery said so up to ten
+      -- seconds late).
+      if kind == "Mains" or kind == "USB" or String.starts(kind, "USB_") then
         Table.insert(System.adapters, supply .. "/online")
       elseif not System.battery and kind == "Battery" then
         local full = String.trim(System.read(supply .. "/capacity"))
@@ -686,20 +712,29 @@ export class System
   -- where saule-system looks. Written beside and renamed in, so it is
   -- never read half-written.
   static fn ask(request: string) -> nil
+    if System.tell(request) then
+      System.soon()
+    end
+  end
+
+  -- Hand `request` to the system without reading how things stand
+  -- sooner for it: one that changes nothing shown (`power busy`). False
+  -- where there is no system, or it could not be written.
+  static fn tell(request: string) -> boolean
     if not System.there then
-      return
+      return false
     end
     System.count += 1
     local name = tostring(Os.timeMillis()) .. "-" .. tostring(System.count)
     local path = System.folder() .. "/requests/" .. name
     local file = Io.open(path .. ".part", IoMode.Write)
     if file == nil then
-      return
+      return false
     end
     file!.write(request .. "\n")
     file!.close()
     Os.rename(path .. ".part", path)
-    System.soon()
+    return true
   end
 
   static fn sleep() -> nil
@@ -761,6 +796,8 @@ export class System
   -- `notes` ("name=value; name=value") added to it: what only the window
   -- manager knows.
   static fn saveReport(notes: string) -> nil
+    -- The flight recorder's lines first, for the report to take in.
+    Flight.write(true)
     System.ask("report " .. String.replace(notes, "\n", " "))
   end
 

@@ -1,0 +1,87 @@
+-- A tablet's search over the home screen, as an iPad's: it comes down
+-- with the finger that pulls it (`Session.pullSearch`), and comes or goes
+-- the rest of the way by itself. Its glass fades in as its field comes
+-- down from above, and the keyboard rises from the foot of the screen
+-- (or goes down it, as the search goes).
+--
+-- It moves itself: each frame `Session.searchReveal` is eased toward
+-- where it is headed, and the search and the keyboard are drawn that far
+-- along without being built again. Once it is all the way gone, the
+-- screen is built again, without it.
+
+from uikit import *
+from wm import Session
+from Palette import Palette
+from TabletSearch import TabletSearch
+from TouchKeyboard import TouchKeyboard
+
+export class SearchLayer extends View
+  session: Session
+
+  -- How quickly it comes and goes: the larger, the quicker.
+  static ease: float = 12.0
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    local scratch = el.data.scratch
+    if not session.searchHeld then
+      local target = 0.0
+      if session.searching then
+        target = 1.0
+      end
+      local reveal = session.searchReveal
+      if Math.abs(target - reveal) > 0.002 then
+        session.searchReveal = reveal + (target - reveal) * Math.min(dt * SearchLayer.ease, 1.0)
+      elseif reveal != target then
+        session.searchReveal = target
+        if target == 0.0 then
+          -- Gone: the screen without it.
+          session.refresh()
+        end
+      end
+    end
+    -- Built again only when the keyboard comes or goes from it: as it
+    -- moves, the search and the keyboard are drawn further along
+    -- (`Motion`, `Placed`).
+    if TabletSearch.keysShown(session) != ((scratch.keys as boolean?) ?? false) then
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local shown = TabletSearch.keysShown(session)
+    context.data().scratch.keys = shown
+    local keysHigh = TouchKeyboard.height()
+    local keys: View = Spacer()
+    if shown then
+      -- On its own glass, as over an app: the search is under it.
+      local glass = Backdrop(
+        child: Spacer(),
+        blur: Palette.launcherBlur,
+        saturation: Palette.glassSaturation,
+        tint: Palette.keyboardGlass
+      )
+      keys = ZStack(children: {
+        Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: glass),
+        TouchKeyboard(session, key: "keyboard"),
+      })
+    end
+    return ZStack(children: {
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: TabletSearch(session, key: "search")),
+      Placed(child: keys, place: fn() -> ZStackData
+        local below = Motion.whole(-keysHigh * (1.0 - session.searchReveal), Display.scale())
+        return ZStackData(left: 0.0, right: 0.0, bottom: below, height: keysHigh)
+      end, key: "searchKeys"),
+    })
+  end
+end

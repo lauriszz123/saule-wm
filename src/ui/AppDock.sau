@@ -1,0 +1,199 @@
+-- A tablet's Dock in an app, as an iPad's (see `Session.dockInApps`).
+--
+--   hidden    a short swipe up from the foot brings it up with the
+--             finger (`HomeBar`); let go more than a little way up, it
+--             stays, else it goes back down
+--   up        a swipe down on it, or a tap on the app, takes it down;
+--             an app opened from it, home or the switcher, and it goes
+--   kept      (the setting) it is up over the app, until a swipe down
+--             on it hides it; a swipe up from the foot brings it back.
+--             The app runs on under it, its glass over it, as under the
+--             status bar: a Saule app is told to keep its foot above it
+--             (`HomeBar.dockOver`, a bottom inset)
+--
+--   ┌──────────────────────┐
+--   │        App           │
+--   │  ╭────────────────╮  │
+--   │  │ 📁 📝 📅 >_ ⚙  │  │  ← slides up and down with the finger,
+--   │  ╰────────────────╯  │    then on a spring
+--   │        ────          │
+--   └──────────────────────┘
+--
+-- Where it is is read as it is drawn (`Motion`): it is built when it
+-- comes and when it goes, not as it moves.
+
+import shine
+from uikit import *
+from wm import Session
+from Palette import Palette
+from Dock import Dock
+from HomeBar import HomeBar
+from Pull import Pull
+from Fling import Fling
+from AppSwitcher import AppSwitcher
+
+export class AppDock extends View
+  session: Session
+
+  -- The spring: settling in about a third of a second, a little past
+  -- where it goes and back, as an iPad's Dock.
+  static stiffness: float = 300.0
+  static damping: float = 30.0
+  static slice: float = 1.0 / 120.0
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  -- How far it moves from up to hidden, below the foot of the screen,
+  -- and so how far a finger moves it all the way.
+  static fn reach() -> float
+    return Dock.height + HomeBar.height
+  end
+
+  -- Whether it is there to draw: up, on its way, or in a finger.
+  static fn present(session: Session) -> boolean
+    return session.dockWanted() or session.dockHeld or session.dockUp > 0.001
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    if AppDock.step(session, dt) then
+      Repaint.requestMarked()
+    end
+    -- Built when it comes or goes, and when the tap that takes it down
+    -- comes or goes; not as it moves.
+    local cover = AppDock.covers(session)
+    local said = tostring(AppDock.there(session)) .. " " .. tostring(cover)
+    if said != ((el.data.scratch.built as string?) ?? "") then
+      el.markNeedsBuild()
+    end
+    -- Kept, coming or going: the app is told its new foot, once.
+    local tall = HomeBar.dockOver(session)
+    local was = (el.data.scratch.tall as float?) ?? -1.0
+    el.data.scratch.tall = tall
+    if was >= 0.0 and was != tall then
+      session.refresh()
+    end
+  end
+
+  -- Each frame: a step of the spring toward up or hidden, unless a
+  -- finger has it. True while it moves.
+  static fn step(session: Session, dt: float) -> boolean
+    if session.dockHeld then
+      return false
+    end
+    local target = 0.0
+    if session.dockWanted() then
+      target = 1.0
+    end
+    local at = session.dockUp
+    local speed = session.dockUpSpeed
+    if at == target and speed == 0.0 then
+      return false
+    end
+    local left = Math.min(dt, 0.1)
+    while left > 0.0 do
+      local h = Math.min(left, AppDock.slice)
+      speed += ((target - at) * AppDock.stiffness - speed * AppDock.damping) * h
+      at += speed * h
+      left -= h
+    end
+    if Math.abs(target - at) < 0.002 and Math.abs(speed) < 0.02 then
+      at = target
+      speed = 0.0
+    end
+    session.dockUp = at
+    session.dockUpSpeed = speed
+    return true
+  end
+
+  -- Brought up over the app (not kept), a tap on the app takes it down.
+  -- How far below the foot of the screen it is kept while away.
+  static away: float = 4000.0
+
+  static fn covers(session: Session) -> boolean
+    return not Session.dockInApps and session.dockRaised
+  end
+
+  -- Whether it is on the screen: present, over an app, the keyboard not
+  -- up.
+  static fn there(session: Session) -> boolean
+    if not AppDock.present(session) or session.fullscreenClient() == nil then
+      return false
+    end
+    return not (session.showsKeyboard() and session.keyboardUp)
+  end
+
+  -- Built always, on the home screen too: away, its Dock is kept below
+  -- the foot of the screen, where no touch reaches it, so that an app
+  -- opened or the Dock brought up has nothing to build (the Dock built
+  -- as it came took 85 ms in the slowed VM, a stutter as the finger
+  -- started).
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    session.dockReach = AppDock.reach()
+    local present = AppDock.there(session)
+    local cover = present and AppDock.covers(session)
+    context.data().scratch.built = tostring(present) .. " " .. tostring(cover)
+    -- Over the app, under the status bar: a touch there takes the Dock
+    -- down, and is not the app's. Its place is kept when it is not
+    -- there: the Dock after it stays the same element, a finger on it
+    -- keeps its drag.
+    local away: View = Spacer()
+    if cover then
+      away = GestureArea(child: Spacer(), onTapDown: fn()
+        session.showDock(false)
+      end)
+    end
+    local layers: table<View> = {
+      Spacer(),
+      Positioned(left: 0.0, top: Palette.barHeight, right: 0.0, bottom: 0.0, child: away, key: "away"),
+    }
+    -- A pull down on it, between its icons, takes it down with the
+    -- finger (an icon pulled down does the same, `DockApp`).
+    local pulled = { down: 0.0 }
+    local dock = Pull(
+      Memo(stamp: Dock.stamp(session), child: Dock(session, key: "appDockIcons"), key: "appDockMemo"),
+      onStart: fn(x: float, y: float)
+        pulled.down = 0.0
+      end,
+      onMove: fn(x: float, dy: float)
+        pulled.down = Math.max(dy, 0.0)
+        session.holdDock(1.0 - pulled.down / AppDock.reach())
+      end,
+      onEnd: fn(speed: float)
+        session.letGoDock(pulled.down, speed, Fling.flick)
+      end
+    )
+    local sunk = fn() -> float
+      return (1.0 - Math.clamp(session.dockUp, 0.0, 1.0)) * AppDock.reach()
+    end
+    -- Not drawn hidden, nor while the switcher's own Dock stands in its
+    -- place (`AppSwitcher.withDock`).
+    local seen = fn() -> float
+      if not present or AppSwitcher.withDock or session.dockUp <= 0.001 then
+        return 0.0
+      end
+      return 1.0
+    end
+    local bottom = HomeBar.height
+    if not present then
+      bottom = -AppDock.away
+    end
+    Table.insert(layers, Positioned(
+      left: 0.0,
+      right: 0.0,
+      bottom: bottom,
+      height: Dock.height,
+      child: Motion(child: dock, dy: sunk, opacity: seen),
+      key: "dock"
+    ))
+    return ZStack(children: layers)
+  end
+end

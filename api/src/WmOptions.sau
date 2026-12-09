@@ -163,6 +163,10 @@ export class WmOptions
   dockSize: string = "medium"
   dockAutohide: boolean = false
   minimiseIntoApp: boolean = false
+  -- On a tablet: whether the Dock stays under an app, the app made room
+  -- for, a swipe down on it hiding it; else it is hidden in an app and a
+  -- short swipe up from the foot brings it up over the app, as an iPad's.
+  dockInApps: boolean = false
 
   -- Linux apps (GTK, Qt: GNOME Web, the system's web browser) open in
   -- windows of their own, through the Wayland bridge, which runs while
@@ -180,6 +184,10 @@ export class WmOptions
   -- each its apps' names (lower case) separated by ","; "" for every
   -- app in order.
   homeApps: string = ""
+  -- The apps taken off the home screen (its icons' crosses, as an
+  -- iPad's "Remove from Home Screen"), lower case, separated by ",":
+  -- still in the search and the Dock.
+  homeHidden: string = ""
   dockRemoved: string = ""
 
   -- How dates are written, "dmy" ("Tue 4 Nov"), "mdy" ("Tue Nov 4") or
@@ -191,7 +199,16 @@ export class WmOptions
   -- Notifications: none shown, and no sound, while Do Not Disturb is
   -- on; and how many seconds one stays up.
   doNotDisturb: boolean = false
+  -- A tablet's screen kept as it is, however it is turned.
+  rotationLock: boolean = false
   noticeSeconds: integer = 5
+  -- Each app's notifications, as an iPad's Settings has them: what of
+  -- them is turned off, by the app's name in lower case, joined with
+  -- commas ("all:clock,lock:calendar"; "all", "lock", "centre",
+  -- "banner", "sound"). And what one says where it is shown: "always",
+  -- "unlocked" (on the lock screen only its app's name) or "never".
+  noticeRules: string = ""
+  noticePreviews: string = "always"
 
   -- The apps opened when someone logs in, by name, joined with commas:
   -- "Files,Terminal".

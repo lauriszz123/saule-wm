@@ -1,0 +1,49 @@
+-- The cross on an icon's top left corner while the icons are moving
+-- (`Session.homeEditing`): a red disc with a white x, a soft shadow under
+-- it so that it stands out on any icon or wallpaper. On the Dock's icons
+-- it takes an app off the Dock (`DockApp`), on the home screen's off the
+-- home screen (`HomeTile`, `HomeGrid`).
+
+import shine
+from uikit import *
+
+export class RemoveCross
+  -- How wide it is (points), and where its middle is from the icon's top
+  -- left corner: out over the corner, as an iPad's.
+  static size: float = 22.0
+  static inset: float = 0.2
+
+  static red: Color = Color(0.93, 0.25, 0.23)
+
+  -- Where its middle is, for an icon whose top left is (`left`, `top`).
+  static fn middle(left: float, top: float) -> (float, float)
+    local d = RemoveCross.size * RemoveCross.inset
+    return left + d, top + d
+  end
+
+  -- Whether a finger at (`x`, `y`) is on it: a little round it too.
+  static fn hit(left: float, top: float, x: float, y: float) -> boolean
+    local cx, cy = RemoveCross.middle(left, top)
+    local reach = RemoveCross.size * 0.75
+    return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= reach * reach
+  end
+
+  static fn draw(left: float, top: float) -> nil
+    local cx, cy = RemoveCross.middle(left, top)
+    local r = RemoveCross.size / 2.0
+    -- The shadow: rings fading out, a little below.
+    for i = 1, 4 do
+      local spread = (i as float) * 1.2
+      Graphics.setColor(0.0, 0.0, 0.0, 0.11)
+      Graphics.circle("fill", cx, cy + 1.5, r + spread)
+    end
+    local red = RemoveCross.red
+    Graphics.setColor(red.r, red.g, red.b, 1.0)
+    Graphics.circle("fill", cx, cy, r)
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    Graphics.setLineWidth(2.2)
+    local d = r * 0.40
+    Graphics.line(cx - d, cy - d, cx + d, cy + d)
+    Graphics.line(cx - d, cy + d, cx + d, cy - d)
+  end
+end

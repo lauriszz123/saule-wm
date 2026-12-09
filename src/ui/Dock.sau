@@ -1,11 +1,12 @@
--- The Dock, along the foot of the screen as on a Mac: the apps there
--- are, each with a dot under it while it has a window open, and after a
--- divider the windows that were minimised.
+-- The Dock, along the foot of the screen as on a Mac: the apps kept in
+-- it, each with a dot under it while it has a window open; after a line
+-- the apps open that are not kept in it; and after another the windows
+-- that were minimised.
 --
---          ┌───────────────────────────────────────────┐
---          │  [F]  [E]  [T]  [S]   │   [E] notes.txt   │
---          │   •         •                             │
---          └───────────────────────────────────────────┘
+--     ┌──────────────────────────────────────────────────────┐
+--     │  [F]  [E]  [T]  [S]  │  [C]  │   [E] notes.txt       │
+--     │   •         •           •                            │
+--     └──────────────────────────────────────────────────────┘
 --
 -- Clicking an app brings its window forward, or starts it; clicking it
 -- again goes on to its next window. Clicking a minimised window brings
@@ -85,20 +86,80 @@ export class Dock extends View
     return #session.dockPrograms() > 0
   end
 
+  -- All that the Dock is built from, from outside it: its apps, which
+  -- have windows, the one being dragged, the windows minimised into it,
+  -- and its size. Built again only when this changes (`Memo`).
+  static fn stamp(session: Session) -> string
+    local parts: table<string> = {
+      tostring(Dock.icon),
+      tostring(Dock.intoApp),
+      tostring(session.tablet()),
+      session.dockDragging,
+      tostring(session.dockLifted),
+      tostring(session.homeEditing),
+      session.dockOffer,
+      tostring(session.dockGapAt),
+    }
+    for program in session.dockPrograms() do
+      -- With the picture a Linux app ships as its icon, which may come
+      -- after the app is listed.
+      Table.insert(parts, program.path .. "=" .. tostring(#session.windowsOf(program.name)) .. ":" .. (AppIcon.shippedIcon(program.name) ?? ""))
+      if DockApp.bouncing[program.name] != nil then
+        Table.insert(parts, "bouncing")
+      end
+    end
+    for client in session.minimised() do
+      Table.insert(parts, tostring(client.id) .. ":" .. client.title .. ":" .. session.appName(client))
+    end
+    return String.join(" ", parts)
+  end
+
   fn body(context: BuildContext) -> View
     local session = self.session
     local items: table<View> = {}
 
+    -- The apps kept here, then after a line those open that are not, as
+    -- an iPad's recent apps: an app kept here and open is not there
+    -- twice, its dot says it is open.
+    local open: table<Program> = {}
+    local place = 0
+    -- Room opening for an icon carried over it from the home screen
+    -- (`Session.dockOffer`): before the app kept at `dockGapAt`, or after
+    -- the last.
+    local kept = 0
     for program in session.dockPrograms() do
-      Table.insert(items, Dock.app(session, program))
+      if session.inDock(String.lower(program.name)) then
+        kept += 1
+      end
+    end
+    local gapAt = session.dockGapAt
+    for program in session.dockPrograms() do
+      if session.inDock(String.lower(program.name)) then
+        place += 1
+        local app = Dock.app(session, program, place)
+        if gapAt == place then
+          app = DockGap(session, app, true, key: "gap")
+        elseif gapAt == kept + 1 and place == kept then
+          app = DockGap(session, app, false, key: "gap")
+        end
+        Table.insert(items, app)
+      else
+        Table.insert(open, program)
+      end
+    end
+    if #open > 0 then
+      if #items > 0 then
+        Table.insert(items, Dock.divider())
+      end
+      for program in open do
+        place += 1
+        Table.insert(items, Dock.app(session, program, place))
+      end
     end
 
     local kept = session.minimised()
     if #kept > 0 and not Dock.intoApp then
-      local line = Spacer().frame(width: 1.0, height: Dock.icon).background(
-        Palette.launcherOutline
-      )
-      Table.insert(items, line.padding(insets: EdgeInsets.symmetric(horizontal: 4.0)))
+      Table.insert(items, Dock.divider())
       for client in kept do
         Table.insert(items, Dock.window(session, client))
       end
@@ -119,13 +180,16 @@ export class Dock extends View
     -- Placed over all of it, the stripes take its size, not the screen's.
     local content = ZStack(children: {
       Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Pinstripes()),
-      row.padding(insets: inset).lazy(),
+      -- With room round it for the crosses' shadows (`RemoveCross`).
+      -- Not while the icons move: each is a picture of its own then
+      -- (`DockApp`), and this one would be drawn again every frame.
+      Dock.kept(row.padding(insets: inset), not session.homeEditing),
     })
     local glass = Backdrop(
       child: content,
       blur: Palette.launcherBlur,
       saturation: Palette.glassSaturation,
-      tint: Palette.launcher,
+      tint: Palette.dock,
       radius: corner
     )
     local pill = glass.background(nil, corner, border: Palette.launcherOutline)
@@ -136,10 +200,26 @@ export class Dock extends View
     end
   end
 
+  -- `view` kept as a picture, if `keep`.
+  static fn kept(view: View, keep: boolean) -> View
+    if keep then
+      return view.lazy(bleed: 8.0)
+    end
+    return view
+  end
+
+  -- The line between the apps kept and those only open, and before the
+  -- windows minimised.
+  static fn divider() -> View
+    local line = Spacer().frame(width: 1.0, height: Dock.icon).background(Palette.launcherOutline)
+    return line.padding(insets: EdgeInsets.symmetric(horizontal: 4.0))
+  end
+
   -- One app: its icon, and a dot under it while it has a window (see
-  -- `DockApp`, which also has its menu and its dragging).
-  static fn app(session: Session, program: Program) -> View
-    return DockApp(session, program, Dock.icon, key: "app:" .. program.path)
+  -- `DockApp`, which also has its menu and its dragging), `place` along
+  -- the Dock.
+  static fn app(session: Session, program: Program, place: integer) -> View
+    return DockApp(session, program, Dock.icon, place, key: "app:" .. program.path)
   end
 
   -- One minimised window: its app's icon, a little smaller, and the
@@ -209,5 +289,75 @@ export class DockReveal extends View
       Spacer()
       show(sliding)
     end
+  end
+end
+
+-- The room the Dock opens for an icon carried over it from the home
+-- screen (`Session.dockOffer`), as an iPad's: beside an app kept in it,
+-- before it (`before`) or after it, widening as the finger comes and
+-- narrowing as it goes, the Dock growing with it. Its width eases each
+-- frame, a thirtieth of a second at most, and it is laid out again, not
+-- built.
+export class DockGap extends SingleChildView
+  session: Session
+  before: boolean
+
+  -- How long it takes to open or close (seconds).
+  static time: float = 0.25
+
+  fn init(session: Session, child: View, before: boolean, key: string? = nil)
+    self.super(child, key)
+    self.session = session
+    self.before = before
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    local to = 0.0
+    if session.dockOffer != "" then
+      to = 1.0
+    end
+    local at = session.dockGap
+    if at == to then
+      -- Closed: what it was round is built again without it.
+      if to == 0.0 and session.dockGapAt != 0 then
+        session.dockGapAt = 0
+        session.refresh()
+      end
+      return
+    end
+    local step = Math.min(dt, 1.0 / 30.0) / (DockGap.time * Palette.motionPace)
+    if Palette.reduceMotion then
+      step = 1.0
+    end
+    if to > at then
+      at = Math.min(at + step, to)
+    else
+      at = Math.max(at - step, to)
+    end
+    session.dockGap = at
+    el.markNeedsLayout()
+    Repaint.requestMarked()
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local child = el.childAt(1)
+    if child == nil then
+      return constraints.constrain(Size(0.0, 0.0))
+    end
+    -- Eased in and out.
+    local g = self.session.dockGap
+    local room = (Dock.icon + 8.0) * g * g * (3.0 - 2.0 * g)
+    local inner = child!.layout(constraints.loosen())
+    local left = 0.0
+    if self.before then
+      left = room
+    end
+    child!.offset = Offset(left, 0.0)
+    return constraints.constrain(Size(inner.width + room, inner.height))
   end
 end

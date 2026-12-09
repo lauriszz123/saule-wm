@@ -94,6 +94,12 @@ export class MachineInfo
   lid: boolean = false
   powerSaving: boolean = false
 
+  -- What the computer is used as now: "tablet" (touched, its apps
+  -- filling the screen, no keyboard plugged in) or "laptop" (a keyboard
+  -- and a pointer, windows). It changes as a keyboard is plugged in or
+  -- taken out.
+  form: string = "laptop"
+
   -- The computer's name and the time zone it is in ("Europe/Vilnius"),
   -- and whether they are kept anywhere: without a disk they aren't, and
   -- there is nothing to set.
@@ -118,6 +124,12 @@ export class MachineInfo
   -- typed with now ("lt").
   layoutsOffered: boolean = false
   layout: string = "us"
+
+  -- Whether it is used as a tablet now: settings about windows, the menu
+  -- bar and a pointer are not for it.
+  fn tablet() -> boolean
+    return self.form == "tablet"
+  end
 
   -- Whether there is a device of `kind`.
   fn has(kind: string) -> boolean

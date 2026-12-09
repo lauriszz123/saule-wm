@@ -1,0 +1,198 @@
+-- A tablet turned in the hand, as an iPad's screen turns with it: the
+-- screen as it was is kept as a picture (`Graphics.capture`), the screen
+-- is turned (`Rotation.turnTo`), and the picture turns back upright
+-- against the tablet's turn, on black, stretching into the screen's new
+-- shape over `turnTime`. From `fadeFrom` of the way, once the app in
+-- front has drawn itself at its new size (or `patience` has run out),
+-- it fades over `fadeTime` to the new layout under it. Without it the
+-- screen jumped to the new way up and showed every app laying itself
+-- out again, stretched, for a frame or several.
+--
+--   capture   the next frame is drawn whole, and its picture taken last
+--   captured  the screen turned (`step`), everything laid out again
+--   turning   the picture turning, then fading
+--
+-- While it runs, touches go nowhere. With motion reduced, the screen
+-- turns at once.
+
+import shine
+from uikit import *
+from wm import Rotation, Session
+from Palette import Palette
+
+export class Turning extends View
+  session: Session
+
+  static turnTime: float = 0.4
+  static fadeTime: float = 0.2
+  static fadeFrom: float = 0.6
+  static patience: float = 0.6
+
+  static local phase: string = ""
+  static local want: integer = 0
+  static local was: integer = 0
+  static local at: float = 0.0
+  static local waited: float = 0.0
+  static local shown: float = 1.0
+  static local fading: boolean = false
+  -- The screen as it was, and its size then (points).
+  static local picture: Canvas? = nil
+  static local wide: float = 0.0
+  static local high: float = 0.0
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  static fn busy() -> boolean
+    return Turning.phase != ""
+  end
+
+  -- The tablet is held `way` up: turn the screen there, with the motion.
+  -- True when it was turned at once instead: motion reduced, or `dark`,
+  -- the screen off (it wakes the right way up, as an iPad's does).
+  static fn begin(way: integer, dark: boolean = false) -> boolean
+    if Turning.busy() then
+      return false
+    end
+    if Palette.reduceMotion or dark then
+      return Rotation.turnTo(way)
+    end
+    Turning.want = way
+    Turning.phase = "capture"
+    Repaint.request()
+    return false
+  end
+
+  -- Each frame: on through the phases. True on the frame the screen is
+  -- turned, for everything to be laid out again.
+  static fn step(session: Session, dt: float) -> boolean
+    local phase = Turning.phase
+    if phase == "" or phase == "capture" then
+      return false
+    end
+    local step = Math.min(dt, 0.04)
+    Repaint.request()
+    if phase == "captured" then
+      Turning.was = Rotation.turns
+      if not Rotation.turnTo(Turning.want) then
+        Turning.finish()
+        return false
+      end
+      Turning.phase = "turning"
+      Turning.at = 0.0
+      Turning.shown = 1.0
+      Turning.waited = 0.0
+      Turning.fading = false
+      return true
+    end
+    Turning.at = Math.min(Turning.at + step / Turning.turnTime, 1.0)
+    if Turning.at < Turning.fadeFrom then
+      return false
+    end
+    if not Turning.fading then
+      Turning.waited += dt
+      Turning.fading = Turning.ready(session) or Turning.waited >= Turning.patience
+    end
+    if Turning.fading then
+      Turning.shown = Turning.shown - step / Turning.fadeTime
+      if Turning.shown <= 0.0 then
+        Turning.finish()
+      end
+    end
+    return false
+  end
+
+  static local fn finish() -> nil
+    Turning.phase = ""
+    Turning.picture = nil
+    Repaint.request()
+  end
+
+  -- Whether the app in front has drawn itself as wide as the screen is
+  -- now; two side by side are given a moment instead.
+  static local fn ready(session: Session) -> boolean
+    local front = session.fullscreenClient()
+    if front == nil then
+      return true
+    end
+    if session.splitPartner(front!) != nil then
+      return Turning.waited >= 0.3
+    end
+    local image = Compositor.image(front!.id)
+    if image == nil then
+      return false
+    end
+    local w, h = Window.getSize()
+    return Math.abs(image!.getWidth() - w) <= 2
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local phase = Turning.phase
+    if phase == "" or phase == "captured" then
+      return
+    end
+    local w = el.size.width
+    local h = el.size.height
+    local density = Display.scale()
+    if phase == "capture" then
+      -- Drawn last over a frame drawn whole (all of it next frame, where
+      -- this one is only part): the screen as it is.
+      if Repaint.partial then
+        Repaint.request()
+        return
+      end
+      local pw = Math.floor(w * density + 0.5)
+      local ph = Math.floor(h * density + 0.5)
+      local kept = Turning.picture
+      if kept == nil or kept!.getWidth() != pw or kept!.getHeight() != ph then
+        kept = Graphics.newCanvas(pw, ph)
+        Turning.picture = kept
+      end
+      Graphics.capture(kept!, x, y, w, h)
+      Turning.wide = w
+      Turning.high = h
+      Turning.phase = "captured"
+      return
+    end
+    local picture = Turning.picture
+    if picture == nil then
+      return
+    end
+    -- From the way it was on the screen to upright: the quarter turns
+    -- between the two, the short way round.
+    local quarters = (Turning.was - Turning.want) % 4
+    local start = 0.0
+    if quarters == 1 then
+      start = Math.pi / 2.0
+    elseif quarters == 3 then
+      start = -Math.pi / 2.0
+    elseif quarters == 2 then
+      start = Math.pi
+    end
+    local t = Turning.at
+    local eased = t * t * (3.0 - 2.0 * t)
+    local angle = start * (1.0 - eased)
+    -- Turned as it was it fills the screen as it is; upright, stretched
+    -- to the screen's new shape, it is where the new layout is.
+    local sx = 1.0 + (w / Turning.wide - 1.0) * eased
+    local sy = 1.0 + (h / Turning.high - 1.0) * eased
+    local alpha = Math.clamp(Turning.shown, 0.0, 1.0)
+    Graphics.setColor(0.0, 0.0, 0.0, alpha)
+    Graphics.rectangle("fill", x, y, w, h)
+    Graphics.setColor(1.0, 1.0, 1.0, alpha)
+    local pw = picture!.getWidth() as float
+    local ph = picture!.getHeight() as float
+    local k = Turning.wide / pw
+    Graphics.draw(picture!, x + w / 2.0, y + h / 2.0, angle, sx * k, sy * k, pw / 2.0, ph / 2.0)
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    return Turning.busy()
+  end
+end

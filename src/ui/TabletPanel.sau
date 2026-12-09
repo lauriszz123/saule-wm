@@ -19,7 +19,7 @@
 
 import shine
 from uikit import *
-from wm import Notice, Session, System
+from wm import NearDevice, Notice, Power, Rotation, Session, System
 from Clock import Clock
 from Palette import Palette
 from StatusGlyph import StatusGlyph
@@ -29,8 +29,9 @@ from Pull import Pull
 from AppIcon import AppIcon
 from StatusBar import StatusBar
 from Pressable import Pressable
-from Transition import Transition
+from ControlCards import ControlCards
 from SwipeAway import SwipeAway
+from NoticeStack import NoticeStack
 from SunLogo import SunLogo
 
 -- A tall slider's fill: the module's glass, and over it a lighter fill
@@ -53,12 +54,13 @@ class LevelFill extends View
     local w = el.size.width
     local h = el.size.height
     local r = TabletPanel.corner
-    -- Its track: the module's glass in the dark, a grey one in the light
-    -- (the white fill would not show on white).
+    -- Its track: the module's glass in the dark, a mid grey in the light,
+    -- so that it shows on the dimmed screen behind Control Centre
+    -- (`Palette.tabletVeil`) and the white fill shows on it.
     if Palette.dark then
       Palette.tabletField.apply()
     else
-      Graphics.setColor(0.0, 0.0, 0.0, 0.10)
+      Graphics.setColor(0.50, 0.50, 0.54, 0.50)
     end
     Graphics.rectangle("fill", x, y, w, h, r)
     if not self.there then
@@ -223,9 +225,17 @@ export class TabletPanel extends View
         return
       end
     end
-    local shown = session.panelReveal
-    if shown != ((el.data.scratch.shown as float?) ?? -1.0) then
-      el.data.scratch.shown = shown
+    -- A module opening out or going back: its card a step on its
+    -- spring, the card's place and fade read as it is drawn.
+    if ControlCards.step(session, dt) then
+      Repaint.requestMarked()
+    end
+    -- Another panel, or a module opened out: built anew. Only further
+    -- down or up: the same panel, drawn further along, its glass keeping
+    -- its blur (`Motion` sees to that).
+    local what = session.panel .. " " .. session.panelDetail .. " " .. session.panelFrom .. " "
+      .. session.panelGoing .. " " .. tostring(System.generation)
+    if what != ((el.data.scratch.built as string?) ?? "") then
       el.markNeedsBuild()
     end
   end
@@ -242,7 +252,13 @@ export class TabletPanel extends View
     end
     local asked = session.panel
     TabletPanel.last = asked
-    local shown = session.panelReveal
+    context.data().scratch.built = asked .. " " .. session.panelDetail .. " " .. session.panelFrom .. " "
+      .. session.panelGoing .. " " .. tostring(System.generation)
+    -- How far down it is, read as it is drawn: the panel is built once
+    -- and only moved and faded as the finger pulls it (`Motion`).
+    local reveal = fn() -> float
+      return session.panelReveal
+    end
     -- The network being given a password: its name, or "".
     local picked = context.state("picked", "")
 
@@ -252,17 +268,21 @@ export class TabletPanel extends View
     if asked == "control" then
       content = TabletPanel.control(session, picked)
     end
-    local themed = Theme(data: TabletPanel.theme(), child: content.padding(16.0)).opacity(shown)
+    -- Kept as a picture (`lazy`): moving it is putting the picture down
+    -- further along, not drawing every card and switch again.
+    local themed = Theme(data: TabletPanel.theme(), child: content.padding(16.0)).lazy()
 
     -- What is behind blurs and darkens the further down it is pulled, as
-    -- an iPad's: the blur and the tint both grow with it.
-    local tint = Palette.tabletPanel
-    local glass = Backdrop(
+    -- an iPad's: the blurred, tinted screen comes in with it. Blurred
+    -- once, as it starts: the screen under it does not change as it
+    -- moves.
+    local tint = Palette.tabletVeil
+    local glass = Motion(opacity: reveal, over: true, child: Backdrop(
       child: Spacer(),
-      blur: Palette.launcherBlur * shown,
+      blur: Palette.launcherBlur,
       saturation: Palette.glassSaturation,
-      tint: Color(tint.r, tint.g, tint.b, tint.a * shown)
-    )
+      tint: tint
+    ))
     -- What is on it comes down with the finger: Notification Centre from
     -- above the screen, Control Centre a little way.
     local slide = TabletPanel.reach
@@ -271,7 +291,15 @@ export class TabletPanel extends View
     end
     local layers = ZStack(children: {
       Spacer(),
-      Positioned(left: 0.0, top: -(1.0 - shown) * slide, right: 0.0, bottom: (1.0 - shown) * slide, child: themed),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Motion(
+        child: themed,
+        dy: fn() -> float
+          return -(1.0 - session.panelReveal) * slide
+        end,
+        opacity: reveal,
+        -- Over its own glass, which keeps its blur.
+        over: true
+      )),
     })
 
     -- A tap on nothing puts it away; a finger pulling up takes it back up
@@ -285,8 +313,8 @@ export class TabletPanel extends View
           session.pullPanel(asked, 1.0 + dy / TabletPanel.reach)
         end
       end,
-      onEnd: fn()
-        session.letGoPanel()
+      onEnd: fn(speed: float)
+        session.letGoPanel(speed)
       end,
       onTap: fn()
         -- Opened out on a module, a tap beside it goes back.
@@ -302,7 +330,7 @@ export class TabletPanel extends View
     -- The glass is over the whole screen, the bar too, as an iPad's; the
     -- bar's time and pictures are drawn again over it.
     local placed = VStack(alignment: StackAlignment.Fill) do
-      StatusBar(session).opacity(shown)
+      Motion(child: StatusBar(session), opacity: reveal)
       pulled.expanded()
     end
     return ZStack(children: {
@@ -393,72 +421,17 @@ export class TabletPanel extends View
     end
   end
 
-  -- One app's notifications: one alone is a card; more, closed, the
-  -- newest with the rest as plates under it and how many more; opened,
-  -- its name over all of them, with Show Less and a button to clear them.
+  -- One app's notifications: one alone is a card; more, a stack that
+  -- opens and closes (`NoticeStack`).
   static fn group(session: Session, app: string, notices: table<Notice>, opened: Binding) -> table<View>
-    local name = app
-    if name == "" then
-      name = "Saule"
-    end
     if #notices == 1 then
       local id = notices[1].id
       return {TabletPanel.swiped(TabletPanel.notice(notices[1], 0), fn()
         session.clearHistory(id)
       end, nil, "notice" .. tostring(id))}
     end
-    -- Opened is kept by a key never empty: a notice from the system
-    -- has no app ("").
-    local key = "app:" .. app
-    if opened.text() != key then
-      local card = TabletPanel.notice(notices[1], #notices - 1)
-      local plates: table<View> = {card}
-      local under = Math.min(#notices - 1, 2)
-      -- The others under it: a plate each, narrower and fainter the
-      -- further down, as an iPad stacks them.
-      for i = 1, under do
-        local inset = 14.0 * (i as float)
-        local fill = Palette.tabletField.withAlpha(Palette.tabletField.a * (1.0 - 0.3 * (i as float)))
-        Table.insert(plates, HStack(children: {
-          Spacer().frame(width: inset),
-          Spacer().frame(height: 10.0).background(fill, radius: 10.0).expanded(),
-          Spacer().frame(width: inset),
-        }))
-      end
-      local stack = VStack(alignment: StackAlignment.Fill, spacing: 1.0, children: plates)
-      return {TabletPanel.swiped(stack, fn()
-        session.clearHistory(0, app)
-      end, fn()
-        opened.set(key)
-      end, "stack:" .. app)}
-    end
-    local less = GestureArea(
-      child: Text("Show Less").font(15.0).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
-      onTap: fn()
-        opened.set("")
-      end
-    )
-    local clear = GestureArea(
-      child: Text("✕").font(14.0).foregroundStyle(Palette.text).centered().frame(width: 30.0, height: 30.0).background(Palette.tabletField, 15.0),
-      onTap: fn()
-        opened.set("")
-        session.clearHistory(0, app)
-      end
-    )
-    local views: table<View> = {
-      HStack(alignment: StackAlignment.Center, children: {
-        Text(name, style: TextStyle(Palette.text, 20.0, Palette.boldFace())).lineLimit(1).expanded(),
-        less,
-        clear,
-      }),
-    }
-    for notice in notices do
-      local id = notice.id
-      Table.insert(views, TabletPanel.swiped(TabletPanel.notice(notice, 0), fn()
-        session.clearHistory(id)
-      end, nil, "notice" .. tostring(id)))
-    end
-    return views
+    local stack: View = NoticeStack(session, app, notices, opened, key: "stack:" .. app)
+    return {stack}
   end
 
   -- A card that a finger pushes away to clear it. Keyed by what it
@@ -467,36 +440,9 @@ export class TabletPanel extends View
     return SwipeAway(card, gone, tapped, key: key)
   end
 
-  -- One notification's card, as an iPad's: the app's icon, its name and
-  -- when, the title in bold and what it says; `more` others under it.
+  -- One notification's card (`NoticeStack.notice`).
   static fn notice(notice: Notice, more: integer) -> View
-    local app = notice.app
-    local icon: View = SunLogo(Palette.text).frame(width: 14.0, height: 14.0).centered().background(Palette.badge, 5.0)
-    if app == "" then
-      app = "Saule"
-    else
-      icon = AppIcon(notice.app)
-    end
-    local head = HStack(alignment: StackAlignment.Center, spacing: 8.0, children: {
-      icon.frame(width: 20.0, height: 20.0),
-      Text(String.upper(app)).font(12.0).foregroundStyle(Palette.dimText).lineLimit(1).expanded(),
-      Text(Clock.timeOf(notice.stamp)).font(13.0).foregroundStyle(Palette.dimText),
-    })
-    local words: table<View> = {
-      head,
-      Text(notice.title, style: TextStyle(Palette.text, 16.0, Palette.boldFace())).lineLimit(1),
-    }
-    if notice.body != "" then
-      Table.insert(words, Text(notice.body).font(15.0).foregroundStyle(Palette.text).lineLimit(3))
-    end
-    if more > 0 then
-      local said = "1 more notification"
-      if more > 1 then
-        said = tostring(more) .. " more notifications"
-      end
-      Table.insert(words, Text(said).font(13.0).foregroundStyle(Palette.dimText))
-    end
-    return TabletPanel.face(VStack(alignment: StackAlignment.Fill, spacing: 4.0, children: words))
+    return NoticeStack.notice(notice, more)
   end
 
   -- Control Centre, at the screen's right as an iPad's: modules on a
@@ -507,10 +453,14 @@ export class TabletPanel extends View
   --   │ (🔈)    (☾) │ │ ☀ │ │ 🔊│
   --   ╰─────────────╯ ╰───╯ ╰───╯
   --   ╭───╮ ╭───╮ ╭───╮ ╭───╮
-  --   │ 🔒│ │ ◐ │ │ + │ │ ◷ │      Lock, light or dark, apps to open
+  --   │ ⟲ │ │ ▭ │ │ 🔒│ │ ◐ │      Rotation lock, Low Power Mode,
+  --   ╰───╯ ╰───╯ ╰───╯ ╰───╯      lock, light or dark
+  --   ╭───╮ ╭───╮ ╭───╮ ╭───╮
+  --   │ + │ │ ◷ │ │ ◉ │ │ ⚙ │      Apps to open
   --   ╰───╯ ╰───╯ ╰───╯ ╰───╯
   --
-  -- Then the battery, and the networks in range to join one.
+  -- Then the battery. Held, the connections, brightness and the sound
+  -- each open out into a card of their own (`ControlCards`).
   static unit: float = 66.0
   static gap: float = 14.0
   static corner: float = 20.0
@@ -518,62 +468,25 @@ export class TabletPanel extends View
 
 
   static fn control(session: Session, picked: Binding) -> View
-    if session.panelDetail != "" then
-      return TabletPanel.detail(session, picked)
-    end
     local unit = TabletPanel.unit
     local gap = TabletPanel.gap
     local tall = unit * 2.0 + gap
     local column: table<View> = {}
 
     -- The connections and the sound's switches, four round buttons in
-    -- one module. What this computer has not got is there, dimmed.
-    local wifiOn = System.radio == "on"
-    local wifiKind, wifiLevel = StatusItems.network()
-    if System.radio == "none" or System.radio == "off" then
-      wifiKind = "wifi"
-      wifiLevel = 3
+    -- one module; held, anywhere on it, it opens out into them listed
+    -- with their names. What this computer has not got is there, dimmed.
+    local connect = fn()
+      TabletPanel.openCard(session, "connect")
     end
-    local wifi = TabletPanel.roundHeld(wifiKind, wifiLevel, wifiOn, Palette.accent, System.radio != "none", fn()
-      System.setRadio(not wifiOn)
-      picked.set("")
-      session.refresh()
-    end, fn()
-      session.openPanelDetail("wifi")
-    end)
-    local blueOn = System.bluetooth == "on"
-    local blue = TabletPanel.round("bluetooth", 0, blueOn, Palette.accent, System.bluetooth != "none", fn()
-      if blueOn then
-        System.askBluetooth("off", "")
-      else
-        System.askBluetooth("on", "")
-      end
-      session.refresh()
-    end)
-    local muted = System.muted
-    local soundKind = "sound"
-    if muted then
-      soundKind = "muted"
-    end
-    local mute = TabletPanel.round(soundKind, 3, muted, Color(1.0, 0.27, 0.23), System.there and System.card, fn()
-      System.setMuted(not muted)
-      session.refresh()
-    end)
-    local quiet = Session.doNotDisturb
-    local moon = TabletPanel.round("moon", 0, quiet, Color(0.37, 0.36, 0.90), true, fn()
-      Session.doNotDisturb = not quiet
-      -- Saved with the other settings.
-      session.lookChanged = true
-      session.refresh()
-    end)
     local cluster = VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 14.0) do
       HStack(sizing: StackSize.Fit, spacing: 14.0) do
-        show(wifi)
-        show(blue)
+        show(TabletPanel.wifiRound(session, picked, connect))
+        show(TabletPanel.blueRound(session, connect))
       end
       HStack(sizing: StackSize.Fit, spacing: 14.0) do
-        show(mute)
-        show(moon)
+        show(TabletPanel.muteRound(session, connect))
+        show(TabletPanel.moonRound(session, connect))
       end
     end
     local middle = HStack(alignment: StackAlignment.Center, children: {
@@ -581,178 +494,489 @@ export class TabletPanel extends View
       cluster,
       Spacer().expanded(),
     })
-    local first: table<View> = {TabletPanel.module(middle).frame(width: tall, height: tall)}
+    local nothing = fn()
+    end
+    local block = Pressable(
+      middle.frame(width: tall, height: tall).background(Palette.tabletField, TabletPanel.corner),
+      onTap: nothing,
+      onHold: connect,
+      shrink: 0.97,
+      radius: TabletPanel.corner
+    )
+    local first: table<View> = {block}
 
     -- Brightness and volume, tall, filled from the foot as far as they
-    -- are up.
+    -- are up; held, each opens out.
     Table.insert(first, TabletPanel.level("brightness", 0, System.brightness, System.backlight, fn(next: integer)
       System.setBrightness(Math.max(next, 5))
       session.refresh()
-    end, 0.0, nil).frame(width: unit, height: tall))
+    end, 0.0, fn()
+      TabletPanel.openCard(session, "brightness")
+    end).frame(width: unit, height: tall))
     local kind, level = StatusItems.sound()
-    -- Held, the sound opens out: a large slider, Mute and where it goes.
     local volume = TabletPanel.level(kind, level, System.volume, System.there and System.card, fn(next: integer)
       System.setVolume(next)
       session.refresh()
     end, 0.0, fn()
-      session.openPanelDetail("sound")
+      TabletPanel.openCard(session, "sound")
     end)
     Table.insert(first, volume.frame(width: unit, height: tall))
     Table.insert(column, HStack(spacing: gap, children: first))
 
-    -- Lock, light or dark, and the apps an iPad keeps here, those that
-    -- are installed.
+    -- The screen's turning held, Low Power Mode, lock, light or dark; and
+    -- under them the apps an iPad keeps here, those that are installed.
     local dark = Palette.dark
+    local turning = Rotation.locked
+    local saving = Power.saving == "always" or (Power.saving == "battery" and System.battery and not System.charging)
     local second: table<View> = {
-      TabletPanel.square(StatusGlyph("lock", 0, Palette.text).frame(width: 30.0, height: 30.0), fn()
-        session.dismissPanel()
-        session.lock()
-      end),
-      TabletPanel.square(StatusGlyph("appearance", 0, Palette.text).frame(width: 30.0, height: 30.0), fn()
-        if dark then
-          session.appearanceAsked = "light"
-        else
-          session.appearanceAsked = "dark"
-        end
+      TabletPanel.lit("rotationLock", turning, Color(1.0, 0.27, 0.23), fn()
+        Rotation.locked = not turning
+        session.lookChanged = true
         session.refresh()
       end),
+      TabletPanel.lit("lowPower", saving, Color(1.0, 0.80, 0.0), fn()
+        if saving then
+          Power.saving = "never"
+        else
+          Power.saving = "always"
+        end
+        session.lookChanged = true
+        session.refresh()
+      end),
+      TabletPanel.square(StatusGlyph("lock", 0, Palette.text).frame(width: 30.0, height: 30.0), fn()
+        -- Locked with the screen off, as the power button does.
+        session.dismissPanel()
+        session.pressPower()
+      end),
+      TabletPanel.lit("appearance", dark, Color(0.0, 0.0, 0.0), fn()
+        TabletPanel.turnDark(session)
+      end),
     }
+    Table.insert(column, HStack(spacing: gap, children: second))
     local have: table<string, boolean> = {}
     for program in session.programs() do
       have[String.lower(program.name)] = true
     end
+    local third: table<View> = {}
     for name in TabletPanel.apps do
       local there: boolean? = have[String.lower(name)]
-      if there != nil and #second < 4 then
-        Table.insert(second, TabletPanel.square(AppIcon(name).frame(width: 40.0, height: 40.0), fn()
+      if there != nil and #third < 4 then
+        Table.insert(third, TabletPanel.square(AppIcon(name).frame(width: 40.0, height: 40.0), fn()
           session.dismissPanel()
-          session.open(name)
+          session.openFront(name)
         end))
       end
     end
-    Table.insert(column, HStack(spacing: gap, children: second))
+    if #third > 0 then
+      Table.insert(column, HStack(spacing: gap, children: third))
+    end
 
     if System.battery then
       local rows = StatusPanel.battery()
       Table.insert(column, TabletPanel.card(VStack(alignment: StackAlignment.Fill, children: rows)))
     end
-    -- The networks in range, to join one: Wi-Fi's list from the bar's
-    -- own panel.
-    if System.radio == "on" then
-      local rows = StatusPanel.wifi(session, picked)
-      if #rows > 0 then
-        Table.insert(column, TabletPanel.card(VStack(alignment: StackAlignment.Fill, spacing: 6.0, children: rows)))
-      end
-    end
 
     local width = unit * 4.0 + gap * 3.0
-    local list = VStack(alignment: StackAlignment.Leading, spacing: gap, children: column)
+    local grid = VStack(alignment: StackAlignment.Leading, spacing: gap, children: column)
+    -- A module held opens out over the rest (`ControlCards`).
+    local carded = ControlCards.over(session, grid, unit, gap, fn(name: string) -> View
+      return TabletPanel.detail(session, picked, name)
+    end, fn()
+      session.openPanelDetail("")
+    end)
     return VStack(alignment: StackAlignment.Trailing) do
       Spacer().frame(height: 8.0)
-      list.frame(width: width)
+      carded.frame(width: width)
       Spacer().expanded()
     end
   end
 
-  -- A module opened out, as an iPad's is held open: Wi-Fi's networks, or
-  -- the sound large with where it goes. A tap beside it goes back to
-  -- the whole of Control Centre.
-  static fn detail(session: Session, picked: Binding) -> View
-    local unit = TabletPanel.unit
-    local gap = TabletPanel.gap
-    local width = unit * 4.0 + gap * 3.0
-    local rows: table<View> = {}
-    if session.panelDetail == "wifi" then
-      local on = System.radio == "on"
-      local switch = Toggle(value: on, onChanged: fn(next: boolean)
+  -- Opened out on the card `name`; Bluetooth's starts looking for
+  -- devices, as an iPad's does.
+  static fn openCard(session: Session, name: string) -> nil
+    if name == "bluetooth" and System.bluetooth == "on" and not System.bluetoothScanning then
+      System.askBluetooth("scan", "")
+    end
+    session.openPanelDetail(name)
+  end
+
+  -- Light or dark, the other of the two.
+  static fn turnDark(session: Session) -> nil
+    if Palette.dark then
+      session.appearanceAsked = "light"
+    else
+      session.appearanceAsked = "dark"
+    end
+    session.refresh()
+  end
+
+  -- The connections module's four buttons. `held`: what holding one
+  -- does (opening the module out), if anything.
+  static fn wifiRound(session: Session, picked: Binding, held: Action?) -> View
+    local on = System.radio == "on"
+    local kind, level = StatusItems.network()
+    if System.radio == "none" or System.radio == "off" then
+      kind = "wifi"
+      level = 3
+    end
+    return TabletPanel.roundHeld(kind, level, on, Palette.accent, System.radio != "none", fn()
+      System.setRadio(not on)
+      picked.set("")
+      session.refresh()
+    end, held)
+  end
+
+  static fn blueRound(session: Session, held: Action?) -> View
+    local on = System.bluetooth == "on"
+    return TabletPanel.roundHeld("bluetooth", 0, on, Palette.accent, System.bluetooth != "none", fn()
+      if on then
+        System.askBluetooth("off", "")
+      else
+        System.askBluetooth("on", "")
+      end
+      session.refresh()
+    end, held)
+  end
+
+  static fn muteRound(session: Session, held: Action?) -> View
+    local muted = System.muted
+    local kind = "sound"
+    if muted then
+      kind = "muted"
+    end
+    return TabletPanel.roundHeld(kind, 3, muted, Color(1.0, 0.27, 0.23), System.there and System.card, fn()
+      System.setMuted(not muted)
+      session.refresh()
+    end, held)
+  end
+
+  static fn moonRound(session: Session, held: Action?) -> View
+    local quiet = Session.doNotDisturb
+    return TabletPanel.roundHeld("moon", 0, quiet, Color(0.37, 0.36, 0.90), true, fn()
+      Session.doNotDisturb = not quiet
+      -- Saved with the other settings.
+      session.lookChanged = true
+      session.refresh()
+    end, held)
+  end
+
+  -- What is on the card `name` opened out (see `ControlCards`).
+  static fn detail(session: Session, picked: Binding, name: string) -> View
+    local face: View = TabletPanel.soundCard(session)
+    match name
+      case "connect" then face = TabletPanel.connectCard(session, picked)
+      case "wifi" then face = TabletPanel.wifiCard(session, picked)
+      case "bluetooth" then face = TabletPanel.bluetoothCard(session)
+      case "brightness" then face = TabletPanel.brightnessCard(session)
+      case _ then nil
+    end
+    return face.padding(18.0)
+  end
+
+  -- The connections listed: each button with its name and what it is
+  -- doing. The button switches it; Wi-Fi's and Bluetooth's names open
+  -- their own cards.
+  --
+  --   (Wi-Fi)  Wi-Fi           ›
+  --            Home
+  --   (ᛒ)      Bluetooth       ›
+  --            On
+  --   (🔈)     Silent
+  --            Off
+  --   (☾)      Do Not Disturb
+  --            Off
+  static fn connectCard(session: Session, picked: Binding) -> View
+    local wifiSaid = "Not Connected"
+    if System.radio == "none" then
+      wifiSaid = "Not Available"
+    elseif System.radio == "off" then
+      wifiSaid = "Off"
+    elseif System.wifi == "joining" then
+      wifiSaid = "Joining…"
+    elseif System.wifi == "joined" then
+      wifiSaid = System.wifiName
+    end
+    local blueSaid = "On"
+    if System.bluetooth == "none" then
+      blueSaid = "Not Available"
+    elseif System.bluetooth == "off" then
+      blueSaid = "Off"
+    else
+      for device in System.near do
+        if device.connected then
+          blueSaid = device.name
+        end
+      end
+    end
+    local silent = "Off"
+    if System.muted then
+      silent = "On"
+    end
+    local quiet = "Off"
+    if Session.doNotDisturb then
+      quiet = "On"
+    end
+    local toWifi = fn()
+      TabletPanel.openCard(session, "wifi")
+    end
+    local toBlue = fn()
+      TabletPanel.openCard(session, "bluetooth")
+    end
+    local mute = fn()
+      System.setMuted(not System.muted)
+      session.refresh()
+    end
+    local hush = fn()
+      Session.doNotDisturb = not Session.doNotDisturb
+      session.lookChanged = true
+      session.refresh()
+    end
+    return VStack(alignment: StackAlignment.Fill, spacing: 14.0) do
+      show(TabletPanel.named(TabletPanel.wifiRound(session, picked, nil), "Wi-Fi", wifiSaid, toWifi, true))
+      show(TabletPanel.named(TabletPanel.blueRound(session, nil), "Bluetooth", blueSaid, toBlue, true))
+      show(TabletPanel.named(TabletPanel.muteRound(session, nil), "Silent", silent, mute, false))
+      show(TabletPanel.named(TabletPanel.moonRound(session, nil), "Do Not Disturb", quiet, hush, false))
+    end
+  end
+
+  -- A button with its name beside it and, under the name, what it is
+  -- doing. A tap on the name is `tapped`; `more` shows it opens onto a
+  -- card of its own.
+  static fn named(button: View, title: string, said: string, tapped: Action, more: boolean) -> View
+    local words = VStack(alignment: StackAlignment.Leading, spacing: 2.0) do
+      Text(title, style: TextStyle(Palette.text, 17.0, Palette.boldFace())).lineLimit(1)
+      Text(said).font(14.0).foregroundStyle(Palette.dimText).lineLimit(1)
+    end
+    local label = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      words.expanded()
+      if more then
+        StatusGlyph("chevron", 0, Palette.dimText).frame(width: 14.0, height: 18.0)
+      end
+    end
+    return HStack(alignment: StackAlignment.Center, spacing: 14.0) do
+      show(button)
+      Pressable(label.frame(height: 52.0), onTap: tapped, shrink: 0.97, radius: 12.0).expanded()
+    end
+  end
+
+  -- A card's first line: back, when it was opened from another card;
+  -- its name; and its switch, if it has one.
+  static fn heading(session: Session, title: string, switch: View?) -> View
+    local back: View? = nil
+    if session.panelBackTo != "" then
+      back = Pressable(
+        StatusGlyph("back", 0, Palette.accent).frame(width: 30.0, height: 36.0),
+        onTap: fn()
+          session.backPanelDetail()
+        end,
+        shrink: 0.88,
+        radius: 10.0
+      )
+    end
+    return HStack(alignment: StackAlignment.Center, spacing: 6.0) do
+      if back != nil then
+        show(back!)
+      end
+      Text(title, style: TextStyle(Palette.text, 20.0, Palette.boldFace())).lineLimit(1).expanded()
+      if switch != nil then
+        show(switch!)
+      end
+    end.frame(height: 36.0)
+  end
+
+  -- A card's last line: its pane in Settings, Control Centre put away.
+  static fn settingsRow(session: Session, title: string, pane: string) -> View
+    local row = HStack(alignment: StackAlignment.Center) do
+      Text(title).font(16.0).foregroundStyle(Palette.text).lineLimit(1).expanded()
+      StatusGlyph("chevron", 0, Palette.dimText).frame(width: 14.0, height: 18.0)
+    end
+    return Pressable(row.frame(height: 36.0), onTap: fn()
+      session.dismissPanel()
+      session.openNamed("Settings", {pane})
+    end, shrink: 0.97, radius: 10.0)
+  end
+
+  -- A thin line between a card's parts.
+  static fn rule() -> View
+    return Spacer().frame(height: 1.0).background(Palette.text.withAlpha(0.12), 0.0)
+  end
+
+  -- Wi-Fi: its switch, and the networks in range to join one.
+  static fn wifiCard(session: Session, picked: Binding) -> View
+    local on = System.radio == "on"
+    local switch: View? = nil
+    if System.radio != "none" then
+      switch = Toggle(value: on, onChanged: fn(next: boolean)
         System.setRadio(next)
         picked.set("")
         session.refresh()
       end)
-      Table.insert(rows, HStack(alignment: StackAlignment.Center) do
-        Text("Wi-Fi", style: TextStyle(Palette.text, 20.0, Palette.boldFace()))
-        Spacer().expanded()
-        if System.radio != "none" then
-          show(switch)
+    end
+    local rows: table<View> = {}
+    if System.radio == "none" then
+      Table.insert(rows, StatusPanel.note("This computer has no Wi-Fi."))
+    elseif not on then
+      Table.insert(rows, StatusPanel.note("Wi-Fi is off."))
+    else
+      for row in StatusPanel.wifi(session, picked) do
+        Table.insert(rows, row)
+      end
+    end
+    return VStack(alignment: StackAlignment.Fill, spacing: 10.0) do
+      show(TabletPanel.heading(session, "Wi-Fi", switch))
+      VStack(alignment: StackAlignment.Fill, spacing: 6.0, children: rows).clipped().expanded()
+      show(TabletPanel.rule())
+      show(TabletPanel.settingsRow(session, "Wi-Fi Settings", "Wi-Fi"))
+    end
+  end
+
+  -- Bluetooth: its switch, the devices paired and those in range. A tap
+  -- connects a paired device, or lets go of a connected one, or pairs one
+  -- found.
+  static fn bluetoothCard(session: Session) -> View
+    local on = System.bluetooth == "on"
+    local switch: View? = nil
+    if System.bluetooth != "none" then
+      switch = Toggle(value: on, onChanged: fn(next: boolean)
+        if next then
+          System.askBluetooth("on", "")
+        else
+          System.askBluetooth("off", "")
         end
+        session.refresh()
       end)
-      if System.radio == "none" then
-        Table.insert(rows, Text("This computer has no Wi-Fi.").font(15.0).foregroundStyle(Palette.dimText))
-      elseif not on then
-        Table.insert(rows, Text("Wi-Fi is off.").font(15.0).foregroundStyle(Palette.dimText))
-      else
-        local found = StatusPanel.wifi(session, picked)
-        if #found == 0 then
-          Table.insert(rows, Text("Looking for networks…").font(15.0).foregroundStyle(Palette.dimText))
-        end
-        for row in found do
-          Table.insert(rows, row)
+    end
+    local rows: table<View> = {}
+    if System.bluetooth == "none" then
+      Table.insert(rows, StatusPanel.note("This computer has no Bluetooth."))
+    elseif not on then
+      Table.insert(rows, StatusPanel.note("Bluetooth is off."))
+    else
+      if System.passkeyFor != "" then
+        Table.insert(rows, StatusPanel.note("Type " .. System.passkey .. " on the keyboard, then press Return.").lineLimit(2))
+      end
+      local listed = 0
+      for device in System.near do
+        if listed < 6 then
+          listed += 1
+          Table.insert(rows, TabletPanel.deviceRow(session, device))
         end
       end
-      local list = VStack(alignment: StackAlignment.Fill, spacing: 10.0, children: rows)
-      return TabletPanel.opened(session, TabletPanel.module(list.padding(18.0)).frame(width: width))
+      if System.bluetoothScanning or listed == 0 then
+        Table.insert(rows, StatusPanel.note("Looking for devices…"))
+      end
     end
+    return VStack(alignment: StackAlignment.Fill, spacing: 10.0) do
+      show(TabletPanel.heading(session, "Bluetooth", switch))
+      VStack(alignment: StackAlignment.Fill, spacing: 4.0, children: rows).clipped().expanded()
+      show(TabletPanel.rule())
+      show(TabletPanel.settingsRow(session, "Bluetooth Settings", "Bluetooth"))
+    end
+  end
 
-    -- The sound: one large slider, Mute, and the outputs to choose from.
+  -- One Bluetooth device: its name, and whether it is connected.
+  static fn deviceRow(session: Session, device: NearDevice) -> View
+    local said = "Not Paired"
+    if device.connected then
+      said = "Connected"
+    elseif device.paired then
+      said = "Not Connected"
+    end
+    local address = device.address
+    local connected = device.connected
+    local paired = device.paired
+    local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      StatusGlyph("bluetooth", 0, Palette.text).frame(width: 18.0, height: 20.0)
+      Text(device.name).font(16.0).foregroundStyle(Palette.text).lineLimit(1).expanded()
+      Text(said).font(14.0).foregroundStyle(Palette.dimText).lineLimit(1)
+    end
+    return Pressable(row.frame(height: 40.0), onTap: fn()
+      if connected then
+        System.askBluetooth("disconnect", address)
+      elseif paired then
+        System.askBluetooth("connect", address)
+      else
+        System.askBluetooth("pair", address)
+      end
+      session.refresh()
+    end, shrink: 0.97, radius: 10.0)
+  end
+
+  -- How tall a card's large slider is.
+  static big: float = 240.0
+
+  -- A large slider in the middle of a card.
+  static fn centred(slider: View) -> View
+    return HStack(children: {Spacer().expanded(), slider.frame(width: 110.0, height: TabletPanel.big), Spacer().expanded()})
+  end
+
+  -- A row with a name and a switch.
+  static fn switchRow(title: string, on: boolean, changed: ValueChanged<boolean>) -> View
+    return HStack(alignment: StackAlignment.Center) do
+      Text(title).font(17.0).foregroundStyle(Palette.text).lineLimit(1).expanded()
+      Toggle(value: on, onChanged: changed)
+    end.frame(height: 36.0)
+  end
+
+  -- The sound: one large slider, Silent, and the outputs to choose from.
+  static fn soundCard(session: Session) -> View
     local kind, level = StatusItems.sound()
     local there = System.there and System.card
     local big = TabletPanel.level(kind, level, System.volume, there, fn(next: integer)
       System.setVolume(next)
       session.refresh()
-    end, 300.0, nil).frame(width: 130.0, height: 300.0)
-    Table.insert(rows, HStack(children: {Spacer().expanded(), big, Spacer().expanded()}))
-    Table.insert(rows, Spacer().frame(height: 6.0))
+    end, TabletPanel.big, nil)
+    local rows: table<View> = {TabletPanel.heading(session, "Sound", nil), TabletPanel.centred(big)}
     if there then
-      Table.insert(rows, HStack(alignment: StackAlignment.Center) do
-        Text("Mute").font(17.0).foregroundStyle(Palette.text)
-        Spacer().expanded()
-        Toggle(value: System.muted, onChanged: fn(next: boolean)
-          System.setMuted(next)
-          session.refresh()
-        end)
-      end)
+      Table.insert(rows, TabletPanel.switchRow("Silent", System.muted, fn(next: boolean)
+        System.setMuted(next)
+        session.refresh()
+      end))
     end
     if #System.outputs > 1 then
+      Table.insert(rows, TabletPanel.rule())
+      local listed = 0
       for output in System.outputs do
-        local index = output.index
-        local mark = ""
-        if output.chosen then
-          mark = "✓"
+        if listed < ControlCards.outputs then
+          listed += 1
+          local index = output.index
+          local chosen = output.chosen
+          local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+            Text(output.name).font(16.0).foregroundStyle(Palette.text).lineLimit(1).expanded()
+            if chosen then
+              Text("✓").font(16.0).foregroundStyle(Palette.accent)
+            end
+          end
+          Table.insert(rows, Pressable(row.frame(height: 36.0), onTap: fn()
+            System.setOutput(index)
+            session.refresh()
+          end, shrink: 0.97, radius: 10.0))
         end
-        Table.insert(rows, Pressable(HStack(alignment: StackAlignment.Center) do
-          Text(output.name).font(15.0).foregroundStyle(Palette.text).lineLimit(1).expanded()
-          Text(mark).font(15.0).foregroundStyle(Palette.accent)
-        end.padding(insets: EdgeInsets.symmetric(vertical: 6.0)), onTap: fn()
-          System.setOutput(index)
-          session.refresh()
-        end))
       end
     end
-    local list = VStack(alignment: StackAlignment.Fill, spacing: 10.0, children: rows)
-    return TabletPanel.opened(session, TabletPanel.module(list.padding(18.0)).frame(width: width))
+    Table.insert(rows, Spacer().expanded())
+    Table.insert(rows, TabletPanel.rule())
+    Table.insert(rows, TabletPanel.settingsRow(session, "Sound Settings", "Sound"))
+    return VStack(alignment: StackAlignment.Fill, spacing: 10.0, children: rows)
   end
 
-  -- An opened-out module at Control Centre's place, a tap beside it
-  -- going back.
-  static fn opened(session: Session, card: View) -> View
-    -- It grows out a little and fades in, as an iPad's opens.
-    local name = session.panelDetail
-    local grown = Transition(
-      shown: fn()
-        return session.panelDetail == name
-      end,
-      content: fn()
-        return card
-      end,
-      duration: 0.22,
-      startScale: 0.9,
-      arrives: true,
-      key: "detail-" .. name
-    )
-    return VStack(alignment: StackAlignment.Trailing) do
-      Spacer().frame(height: 8.0)
-      show(grown)
+  -- The screen: one large slider, light or dark.
+  static fn brightnessCard(session: Session) -> View
+    local big = TabletPanel.level("brightness", 0, System.brightness, System.backlight, fn(next: integer)
+      System.setBrightness(Math.max(next, 5))
+      session.refresh()
+    end, TabletPanel.big, nil)
+    return VStack(alignment: StackAlignment.Fill, spacing: 10.0) do
+      show(TabletPanel.heading(session, "Display", nil))
+      show(TabletPanel.centred(big))
+      show(TabletPanel.switchRow("Dark Mode", Palette.dark, fn(next: boolean)
+        if next != Palette.dark then
+          TabletPanel.turnDark(session)
+        end
+      end))
       Spacer().expanded()
+      show(TabletPanel.rule())
+      show(TabletPanel.settingsRow(session, "Display Settings", "Displays"))
     end
   end
 
@@ -765,6 +989,20 @@ export class TabletPanel extends View
   end
 
   -- A square module that does one thing when tapped.
+  -- A square switch, as an iPad's rotation lock: off, the module's glass;
+  -- on, white with its glyph in `lit`.
+  static fn lit(kind: string, on: boolean, lit: Color, tapped: Action) -> View
+    local ink = Palette.text
+    local fill = Palette.tabletField
+    if on then
+      ink = lit
+      fill = Color(1.0, 1.0, 1.0, 0.92)
+    end
+    local face = StatusGlyph(kind, 2, ink).frame(width: 32.0, height: 32.0)
+    local inner = face.centered().frame(width: TabletPanel.unit, height: TabletPanel.unit)
+    return Pressable(inner.background(fill, TabletPanel.corner), onTap: tapped, shrink: 0.92, radius: TabletPanel.corner)
+  end
+
   static fn square(face: View, tapped: Action) -> View
     local inner = face.centered().frame(width: TabletPanel.unit, height: TabletPanel.unit)
     return Pressable(inner.background(Palette.tabletField, TabletPanel.corner), onTap: tapped, shrink: 0.92, radius: TabletPanel.corner)

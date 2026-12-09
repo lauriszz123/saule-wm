@@ -10,15 +10,21 @@
 --   "sound"     a loudspeaker and as many waves as `level` (0 to 3)
 --   "muted"     the loudspeaker and a cross
 --   "battery"   a cell filled to `level` (0 to 100)
---   "charging"  the same, with a bolt through it
+--   "charging"  the same, with a bolt through it, its fill fading to
+--               green as the charger goes in (and back as it comes out);
+--               plugged in, the fill sweeps up from empty to the charge
+--               and the bolt springs in, as an iPhone's does
 --   "lock"      a padlock: a network that wants a password
 --   "bluetooth" the rune
 --   "moon"      a crescent: Do Not Disturb
 --   "keyboard"  a keyboard's outline with rows of keys
 --   "appearance" a circle, half filled: light or dark
+--   "chevron"   ›: a row that opens onto more
+--   "back"      ‹: back to what it was opened from
 
 import shine
 from uikit import *
+from Palette import Palette
 
 export class StatusGlyph extends View
   kind: string
@@ -27,6 +33,12 @@ export class StatusGlyph extends View
 
   -- How much of the colour's own opacity what is not there keeps.
   static thin: float = 0.30
+  -- A charging battery's fill, as a Mac's or an iPad's; and how long it
+  -- takes to fade to it or back (seconds).
+  static green: Color = Color(0.30, 0.82, 0.40)
+  static fade: float = 0.4
+  -- How long the sweep and the bolt's spring take, plugged in.
+  static plug: float = 0.7
 
   fn init(kind: string, level: integer, colour: Color, key: string? = nil)
     self.super(key)
@@ -39,6 +51,44 @@ export class StatusGlyph extends View
     return constraints.biggest()
   end
 
+  fn ticks() -> boolean
+    return self.kind == "battery" or self.kind == "charging"
+  end
+
+  -- A battery's fill, toward green while charging and back to the
+  -- colour after: as it is at once where it is first drawn.
+  fn tick(el: Element, dt: float) -> nil
+    local want = 0.0
+    if self.kind == "charging" then
+      want = 1.0
+    end
+    local scratch = el.data.scratch
+    -- Plugged in, where it was seen on the battery before: the sweep.
+    local seen = (scratch.kind as string?) ?? ""
+    if self.kind == "charging" and seen != "" and seen != "charging" and not Palette.reduceMotion then
+      scratch.plugAt = Os.clock()
+    end
+    scratch.kind = self.kind
+    if Os.clock() - ((scratch.plugAt as float?) ?? -10.0) < StatusGlyph.plug + 0.05 then
+      el.markNeedsPaint()
+    end
+    local was: float? = scratch.green as float?
+    if was == nil then
+      scratch.green = want
+      return
+    end
+    if was! == want then
+      return
+    end
+    local step = Math.min(dt, 0.04) / StatusGlyph.fade
+    if want > was! then
+      scratch.green = Math.min(was! + step, want)
+    else
+      scratch.green = Math.max(was! - step, want)
+    end
+    el.markNeedsPaint()
+  end
+
   fn paint(el: Element, x: float, y: float) -> nil
     local w = el.size.width
     local h = el.size.height
@@ -48,14 +98,20 @@ export class StatusGlyph extends View
       case "wired" then self.wired(x, y, w, h)
       case "sound" then self.sound(x, y, w, h, self.level, false)
       case "muted" then self.sound(x, y, w, h, 0, true)
-      case "battery" then self.battery(x, y, w, h, false)
-      case "charging" then self.battery(x, y, w, h, true)
+      case "battery" then self.battery(x, y, w, h, false, (el.data.scratch.green as float?) ?? 0.0)
+      case "charging" then
+        local t = (Os.clock() - ((el.data.scratch.plugAt as float?) ?? -10.0)) / StatusGlyph.plug
+        self.battery(x, y, w, h, true, (el.data.scratch.green as float?) ?? 1.0, Math.clamp(t, 0.0, 1.0))
       case "lock" then self.lock(x, y, w, h)
+      case "rotationLock" then self.rotationLock(x, y, w, h)
+      case "lowPower" then self.battery(x, y, w, h, false, 0.0)
       case "brightness" then self.sun(x, y, w, h)
       case "bluetooth" then self.rune(x, y, w, h)
       case "moon" then self.moon(x, y, w, h)
       case "keyboard" then self.keys(x, y, w, h)
       case "appearance" then self.halves(x, y, w, h)
+      case "chevron" then self.chevron(x, y, w, h, 1.0)
+      case "back" then self.chevron(x, y, w, h, -1.0)
       case _ then nil
     end
   end
@@ -202,7 +258,9 @@ export class StatusGlyph extends View
     end
   end
 
-  local fn battery(x: float, y: float, w: float, h: float, charging: boolean) -> nil
+  -- `plugged`: how far along the sweep and the bolt's spring are, 0 just
+  -- plugged in, 1 settled.
+  local fn battery(x: float, y: float, w: float, h: float, charging: boolean, green: float, plugged: float = 1.0) -> nil
     -- The cell, twice as long as tall, with its cap on the right.
     local bh = Math.min(h * 0.62, w * 0.44)
     local bw = bh * 2.1
@@ -231,7 +289,17 @@ export class StatusGlyph extends View
     )
 
     local share = (Math.clamp(self.level, 0, 100) as float) / 100.0
+    -- Swept up from empty, slowing as it comes to the charge.
+    if plugged < 1.0 then
+      local u = 1.0 - plugged
+      share *= 1.0 - u * u * u
+    end
     local room = bw - 4.0
+    -- Its fill between the colour and green.
+    local c = self.colour
+    local g = StatusGlyph.green
+    local k = Math.clamp(green, 0.0, 1.0)
+    Graphics.setColor(c.r + (g.r - c.r) * k, c.g + (g.g - c.g) * k, c.b + (g.b - c.b) * k, c.a)
     if share > 0.0 then
       Graphics.rectangle(
         "fill",
@@ -248,7 +316,15 @@ export class StatusGlyph extends View
       -- A bolt, cut out of the cell in the bar's own dark.
       local cx = left + bw / 2.0
       local cy = top + bh / 2.0
-      local b = bh * 0.46
+      -- Springing in over the first part of the sweep, a little past its
+      -- size and back.
+      local s = Math.clamp(plugged / 0.6, 0.0, 1.0)
+      if s < 1.0 then
+        local over = 1.70158
+        local u = s - 1.0
+        s = 1.0 + (over + 1.0) * u * u * u + over * u * u
+      end
+      local b = bh * 0.46 * s
       Graphics.setColor(0.08, 0.08, 0.12, 0.95)
       Graphics.polygon(
         "fill",
@@ -289,6 +365,42 @@ export class StatusGlyph extends View
     Graphics.arc("line", cx, cy - s * 0.04, s * 0.17, -Math.pi, 0.0, "open")
   end
 
+  -- The screen's turning held: a small lock in a ring that is an arrow
+  -- round it, as an iPad's rotation lock.
+  local fn rotationLock(x: float, y: float, w: float, h: float) -> nil
+    local s = Math.min(w, h)
+    local cx = x + w / 2.0
+    local cy = y + h / 2.0
+    self.ink(true)
+    -- The lock, smaller.
+    Graphics.rectangle("fill", cx - s * 0.15, cy - s * 0.02, s * 0.30, s * 0.22, 1.0, 1.0)
+    Graphics.setLineWidth(Math.max(s * 0.06, 1.0))
+    Graphics.arc("line", cx, cy - s * 0.02, s * 0.10, -Math.pi, 0.0, "open")
+    -- The ring, open at the top right, its end an arrowhead.
+    local r = s * 0.42
+    local start = -Math.pi * 0.30
+    local to = start + Math.pi * 1.70
+    Graphics.setLineWidth(Math.max(s * 0.08, 1.2))
+    Graphics.arc("line", cx, cy, r, start, to, "open")
+    local ex = cx + r * Math.cos(to)
+    local ey = cy + r * Math.sin(to)
+    -- Along the ring at its end, and across it.
+    local ax = -Math.sin(to)
+    local ay = Math.cos(to)
+    local nx = Math.cos(to)
+    local ny = Math.sin(to)
+    local len = s * 0.18
+    local half = s * 0.12
+    Graphics.polygon("fill", {
+      ex + ax * len,
+      ey + ay * len,
+      ex + nx * half,
+      ey + ny * half,
+      ex - nx * half,
+      ey - ny * half,
+    })
+  end
+
   local fn rune(x: float, y: float, w: float, h: float) -> nil
     local s = Math.min(w, h)
     local cx = x + w / 2.0
@@ -302,6 +414,20 @@ export class StatusGlyph extends View
     Graphics.line(cx + reach, top + s * 0.21, cx - reach, top + s * 0.63)
     Graphics.line(cx, foot, cx + reach, foot - s * 0.21)
     Graphics.line(cx + reach, foot - s * 0.21, cx - reach, foot - s * 0.63)
+  end
+
+  -- An open angle, pointing right (`side` 1) or left (-1), half as wide
+  -- as it is tall.
+  local fn chevron(x: float, y: float, w: float, h: float, side: float) -> nil
+    local s = Math.min(w, h)
+    local cx = x + w / 2.0
+    local cy = y + h / 2.0
+    local arm = s * 0.36
+    local half = arm * 0.5
+    self.ink(true)
+    Graphics.setLineWidth(Math.max(s * 0.11, 1.4))
+    Graphics.line(cx - half * side, cy - arm, cx + half * side, cy)
+    Graphics.line(cx + half * side, cy, cx - half * side, cy + arm)
   end
 
   -- A crescent: the circle's rows less those of another a little up and

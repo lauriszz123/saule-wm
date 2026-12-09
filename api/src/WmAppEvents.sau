@@ -1,7 +1,8 @@
 -- What the window manager says back to an app (`WmSettings.listen`):
 -- an item of its menus in the bar chosen, a button of one of its
--- notifications pressed, or an answer typed into one. Neither waits for
--- the app; `WmApp` answers them between frames.
+-- notifications pressed, or an answer typed into one, or something to
+-- open while it runs. None waits for the app; `WmApp` answers them
+-- between frames.
 
 export extern interface WmAppEvents
   -- The item of the app's menus (`WmSettings.setMenus`) known as `id`.
@@ -13,4 +14,10 @@ export extern interface WmAppEvents
   -- clicked itself, not a button of it; "dismissed" when it went
   -- unanswered (its time ran out, or it was sent away).
   async fn noticeAnswered(notice: integer, action: string, reply: string)
+
+  -- The app asked for again while it runs, with `arguments`, as it would
+  -- have been started with them: a file, a folder, a pane. On a tablet an
+  -- app runs once, and what is opened from elsewhere is opened in it.
+  -- Said only to an app that takes them (`WmSettings.takeOpens`).
+  async fn opened(arguments: table<string>)
 end

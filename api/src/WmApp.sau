@@ -53,6 +53,9 @@ export class WmApp
     if wm != nil and not WmApp.told then
       try
         wm!.listen(WmApp.events!)
+        if WmApp.events!.opens != nil then
+          wm!.takeOpens()
+        end
         WmApp.told = true
       catch e: Error
         WmApp.wm = nil
@@ -77,6 +80,19 @@ export class WmApp
     catch e: Error
       WmApp.wm = nil
     end
+  end
+
+  -- What to do when the app is asked for again while it runs, with the
+  -- arguments it would have been started with (`WmAppEvents.opened`):
+  -- on a tablet an app runs once, and a file opened from elsewhere, or
+  -- a pane, is opened in it. An app that does not say is brought to
+  -- the front, and what it was to open is left aside.
+  static fn onOpen(opened: fn(table<string>) -> nil) -> nil
+    WmApp.listening()
+    WmApp.events!.opens = opened
+    -- Said again, now with the opens taken.
+    WmApp.told = false
+    WmApp.listening()
   end
 
   -- Start the app called `name`, as the launcher would, with
@@ -202,6 +218,7 @@ end
 class AppEvents implements WmAppEvents
   chosen: fn(string) -> nil
   answers: table<integer, fn(string, string) -> nil>
+  opens: (fn(table<string>) -> nil)? = nil
 
   fn init()
     self.chosen = fn(id: string)
@@ -218,6 +235,13 @@ class AppEvents implements WmAppEvents
     if answered != nil then
       self.answers[notice] = nil
       answered!(action, reply)
+    end
+  end
+
+  fn opened(arguments: table<string>)
+    local opens = self.opens
+    if opens != nil then
+      opens!(arguments)
     end
   end
 end

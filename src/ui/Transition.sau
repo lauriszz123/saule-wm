@@ -270,6 +270,7 @@ export class Transition extends View
     local sx, sy, sw, sh = Graphics.getScissor()
     Graphics.setCanvas(copy)
     Graphics.push("all")
+    Graphics.setOpacity(1.0)
     Graphics.origin()
     Graphics.setScissor()
     Graphics.setBlendMode("replace")

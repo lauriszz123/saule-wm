@@ -140,7 +140,7 @@ export class Storage
   -- Empty until the first answer is back (see `ask`).
   static fn volumes() -> table<StorageVolume>
     Storage.collect()
-    local age = Os.timeMillis() - Storage.volumesAt
+    local age = Math.floor(Os.clock() * 1000.0) - Storage.volumesAt
     if Storage.volumesAt == 0 or age >= Storage.volumesFor then
       Storage.ask()
     end
@@ -176,7 +176,7 @@ export class Storage
       return
     end
     Storage.query = nil
-    Storage.volumesAt = Os.timeMillis()
+    Storage.volumesAt = Math.floor(Os.clock() * 1000.0)
     local found = Storage.parse(Storage.output)
     if code! == 0 or #found > 0 then
       Storage.lastVolumes = found
@@ -557,7 +557,7 @@ export class Storage
   -- not the disks mounted on it or what the kernel makes up.
   static fn systemBytes() -> integer
     local at: integer? = Storage.countedAt["system"]
-    local now = Os.timeMillis()
+    local now = Math.floor(Os.clock() * 1000.0)
     if at != nil and now - at! < Storage.systemFor then
       return Storage.counted["system"] ?? 0
     end
@@ -576,7 +576,7 @@ export class Storage
   -- milliseconds (`forever`: as counted the first time).
   static fn sized(path: string, keep: integer) -> integer
     local at: integer? = Storage.countedAt[path]
-    local now = Os.timeMillis()
+    local now = Math.floor(Os.clock() * 1000.0)
     if at != nil and (keep < 0 or now - at! < keep) then
       return Storage.counted[path] ?? 0
     end

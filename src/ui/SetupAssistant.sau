@@ -26,6 +26,8 @@ from Clock import Clock
 from ConfirmDialog import ConfirmDialog
 from SetupSwatch import SetupSwatch
 from SetupTile import SetupTile
+from KeyboardLayer import KeyboardLayer
+from TouchKeyboard import TouchKeyboard
 
 export class SetupAssistant extends View
   session: Session
@@ -47,8 +49,13 @@ export class SetupAssistant extends View
     self.session = session
   end
 
+  -- How fast the card moves above a tablet's keyboard and back, per
+  -- second: most of the way in about a fifth of a second.
+  static rise: float = 14.0
+
   -- It has a tick to run: the time it shows moves on, and moves at once
-  -- when a time zone is chosen.
+  -- when a time zone is chosen; the card eases above a tablet's keyboard
+  -- while it is up.
   fn ticks() -> boolean
     return true
   end
@@ -57,6 +64,19 @@ export class SetupAssistant extends View
     local now = Clock.time()
     if now != (el.data.scratch.time as string?) then
       el.data.scratch.time = now
+      el.markNeedsBuild()
+    end
+    local lift = (el.data.scratch.lift as float?) ?? 0.0
+    local wanted = 0.0
+    if KeyboardLayer.wanted(self.session) then
+      wanted = TouchKeyboard.height()
+    end
+    if lift != wanted then
+      lift = lift + (wanted - lift) * Math.min(1.0, dt * SetupAssistant.rise)
+      if Math.abs(wanted - lift) < 0.5 then
+        lift = wanted
+      end
+      el.data.scratch.lift = lift
       el.markNeedsBuild()
     end
   end
@@ -121,8 +141,14 @@ export class SetupAssistant extends View
       child: card.frame(width: SetupAssistant.width),
       onTap: nothing
     )
+    -- Centred in what a tablet's keyboard leaves of the screen.
+    local lift = (context.data().scratch.lift as float?) ?? 0.0
+    local placed = VStack(
+      alignment: StackAlignment.Center,
+      children: {Spacer().expanded(), held, Spacer().expanded(), Spacer().frame(height: lift)}
+    )
     local screen = Backdrop(
-      child: held.centered(),
+      child: placed,
       blur: Palette.confirmScreenBlur,
       tint: Palette.confirmScreenTint
     )

@@ -1,6 +1,6 @@
 -- The Dock's icons bouncing while their apps start, as a Mac's do: drawn
 -- here, over the windows, at the place each was last drawn in the Dock
--- (`AppIcon.places`), as high up as `DockApp.bouncing` says.
+-- (`AppIcon.at`), as high up as `DockApp.bouncing` says.
 
 import shine
 from uikit import *
@@ -41,7 +41,7 @@ export class DockBounce extends View
   fn paint(el: Element, x: float, y: float) -> nil
     for name, _up in DockApp.bouncing do
       local up: float? = DockApp.bouncing[name]
-      local place: table<float>? = AppIcon.places["dock:" .. String.lower(name)]
+      local place: table<float>? = AppIcon.at("dock:" .. String.lower(name))
       if up != nil and place != nil then
         AppIcon.draw(name, place![1], place![2] - up!, place![3])
       end

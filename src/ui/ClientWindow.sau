@@ -16,17 +16,25 @@ export class ClientWindow extends View
   -- In a floating window's frame, which draws the outline and shadow (see
   -- `ClientView.decorated`).
   decorated: boolean
+  -- How far its top is under a tablet's status bar, and its foot under
+  -- the home bar (`ClientView.under`, `below`).
+  under: float
+  below: float
 
   fn init(
     client: Client,
     session: Session,
     decorated: boolean = false,
+    under: float = 0.0,
+    below: float = 0.0,
     key: string? = nil
   )
     self.super(key)
     self.client = client
     self.session = session
     self.decorated = decorated
+    self.under = under
+    self.below = below
   end
 
   -- It has a tick to run: see `View.ticks`.
@@ -97,7 +105,9 @@ export class ClientWindow extends View
         node,
         session.focused == client,
         self.decorated,
-        Pointer.followsFocus and not session.ownsKeyboard()
+        Pointer.followsFocus and not session.ownsKeyboard(),
+        self.under,
+        self.below
       )
     )
   end

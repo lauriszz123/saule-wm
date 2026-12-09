@@ -56,9 +56,14 @@ export class Client
   -- included, until it asks for its place back.
   fullscreen: boolean = false
 
-  -- The app wants typed text: a text field in it has the keyboard (on a
-  -- tablet, the on-screen keyboard comes up for it).
+  -- The app wants typed text: a text field in it has the keyboard.
   wantsText: boolean = false
+  -- On a tablet the on-screen keyboard comes up by itself only for a
+  -- field touched, as an iPad's does: the app asked for text just after
+  -- a finger was on it (`touchedAt`, the clock then). A field that has
+  -- the keyboard as the app opens has the home bar's keyboard button.
+  touchedAt: float = -100.0
+  textTouched: boolean = false
 
   -- A floating window dragged to the left or right edge of the screen (or
   -- sent there with Ctrl + Mod + an arrow): "left" or "right", filling
@@ -102,6 +107,11 @@ export class Client
   -- Its app's latest picture, kept: what there is to show of a window
   -- that has closed, while it goes.
   picture: Image?
+  -- How many rows of screen pixels at the top of its picture are under
+  -- a tablet's status bar: a Saule app runs on up under it, told so
+  -- (`Compositor.setInsets`), and a picture of it in a card leaves them
+  -- out (`WindowPicture`). 0 for any other window.
+  underBar: integer = 0
 
   -- On a tablet, in Slide Over: over the other apps, in a panel.
   overlaid: boolean = false
@@ -109,6 +119,10 @@ export class Client
   -- Closed, and on screen for one more frame, which is drawn into
   -- `snapshot`: the picture a `Ghost` of it fades away as.
   leaving: boolean
+
+  -- Swiped away in the app switcher, its app asked to quit: gone from
+  -- the switcher at once, though the app may take a while to go.
+  quitAsked: boolean = false
 
   -- Being minimised: on screen one more frame, for the picture of it
   -- that goes down into the Dock (see `Session.leavingDue`).

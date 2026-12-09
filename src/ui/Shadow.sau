@@ -237,6 +237,7 @@ export class Shadow
     local sx, sy, sw, sh = Graphics.getScissor()
     Graphics.setCanvas(made)
     Graphics.push("all")
+    Graphics.setOpacity(1.0)
     Graphics.origin()
     Graphics.setScissor(0.0, 0.0, side as float, side as float)
     Graphics.clear(0.0, 0.0, 0.0, 0.0)

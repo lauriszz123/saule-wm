@@ -6,8 +6,10 @@
 -- down in step (`Session.dimBacklight`). Where there is none (a
 -- desktop's monitor, a virtual machine's window) it is a shade drawn
 -- here, as dark as the backlight would have gone. The blur is uikit's
--- (`Blur`), and is left out where the processor draws, which has none, or
--- when Settings turns it off.
+-- (`Blur`), and is left out where the processor draws, which has none,
+-- when Settings turns it off, and on a tablet: an iPad's screen only
+-- dims, and a blur over all of it, done again for anything that moved
+-- under it, cost the tablet every frame it was dimmed and as it lifted.
 --
 -- It takes no press and no key: what is under it is used as if it were
 -- not there. `Session.dimLevel` says how far down it is.
@@ -28,8 +30,31 @@ export class Dimmer extends View
     self.session = session
   end
 
+  fn blurs() -> boolean
+    return self.session.dimBlur and not self.session.tablet()
+  end
+
   fn layout(el: Element, constraints: Constraints) -> Size
     return constraints.biggest()
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Further down or up: drawn again, over everything, where it draws
+  -- something at all. Where the backlight does the dimming and nothing is
+  -- blurred, nothing changes on the screen.
+  fn tick(el: Element, dt: float) -> nil
+    local level = self.session.dimLevel
+    local drawn = "none"
+    if level > 0.0 and (self.blurs() or not System.backlight) then
+      drawn = tostring(level)
+    end
+    if drawn != ((el.data.scratch.drawn as string?) ?? "none") then
+      el.data.scratch.drawn = drawn
+      el.markMoved()
+    end
   end
 
   fn paint(el: Element, at: float, top: float) -> nil
@@ -41,7 +66,7 @@ export class Dimmer extends View
     local h = el.size.height
     -- Faded in, at its full width from the start: a blur that grew
     -- wider would shimmer as it came.
-    if self.session.dimBlur then
+    if self.blurs() then
       Blur.draw(at, top, w, h, Dimmer.blur, 0.0, level)
     end
     if not System.backlight then

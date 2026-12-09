@@ -20,6 +20,7 @@ from AppInfo import AppInfo, Notice
 from "wmapi" import BarMenu, FoundFile, SearchAgent, WmAppEvents
 from Pointer import Pointer
 from Alerts import Alerts
+from Flight import Flight
 
 export class Session
   -- How many workspaces there are.
@@ -128,6 +129,9 @@ export class Session
   -- they give the bar after their names, by process number.
   appEvents: table<integer, WmAppEvents>
   appMenus: table<integer, table<BarMenu>>
+  -- The apps that open what they are asked to while they run
+  -- (`WmAppEvents.opened`), by process number.
+  opensIn: table<integer, boolean>
   -- Which of the app's menus is open: 0 for the one under its name, else
   -- the place of one it gave (`appMenus`), while `appMenuOpen`.
   appMenuIndex: integer
@@ -162,6 +166,9 @@ export class Session
   -- it was last saved.
   homePages: table<table<string>> = {}
   homeChanged: boolean = false
+  -- The apps taken off it (lower case): still in the search and the
+  -- Dock, put back from their menu ("Add to Home Screen").
+  homeHidden: table<string> = {}
   -- Its icons being moved (jiggling, as an iPad's), and the page shown.
   homeEditing: boolean = false
   homePage: integer = 1
@@ -180,6 +187,47 @@ export class Session
   -- whether it has been pulled up off it, to be taken off when let go.
   dockDragging: string = ""
   dockLifted: boolean = false
+
+  -- A home screen icon carried over the Dock (`HomeGrid`), as an iPad's:
+  -- the app ("" for none) and where among the apps kept in the Dock it
+  -- would go (from 1). The Dock opens room there (`DockGap`), `dockGap`
+  -- of an icon's width (0 to 1), at `dockGapAt` until it has closed
+  -- again.
+  dockOffer: string = ""
+  dockOfferAt: integer = 0
+  dockGap: float = 0.0
+  dockGapAt: integer = 0
+
+  fn offerDock(name: string, at: integer) -> nil
+    if self.dockOffer == name and (name == "" or self.dockOfferAt == at) then
+      return
+    end
+    Flight.note("gesture", String.format("dock offer %s at %d", name, at))
+    self.dockOffer = name
+    if name != "" then
+      self.dockOfferAt = at
+      -- Moved along: the room goes with it, at once open where it was.
+      self.dockGapAt = at
+    end
+    self.sync()
+  end
+
+  -- Let go of over the Dock: the app offered is kept in it, in the room
+  -- made for it. False where none was offered.
+  fn takeOffered() -> boolean
+    local name = self.dockOffer
+    Flight.note("gesture", String.format("dock offer let go: %s at %d", name, self.dockOfferAt))
+    if name == "" then
+      return false
+    end
+    local at = self.dockOfferAt
+    self.dockOffer = ""
+    self.dockGap = 0.0
+    self.dockGapAt = 0
+    self.keepInDock(name, true)
+    self.moveInDock(name, at)
+    return true
+  end
 
   -- A picture of the screen being chosen ("area", "window", "tools", or
   -- "" for none; see `startShot`), the timer before one is taken (0, 5 or
@@ -252,6 +300,74 @@ export class Session
   -- Settings' Do Not Disturb: notifications are not shown, nor heard.
   static doNotDisturb: boolean = false
   static mostNotices: integer = 4
+
+  -- Settings' rules for each app's notifications, as an iPad's, by the
+  -- app's name in lower case: "all:calendar" none at all, "lock:…" not
+  -- on the lock screen, "centre:…" not kept in Notification Centre,
+  -- "banner:…" not shown as they come, "sound:…" not heard.
+  static noticeOff: table<string, boolean> = {}
+  -- What a notification says where it is shown: "always"; "unlocked",
+  -- on the lock screen only its app's name; "never", only its app's
+  -- name anywhere.
+  static noticePreviews: string = "always"
+
+  -- Whether the app called `app` has `what` ("all", "lock", "centre",
+  -- "banner", "sound") of its notifications.
+  static fn noticeShows(app: string, what: string) -> boolean
+    local name = String.lower(app)
+    return Session.noticeOff["all:" .. name] != true and Session.noticeOff[what .. ":" .. name] != true
+  end
+
+  -- Whether a notification's words are kept back, on the lock screen
+  -- (`locked`) or anywhere.
+  static fn hidesPreview(locked: boolean) -> boolean
+    return Session.noticePreviews == "never" or (locked and Session.noticePreviews != "always")
+  end
+
+  -- The rules from Settings' words for them: "lock:calendar,all:clock".
+  static fn useNoticeRules(rules: string, previews: string) -> nil
+    local off: table<string, boolean> = {}
+    for rule in String.split(rules, ",") do
+      local trimmed = String.trim(rule)
+      if trimmed != "" then
+        off[String.lower(trimmed)] = true
+      end
+    end
+    Session.noticeOff = off
+    Session.noticePreviews = previews
+  end
+
+  -- The notifications for the lock screen, newest first, as many as
+  -- `mostKept`: those after `lockSeen` (a `Notice.id`) came since it was
+  -- locked, and it says so. Swiped down on, it shows them all, as far
+  -- down as `lockPull` (0 to 1: by the finger while `lockPullHeld`, else
+  -- eased toward `lockPullOpen`).
+  lockNotices: table<Notice> = {}
+  lockSeen: integer = 0
+  lockPull: float = 0.0
+  lockPullHeld: boolean = false
+  lockPullOpen: boolean = false
+
+  fn pullNotices(share: float) -> nil
+    self.lockPullHeld = true
+    self.lockPull = Math.clamp(share, 0.0, 1.0)
+  end
+
+  fn letGoNotices(open: boolean) -> nil
+    self.lockPullHeld = false
+    self.lockPullOpen = open
+  end
+
+  -- How many notifications came since the screen was locked.
+  fn lockNew() -> integer
+    local count = 0
+    for notice in self.lockNotices do
+      if notice.id > self.lockSeen then
+        count += 1
+      end
+    end
+    return count
+  end
 
   -- The first-start setup is up, over everything, until it has been
   -- through (see `Machine.needsSetup`), and how far it has got.
@@ -366,6 +482,7 @@ export class Session
     self.apps = {}
     self.appEvents = {}
     self.appMenus = {}
+    self.opensIn = {}
     self.appMenuIndex = 0
     self.replying = 0
     self.replyText = ""
@@ -431,6 +548,10 @@ export class Session
   -- (`keyboardAway`).
   keyboardAsked: boolean = false
   keyboardAway: boolean = false
+  -- How far up the keyboard under an app has slid (0 to 1), and whether
+  -- the app has been made room for (`KeyboardSlide`).
+  keyboardLift: float = 0.0
+  keyboardUp: boolean = false
 
   -- Whether the on-screen keyboard is shown: on a tablet, under an app
   -- in front that wants text, or asked for.
@@ -447,8 +568,12 @@ export class Session
     if self.keyboardAsked then
       return true
     end
-    return self.focused!.wantsText and not self.keyboardAway
+    local client = self.focused!
+    return client.wantsText and client.textTouched and not self.keyboardAway
   end
+
+  -- How soon after a touch an app's asking for text is a field tapped.
+  static textTouch: float = 1.0
 
   -- Whether the home bar offers a button for the keyboard: on a tablet,
   -- with an app in front and the keyboard down, for a Linux app (shown
@@ -494,6 +619,105 @@ export class Session
     self.home = true
     self.searching = false
     self.changed = true
+    self.dropDock()
+  end
+
+  -- A tablet's Dock in an app, as an iPad's: hidden, a short swipe up
+  -- from the foot brings it up over the app, and a tap on the app, a
+  -- swipe down on it, or leaving the app puts it away again. Kept in
+  -- apps (`dockInApps`, a setting), it is there under the app, the app
+  -- made room for, until a swipe down on it hides it; a swipe up brings
+  -- it back.
+  static dockInApps: boolean = false
+  -- Brought up over the app (not kept), or hidden (kept).
+  dockRaised: boolean = false
+  dockHidden: boolean = false
+  -- How far up it is (0 hidden, 1 up) and how fast it moves, on a
+  -- spring (`AppDock`); held, it is where the finger has it.
+  dockUp: float = 0.0
+  dockUpSpeed: float = 0.0
+  dockHeld: boolean = false
+  -- How far up it was as the switcher came: the switcher's own Dock
+  -- starts from there (`AppSwitcher`).
+  switcherDockFrom: float = 0.0
+  -- How far below its place the home screen's Dock is, rising into it
+  -- (points; `Desktop` brings it up): an app gone home from under it
+  -- leaves it where the app's Dock was.
+  dockRise: float = 0.0
+
+  -- Whether the Dock is to be up in an app.
+  fn dockWanted() -> boolean
+    if Session.dockInApps then
+      return not self.dockHidden
+    end
+    return self.dockRaised
+  end
+
+  -- The finger has it `up` of the way up (0 to 1).
+  fn holdDock(up: float) -> nil
+    self.dockHeld = true
+    self.dockUp = Math.clamp(up, 0.0, 1.0)
+    self.dockUpSpeed = 0.0
+  end
+
+  -- Up or away, from where it is, on its spring.
+  fn showDock(out: boolean) -> nil
+    self.dockHeld = false
+    if Session.dockInApps then
+      self.dockHidden = not out
+    else
+      self.dockRaised = out
+    end
+  end
+
+  -- The app it was brought up over has gone (home, the switcher, another
+  -- app): brought up, it goes with it, at once. Kept, it stays.
+  fn dropDock() -> nil
+    self.dockHeld = false
+    if Session.dockInApps then
+      return
+    end
+    self.dockRaised = false
+    self.dockUp = 0.0
+    self.dockUpSpeed = 0.0
+  end
+
+  -- How far it moves from up to hidden (`AppDock.reach`), for what
+  -- cannot ask the views.
+  dockReach: float = 94.0
+
+  -- Let go of after a pull down on it, `down` points down and going
+  -- `speed` points a second (down is positive): a third of the way, or
+  -- flicked faster than `flick`, it goes; else back up.
+  fn letGoDock(down: float, speed: float, flick: float) -> nil
+    local away = down > self.dockReach * 0.3 or speed > flick
+    if speed < -flick then
+      away = false
+    end
+    self.showDock(not away)
+  end
+
+  -- Brought up over the app, it goes back down on its spring (an app
+  -- opened from it); kept, it stays.
+  fn lowerDock() -> nil
+    if not Session.dockInApps then
+      self.dockRaised = false
+      self.dockHeld = false
+    end
+  end
+
+  -- Whether `client` runs on up under a tablet's status bar, the bar's
+  -- glass over its top, as an iPad's apps do: a Saule app (told how far,
+  -- `Window.getInsets`, it keeps its buttons below). A Linux app cannot
+  -- be told: it stays under the bar, its top edge carried on up behind it.
+  fn underBar(client: Client) -> boolean
+    return self.tablet() and Session.linuxApp(client) == nil and not client.overlaid and not client.fullscreen
+  end
+
+  -- Whether an app's Dock is the one on the screen: an app in front and
+  -- no switcher over it.
+  fn dockOverApp() -> boolean
+    return self.tablet() and self.frontClient() != nil and not self.switcherShown()
   end
 
   -- An app zooming out of its icon to fill a tablet's screen, or back
@@ -539,6 +763,9 @@ export class Session
     if front == nil or not self.tablet() then
       self.goHome()
       return
+    end
+    if not Session.dockInApps then
+      self.dockRise = (1.0 - Math.clamp(self.dockUp, 0.0, 1.0)) * self.dockReach
     end
     self.zoomHomeFrom(front!)
   end
@@ -604,15 +831,15 @@ export class Session
   switcherFresh: boolean = false
 
   -- The cards scrolled by a finger, and let go of to carry on to `to`.
+  -- Only the switcher moves: it sees to drawing itself again (see
+  -- `AppSwitcher.tick`), and the rest of the screen is left as it is.
   fn scrollSwitcher(at: float) -> nil
     self.switcherScroll = at
-    self.changed = true
   end
 
   fn flingSwitcher(to: float) -> nil
     self.switcherPanning = false
     self.switcherScrollTo = to
-    self.changed = true
   end
 
   -- Whether the switcher is on the screen at all.
@@ -634,38 +861,52 @@ export class Session
     return front!.id
   end
 
+  -- The switcher draws itself, and the status bar over the app follows
+  -- it (`StatusBar`): the rest of the screen is built again only where
+  -- opening it closed the search or an app's menu.
   fn openSwitcher() -> nil
     if not self.switcherShown() then
+      self.switcherDockFrom = self.dockUp
       self.switcherFrom = self.frontCard()
       self.switcherFresh = true
+    end
+    self.dropDock()
+    if self.searching or self.paneMenu != 0 then
+      self.changed = true
     end
     self.switcherOpen = true
     self.switcherHomeward = false
     self.switcherHeld = false
     self.searching = false
     self.paneMenu = 0
-    self.changed = true
   end
 
   -- The finger on the home bar has come `reveal` of the way to the
-  -- switcher (0 to 1).
+  -- switcher (0 to 1). The switcher draws itself, and the status bar
+  -- follows it: the rest of the screen is built again only where an app's
+  -- menu was open.
   fn pullSwitcher(reveal: float) -> nil
     if not self.switcherHeld then
+      self.switcherDockFrom = self.dockUp
       self.switcherFrom = self.frontCard()
       self.switcherFresh = true
       self.switcherHomeward = false
+      if self.paneMenu != 0 then
+        self.changed = true
+      end
       self.paneMenu = 0
     end
     self.switcherHeld = true
     self.switcherOpen = true
     self.switcherReveal = Math.clamp(reveal, 0.0, 1.0)
-    self.changed = true
   end
 
-  -- Let go of: open, or home with the card shrinking away.
+  -- Let go of: open, or home with the card shrinking away. With no app
+  -- open there is nothing to show: the blur that came with the finger
+  -- goes again, as an iPad's does.
   fn letGoSwitcher(open: boolean) -> nil
     self.switcherHeld = false
-    if open then
+    if open and #self.windowsInUse() > 0 then
       self.openSwitcher()
     else
       self.closeSwitcherHome()
@@ -673,7 +914,19 @@ export class Session
   end
 
   -- Away, home: every card shrinking and fading as the home screen comes.
+  -- Pulled no way out of the app yet, there is no card to shrink: the
+  -- app zooms into its icon, as from a flick from its Dock.
   fn closeSwitcherHome() -> nil
+    local front = self.frontClient()
+    if self.tablet() and self.switcherReveal < 0.02 and self.switcherFrom != 0 and front != nil and not self.home then
+      self.switcherOpen = false
+      self.switcherHeld = false
+      self.switcherHomeward = false
+      self.switcherReveal = 0.0
+      self.switcherFrom = 0
+      self.goHomeZooming()
+      return
+    end
     self.switcherOpen = false
     self.switcherHeld = false
     self.switcherHomeward = true
@@ -695,6 +948,9 @@ export class Session
     self.switcherFrom = card
     self.switcherHomeward = false
     self.switcherOpen = false
+    -- Let go of, as from a swipe up that springs back: still held, the
+    -- switcher would stay where the finger left it.
+    self.switcherHeld = false
     self.reveal(client)
   end
 
@@ -712,13 +968,11 @@ export class Session
     self.cardLift = lift
     self.cardHeld = true
     self.cardGone = false
-    self.changed = true
   end
 
   fn letGoCard(away: boolean) -> nil
     self.cardHeld = false
     self.cardGone = away
-    self.changed = true
   end
 
   -- A card swiped away: its apps' windows asked to close.
@@ -734,9 +988,14 @@ export class Session
       if self.isSlideOver(client) then
         self.setSlideOver(nil)
       end
+      client.quitAsked = true
       self.close(client)
     end
     self.sync()
+    -- The last one gone: nothing left to choose from, so home.
+    if #self.windowsInUse() == 0 then
+      self.closeSwitcherHome()
+    end
   end
 
   -- A swipe along the home bar: to the app used before (`step` 1, a
@@ -746,6 +1005,55 @@ export class Session
   flipOrder: table<Client> = {}
   flipAt: integer = 1
   local flipping: boolean = false
+
+  -- The swipe under way (drawn by `TabletSlide`): how far the app in
+  -- front has gone with the finger, right positive; whether the finger
+  -- still has it; and, let go of, which way it goes on to the next app
+  -- (`flip`), or 0 to spring back.
+  slide: float = 0.0
+  slideHeld: boolean = false
+  slideGoing: integer = 0
+
+  -- The app a swipe `step` goes to, in the order of `flip`: none at
+  -- either end.
+  fn flipNext(step: integer) -> Client?
+    if #self.flipOrder == 0 then
+      self.flipOrder = self.windowsInUse()
+      self.flipAt = 1
+    end
+    local at = self.flipAt + step
+    if at < 1 or at > #self.flipOrder then
+      return nil
+    end
+    return self.flipOrder[at]
+  end
+
+  -- The finger `dx` along the bar from where it began: the app goes with
+  -- it, or gives a little where there is no app that way.
+  fn dragSlide(dx: float) -> nil
+    self.slideHeld = true
+    self.slideGoing = 0
+    local step = 1
+    if dx < 0.0 then
+      step = -1
+    end
+    if self.flipNext(step) == nil then
+      self.slide = dx * 0.25
+    else
+      self.slide = dx
+    end
+  end
+
+  -- Let go of: on to the next app `step` (1 or -1) if there is one, else
+  -- back.
+  fn letGoSlide(step: integer) -> nil
+    self.slideHeld = false
+    self.slideGoing = 0
+    if step != 0 and self.flipNext(step) != nil then
+      self.slideGoing = step
+      self.dropDock()
+    end
+  end
 
   fn flip(step: integer) -> nil
     if #self.flipOrder == 0 then
@@ -771,7 +1079,7 @@ export class Session
   fn windowsInUse() -> table<Client>
     local out: table<Client> = {}
     for client in self.byUse() do
-      if not self.isSlideOver(client) then
+      if not self.isSlideOver(client) and not client.quitAsked then
         Table.insert(out, client)
       end
     end
@@ -1002,6 +1310,11 @@ export class Session
   -- anything is typed.
   searching: boolean = false
   searchText: string = ""
+  -- How far the search has come over the home screen (0 to 1): eased
+  -- toward `searching` by `TabletSearch`'s tick, or following the finger
+  -- that pulls it down while `searchHeld`.
+  searchReveal: float = 0.0
+  searchHeld: boolean = false
   recent: table<string> = {}
   static recentKept: integer = 8
 
@@ -1018,8 +1331,34 @@ export class Session
 
   fn closeSearch() -> nil
     self.searching = false
+    self.searchHeld = false
     self.searchText = ""
     self.changed = true
+  end
+
+  -- The finger on the home screen has pulled the search `reveal` of the
+  -- way down (0 to 1).
+  -- Only the first pull changes the rest of the screen (the search is
+  -- put over it); after it, the search draws itself (`SearchLayer`).
+  fn pullSearch(reveal: float) -> nil
+    if not self.searchShown() then
+      self.changed = true
+    end
+    self.searchHeld = true
+    self.searchReveal = Math.clamp(reveal, 0.0, 1.0)
+  end
+
+  -- Let go of: open, or back up and away.
+  fn letGoSearch(open: boolean) -> nil
+    self.searchHeld = false
+    if open then
+      self.openSearch()
+    end
+  end
+
+  -- Whether the search is on the screen at all.
+  fn searchShown() -> boolean
+    return self.searching or self.searchHeld or self.searchReveal > 0.001
   end
 
   fn typeSearch(text: string) -> nil
@@ -1551,6 +1890,7 @@ export class Session
   -- The Dock's icon for `program` was clicked: its window comes forward
   -- if it has one, and otherwise it is started.
   fn dockOpen(program: Program, origin: string = "") -> nil
+    self.lowerDock()
     -- On a tablet, from an icon: the app zooms out of it, the home screen
     -- staying under it until it has (`AppZoom`).
     if origin != "" and self.tablet() and self.frontClient() == nil and not self.switcherOpen then
@@ -1585,17 +1925,21 @@ export class Session
 
   -- The Dock's apps, in its order: the ones kept in it, then any other
   -- that has a window open.
+  -- Whether the app called `name` (lower case) can be kept in the Dock:
+  -- About This System is the sun's menu's, not an app to keep at hand.
+  static fn dockable(name: string) -> boolean
+    return name != "about"
+  end
+
   fn dockPrograms() -> table<Program>
     local all: table<Program> = {}
     for program in self.programs() do
-      -- About This System is the sun's menu's, not an app to keep at
-      -- hand.
-      if String.lower(program.name) != "about" then
+      if Session.dockable(String.lower(program.name)) then
         Table.insert(all, program)
       end
     end
     -- And the Linux apps: those with a window open, and those kept here,
-    -- where no app here has their name (GNOME Web is Web).
+    -- where no app here has their name.
     local named: table<string, boolean> = {}
     for program in all do
       named[String.lower(program.name)] = true
@@ -1823,18 +2167,38 @@ export class Session
   -- Show a notification for a few seconds.
   fn notify(title: string, body: string, app: string = "") -> Notice
     local notice = Notice(title, body, Os.clock(), app, Machine.now())
-    -- Kept for Notification Centre whatever, newest first: Do Not
-    -- Disturb holds back only the card and the chime.
-    Table.insert(self.history, notice, 1)
-    while #self.history > Session.mostKept do
-      Table.remove(self.history, #self.history)
+    -- Its app's notifications turned off in Settings: none at all.
+    if not Session.noticeShows(app, "all") then
+      Session.log.info("notification turned off", {app: app})
+      return notice
+    end
+    -- Kept for Notification Centre and the lock screen, newest first, as
+    -- Settings has it for the app: Do Not Disturb holds back only the
+    -- card and the chime.
+    if Session.noticeShows(app, "centre") then
+      Table.insert(self.history, notice, 1)
+      while #self.history > Session.mostKept do
+        Table.remove(self.history, #self.history)
+      end
+    end
+    if Session.noticeShows(app, "lock") then
+      Table.insert(self.lockNotices, notice, 1)
+      while #self.lockNotices > Session.mostKept do
+        Table.remove(self.lockNotices, #self.lockNotices)
+      end
     end
     if Session.doNotDisturb then
       Session.log.info("notification held back", {title: title})
       self.sync()
       return notice
     end
-    Alerts.notice()
+    if Session.noticeShows(app, "sound") then
+      Alerts.notice()
+    end
+    if not Session.noticeShows(app, "banner") then
+      self.sync()
+      return notice
+    end
     Table.insert(self.notices, notice)
     while #self.notices > Session.mostNotices do
       Table.remove(self.notices, 1)
@@ -1848,9 +2212,10 @@ export class Session
   -- What it is known by.
   fn ask(title: string, body: string, app: string, pid: integer, actions: table<string>, reply: string) -> integer
     local notice = self.notify(title, body, app)
-    -- Held back by Do Not Disturb, there is nothing to answer: it is
-    -- kept in Notification Centre as news.
-    if Session.doNotDisturb then
+    -- Held back by Do Not Disturb, or not shown as it comes (Settings),
+    -- there is nothing to answer: it is kept in Notification Centre as
+    -- news.
+    if Session.doNotDisturb or not Session.noticeShows(app, "banner") then
       return 0
     end
     notice.actions = actions
@@ -1934,6 +2299,13 @@ export class Session
 
   fn listenTo(pid: integer, events: WmAppEvents) -> nil
     self.appEvents[pid] = events
+    -- Said again after it: see `takeOpens`.
+    self.opensIn[pid] = nil
+  end
+
+  -- The app `pid` opens what it is asked to while it runs.
+  fn takeOpens(pid: integer) -> nil
+    self.opensIn[pid] = true
   end
 
   fn setMenus(pid: integer, menus: table<BarMenu>) -> nil
@@ -1981,6 +2353,18 @@ export class Session
       end
     end
     self.history = kept
+    -- Gone from the lock screen too.
+    local locked: table<Notice> = {}
+    for notice in self.lockNotices do
+      local gone = id == 0 or notice.id == id
+      if app != nil then
+        gone = notice.app == app!
+      end
+      if not gone then
+        Table.insert(locked, notice)
+      end
+    end
+    self.lockNotices = locked
     self.sync()
   end
 
@@ -2203,6 +2587,12 @@ export class Session
   -- 5: `mode` "area" (a part of the screen dragged out), "window" (one
   -- clicked) or "tools" (the toolbar); "" when nothing is being chosen.
   fn startShot(mode: string) -> nil
+    -- Asked for by an app with no window (Screenshot) as it zoomed out of
+    -- its icon: the zoom, waiting for a window, is over.
+    if self.zoomName != "" and self.zoomClient == 0 and self.zoomHome then
+      self.zoomEnded()
+      self.home = true
+    end
     self.shooting = mode
     self.launching = false
     self.menuOpen = false
@@ -2286,9 +2676,27 @@ export class Session
     self.sync()
   end
 
+  -- The last picture's thumbnail gone from the screen.
+  fn shotGone() -> nil
+    self.lastShotAt = -10.0
+    self.sync()
+  end
+
   -- The last picture opened in Preview, from its thumbnail.
   fn openShot() -> nil
     if self.lastShot != "" then
+      -- On a tablet, Preview comes to the front with it, off the home
+      -- screen or the switcher, as an app opened from the Dock does: a
+      -- window that came while home stayed up went behind it.
+      if self.tablet() then
+        self.home = false
+        self.searching = false
+        if self.switcherOpen then
+          self.switcherOpen = false
+          self.switcherFrom = 0
+          self.switcherHomeward = false
+        end
+      end
       self.startNamed("Preview", {self.lastShot})
       self.lastShotAt = -10.0
       self.sync()
@@ -2563,14 +2971,19 @@ export class Session
     end
   end
 
-  -- The finger let go: on down, or back up, by how far it had come.
-  fn letGoPanel() -> nil
+  -- The finger let go, going `speed` points a second down (up is
+  -- negative): flicked, on the way it went; else on down, or back up, by
+  -- how far it had come.
+  fn letGoPanel(speed: float = 0.0) -> nil
     self.panelHeld = false
     self.panelTarget = 0.0
-    if self.panelReveal > Session.panelHalfway then
+    if speed > Session.panelFlick then
+      self.panelTarget = 1.0
+    elseif speed > -Session.panelFlick and self.panelReveal > Session.panelHalfway then
       self.panelTarget = 1.0
     end
   end
+  static panelFlick: float = 400.0
   static panelHalfway: float = 0.35
 
   -- Put the panel away, as a swipe up does but at once from a tap: it
@@ -2599,16 +3012,68 @@ export class Session
   end
 
   -- A tablet's Control Centre opened out on one of its modules, held
-  -- ("wifi", "sound"); "" for the whole of it.
+  -- ("connect", the connections listed with their names; "wifi",
+  -- "bluetooth", "sound", "brightness"); "" for the whole of it.
   panelDetail: string = ""
+  -- The card it grows out of ("" for its module in the whole of
+  -- Control Centre), and where its back button goes ("" back to the
+  -- whole of it); and one going back into its module, drawn until it is
+  -- there.
+  panelFrom: string = ""
+  panelBackTo: string = ""
+  panelGoing: string = ""
+  -- How far the last change has come, 0 to 1 (a spring: a little past
+  -- 1 on the way), and how fast it is moving (`ControlCards.step`).
+  panelOpen: float = 0.0
+  panelOpenSpeed: float = 0.0
 
+  -- Opened out on `name`, out of what is open now (its back button going
+  -- back to that); "" back to the whole of Control Centre, the card
+  -- going back into its module.
   fn openPanelDetail(name: string) -> nil
-    self.panelDetail = name
+    if name == self.panelDetail then
+      return
+    end
+    if name == "" then
+      self.panelGoing = self.panelDetail
+      self.panelDetail = ""
+      self.panelFrom = ""
+      self.panelBackTo = ""
+    else
+      self.panelFrom = self.panelDetail
+      self.panelBackTo = self.panelDetail
+      self.panelGoing = ""
+      self.panelDetail = name
+      self.panelOpen = 0.0
+      self.panelOpenSpeed = 0.0
+    end
+    self.sync()
+  end
+
+  -- Back from a module opened out: to the one it was opened from, out of
+  -- this card; or to the whole of Control Centre.
+  fn backPanelDetail() -> nil
+    local to = self.panelBackTo
+    if to == "" then
+      self.openPanelDetail("")
+      return
+    end
+    self.panelFrom = self.panelDetail
+    self.panelBackTo = ""
+    self.panelGoing = ""
+    self.panelDetail = to
+    self.panelOpen = 0.0
+    self.panelOpenSpeed = 0.0
     self.sync()
   end
 
   fn closePanel() -> nil
     self.panelDetail = ""
+    self.panelFrom = ""
+    self.panelBackTo = ""
+    self.panelGoing = ""
+    self.panelOpen = 0.0
+    self.panelOpenSpeed = 0.0
     self.panelReveal = 0.0
     self.panelTarget = 0.0
     self.panelHeld = false
@@ -2636,6 +3101,13 @@ export class Session
     self.sync()
   end
 
+  -- The tablet's question held up by its power button, answered Restart.
+  fn confirmedRestart() -> nil
+    self.confirming = ""
+    self.leave(SessionEnd.reboot)
+    self.sync()
+  end
+
   fn cancelConfirm() -> nil
     self.confirming = ""
     self.sync()
@@ -2646,6 +3118,7 @@ export class Session
     match self.confirming
       case "restart" then self.leave(SessionEnd.reboot)
       case "shutDown" then self.leave(SessionEnd.powerOff)
+      case "power" then self.leave(SessionEnd.powerOff)
       case "logOut" then self.leave(SessionEnd.logOut)
       case _ then nil
     end
@@ -2659,20 +3132,145 @@ export class Session
   -- `ScreenOff` layer eases it).
   screenOff: boolean = false
   screenDark: float = 0.0
+  -- Turned off by the power button, to be locked once dark (`pressPower`).
+  locking: boolean = false
+
+  -- When a tablet's power button went down, while it is held: -1 when it
+  -- is up, -2 once a hold has asked what to do (until it is let go of).
+  powerDownAt: float = -1.0
+  -- Held this long, in seconds, it is a hold, not a press.
+  static powerHold: float = 1.2
+
+  -- A tablet's volume-down button, while it is held: when it went down,
+  -- -1 when it is up, and the volume before it (`buttonShot`).
+  volumeDownAt: float = -1.0
+  local volumeBefore: integer = 0
+  -- A press of volume down waits `chord` for the power button before it
+  -- turns the volume down (`volumePending`), as an iPad's does: pressed
+  -- together, the volume is not touched and its sign never shows. Let go
+  -- of sooner, it turns the volume down then.
+  static chord: float = 0.2
+  local volumePending: boolean = false
+  -- The power button coming later than that, but this close, the step
+  -- down is put back.
+  static together: float = 0.6
+  static hudGone: float = 0.3
+
+  -- The button down (its repeats while held are the same press). With
+  -- volume down held, a picture of the screen instead (`buttonShot`).
+  fn powerDown() -> nil
+    if self.powerDownAt == -1.0 and self.volumeDownAt >= 0.0 and not self.screenOff then
+      self.powerDownAt = -2.0
+      self.buttonShot()
+      return
+    end
+    if self.powerDownAt == -1.0 then
+      self.powerDownAt = Os.clock()
+    end
+  end
+
+  -- A tablet's volume-down button down: the volume one step down, or,
+  -- with the power button held, a picture of the screen.
+  fn volumeDown() -> nil
+    -- Its repeats while held: further down, once it has gone down at
+    -- all, and not after a picture.
+    if self.volumeDownAt >= 0.0 then
+      if not self.volumePending and self.powerDownAt != -2.0 then
+        self.volumeBy(-1)
+      end
+      return
+    end
+    self.volumeDownAt = Os.clock()
+    self.volumeBefore = System.volume
+    if self.powerDownAt >= 0.0 and not self.screenOff then
+      self.powerDownAt = -2.0
+      self.buttonShot()
+      return
+    end
+    self.volumePending = true
+  end
+
+  -- Each frame: volume down held past `chord` with no power button.
+  fn volumeDue() -> nil
+    if self.volumePending and Os.clock() - self.volumeDownAt >= Session.chord then
+      self.volumePending = false
+      self.volumeBy(-1)
+    end
+  end
+
+  fn volumeDownLetGo() -> nil
+    if self.volumePending then
+      self.volumePending = false
+      self.volumeBy(-1)
+    end
+    self.volumeDownAt = -1.0
+  end
+
+  -- Volume down and the power button pressed together, as an iPad's
+  -- volume and top buttons: a picture of the whole screen, and neither
+  -- button doing what it does alone (the power button let go of later
+  -- is not a press, `powerDownAt` -2).
+  local fn buttonShot() -> nil
+    local stepped = not self.volumePending
+    self.volumePending = false
+    if stepped and self.volumeDownAt >= 0.0 and Os.clock() - self.volumeDownAt < Session.together and System.card then
+      System.setVolume(self.volumeBefore)
+    end
+    -- No sign of a key in the picture: taken once it has faded (`Hud`).
+    local showing = self.hud != ""
+    self.hud = ""
+    self.screenshot()
+    if showing then
+      self.shotAt = Os.clock() + Session.hudGone
+    end
+  end
+
+  -- The button let go of: before it became a hold, a press.
+  fn powerUp() -> nil
+    local at = self.powerDownAt
+    self.powerDownAt = -1.0
+    if at >= 0.0 and Os.clock() - at < Session.powerHold then
+      self.pressPower()
+    end
+  end
+
+  -- Each frame: held long enough, the screen comes on (if it was off)
+  -- and asks whether to turn the tablet off or restart it.
+  fn powerDue() -> nil
+    local at = self.powerDownAt
+    if at < 0.0 or Os.clock() - at < Session.powerHold then
+      return
+    end
+    self.powerDownAt = -2.0
+    self.wake()
+    if not self.settingUp then
+      self.confirm("power")
+    end
+  end
 
   -- The power button, on a tablet: off and locked, or awake at the lock
   -- screen.
+  -- What goes dark is what was on the screen, as it was: nothing is
+  -- closed or built as it fades. It is locked once it has gone dark
+  -- (`darkened`), or as it wakes if that comes first, and the lock screen
+  -- is built as it wakes (`Desktop.lockScreen`), in the frame the panel
+  -- coming on holds black anyway (`ScreenOff`).
   fn pressPower() -> nil
     if self.screenOff then
       self.wake()
       return
     end
-    if not self.settingUp then
-      self.lock()
-    end
+    self.locking = not self.settingUp and not self.locked
     self.screenOff = true
     Session.log.info("screen off")
-    self.sync()
+  end
+
+  -- `ScreenOff`: the screen has gone all the way dark.
+  fn darkened() -> nil
+    if self.locking then
+      self.locking = false
+      self.lock()
+    end
   end
 
   fn wake() -> nil
@@ -2680,6 +3278,16 @@ export class Session
       return
     end
     self.screenOff = false
+    if self.locking then
+      self.locking = false
+      self.lock()
+    end
+    -- The processor up to speed as the lock screen comes, locked or not
+    -- (saule-system's `power busy`), as a finger has it.
+    if System.there then
+      System.tell("power busy")
+    end
+    Window.setScreenPower(true)
     System.setScreen(true)
     Session.log.info("screen on")
     self.sync()
@@ -2700,17 +3308,18 @@ export class Session
   -- The key of the number pad held down, for it to light.
   padDown: string = ""
 
+  -- Read as the lock screen is drawn (`Motion`), and eased there: the
+  -- swipe builds nothing. Marked changed, it rebuilt the whole screen for
+  -- each move of the finger, 70 ms and more a frame on the Iconia.
   fn liftLock(lift: float) -> nil
     self.lockHeld = true
     self.lockLift = Math.clamp(lift, 0.0, 1.0)
-    self.changed = true
   end
 
   -- Let go of: on up and away, or back down.
   fn letGoLock(open: boolean) -> nil
     self.lockHeld = false
     self.lockOpen = open
-    self.changed = true
   end
 
   -- The lock screen has gone all the way up: the passcode, or in.
@@ -2760,6 +3369,14 @@ export class Session
   end
 
   fn lock() -> nil
+    -- What came before is not news on the lock screen.
+    self.lockSeen = 0
+    if #self.lockNotices > 0 then
+      self.lockSeen = self.lockNotices[1].id
+    end
+    self.lockPull = 0.0
+    self.lockPullHeld = false
+    self.lockPullOpen = false
     self.lockLift = 0.0
     self.lockHeld = false
     self.lockOpen = false
@@ -3082,21 +3699,39 @@ export class Session
     self.sync()
   end
 
+  -- The app called `name` in front, as from the Dock: its window if it
+  -- has one, else started; on a tablet off the home screen to it (an app
+  -- from Control Centre, which `open` would start behind).
+  fn openFront(name: string) -> nil
+    local wanted = String.lower(name)
+    for program in self.programs() do
+      if String.lower(program.name) == wanted then
+        self.dockOpen(program)
+        self.sync()
+        return
+      end
+    end
+    Session.log.warn("no such app", {name: name})
+  end
+
   -- Every app the launcher can start.
   fn programs() -> table<Program>
     return Launcher.programs(self.given)
   end
 
   -- The home screen's pages, `perPage` apps on each at most: as they
-  -- were arranged (`homePages`), apps gone left out, and the apps not
-  -- placed yet after the rest, on new pages where the last is full.
+  -- were arranged (`homePages`), apps gone or taken off (`homeHidden`)
+  -- left out, and the apps not placed yet after the rest, on new pages
+  -- where the last is full.
   fn homeLayout(perPage: integer) -> table<table<Program>>
     local byName: table<string, Program> = {}
     local order: table<string> = {}
     for program in self.programs() do
       local name = String.lower(program.name)
-      byName[name] = program
-      Table.insert(order, name)
+      if self.onHome(name) then
+        byName[name] = program
+        Table.insert(order, name)
+      end
     end
     local placed: table<string, boolean> = {}
     local pages: table<table<Program>> = {}
@@ -3128,6 +3763,38 @@ export class Session
       Table.insert(pages, {})
     end
     return pages
+  end
+
+  -- Whether the app `name` (lower case) is on the home screen: not
+  -- taken off it.
+  fn onHome(name: string) -> boolean
+    for hidden in self.homeHidden do
+      if hidden == name then
+        return false
+      end
+    end
+    return true
+  end
+
+  -- Take the app `name` off the home screen, or put it back (at the end
+  -- of the last page).
+  fn showOnHome(name: string, shown: boolean) -> nil
+    if self.onHome(name) == shown then
+      return
+    end
+    local rest: table<string> = {}
+    for hidden in self.homeHidden do
+      if hidden != name then
+        Table.insert(rest, hidden)
+      end
+    end
+    if not shown then
+      Table.insert(rest, name)
+    end
+    self.homeHidden = rest
+    self.dockMenu = ""
+    self.homeChanged = true
+    self.sync()
   end
 
   -- Move the app `name` to `page` of the home screen, at `index` on it.
@@ -3236,9 +3903,59 @@ export class Session
   -- Mac's do, until a window comes (`DockApp`).
   starting: table<string, float> = {}
 
+  -- On a tablet an app runs once, as an iPad's: asked for again, from
+  -- wherever (the search, a setting found, another app, a menu), its
+  -- window comes back with what it was to open opened in it; and one on
+  -- its way is not started again.
   local fn startApp(program: Program, arguments: table<string> = {}) -> nil
+    if self.tablet() then
+      local windows = self.windowsOf(program.name)
+      if #windows > 0 then
+        self.bringBack(windows[1], arguments)
+        return
+      end
+      if self.startedAt(program.name) != nil then
+        return
+      end
+    end
     self.starting[String.lower(program.name)] = Os.clock()
     Launcher.start(program, arguments)
+  end
+
+  -- `client`'s app asked for again on a tablet: off the home screen, the
+  -- switcher or the search, to it; and told what to open, where it takes
+  -- that (`WmAppEvents.opened`), else only brought to the front.
+  fn bringBack(client: Client, arguments: table<string> = {}) -> nil
+    if #arguments > 0 then
+      local pid = Compositor.pid(client.id)
+      if pid != nil and self.opensIn[pid!] == true then
+        self.tell(pid!, fn(events: WmAppEvents)
+          events.opened(arguments)
+        end)
+      end
+    end
+    self.searching = false
+    if self.switcherOpen then
+      self.switcherOpen = false
+      self.switcherFrom = 0
+      self.switcherHomeward = false
+    end
+    self.home = false
+    self.changed = true
+    self.reveal(client)
+  end
+
+  -- Start the app called `name`, with `arguments` for it (another app
+  -- asking for it: see `startApp`). False when there is none by that
+  -- name.
+  fn openNamed(name: string, arguments: table<string>) -> boolean
+    for program in self.programs() do
+      if String.lower(program.name) == String.lower(name) then
+        self.startApp(program, arguments)
+        return true
+      end
+    end
+    return Launcher.startNamed(name, arguments)
   end
 
   -- Whether the app called `name` is starting, and since when; an app
@@ -3415,6 +4132,14 @@ export class Session
 
     Launcher.pump()
     self.takeOffer()
+    -- An app zooming out of its icon that ended with no window: the zoom
+    -- is over, the home screen as it was.
+    for name in Launcher.takeEnded() do
+      if self.zoomName == name and self.zoomClient == 0 and self.zoomHome then
+        self.zoomEnded()
+        self.home = true
+      end
+    end
     for name in Launcher.takeFailed() do
       self.notify(
         name .. " Quit Unexpectedly",
@@ -3502,8 +4227,10 @@ export class Session
           local client = self.find(ev.id)
           if client != nil and client!.wantsText != ev.textInput then
             client!.wantsText = ev.textInput
-            -- Asked for again: the keyboard put away before comes back.
-            if ev.textInput then
+            -- Asked for just after a touch: a field tapped, and the
+            -- keyboard (put away before or not) comes up.
+            client!.textTouched = ev.textInput and Os.clock() - client!.touchedAt < Session.textTouch
+            if client!.textTouched then
               self.keyboardAway = false
             end
             changed = Changed.Windows

@@ -1,12 +1,14 @@
 -- The battery and the lid, as Settings' Battery pane sets them: the
 -- screen a little dimmer while on the battery, the processor held to its
--- slowest speed to make the battery last, what closing the lid does, and
--- what the power button does.
+-- base speed to make the battery last (Low Power Mode), what closing the
+-- lid does, and what the power button does. And the processor at its
+-- slowest while the screen is locked (saule-system's `power locked`).
 --
 -- The processor's speed and sleeping on the lid are the system's to do
 -- (`System.ask`, "power …"); the rest is the window manager's, seen to
 -- every frame (`frame`).
 
+from uikit import PointerEvent
 from System import System
 from Session import Session
 
@@ -33,10 +35,22 @@ export class Power
   static local dimmed: boolean = false
   static local held: boolean? = nil
   static local lid: string = ""
+  -- Whether the system was told the screen is locked; nil before it was
+  -- told either.
+  static local toldLocked: boolean? = nil
+  -- When the screen was seen locked (-1: it is not), and how long after
+  -- that the processor is let down: the screen going dark, or the lock
+  -- screen coming, is drawn at full speed first.
+  static local lockedAt: float = -1.0
+  static settles: float = 0.6
 
   -- When the system was last told what the lid does: told again while it
   -- says otherwise (it may not have been running yet), once a second.
   static local toldLidAt: float = -10.0
+
+  -- When the system was last told a finger is on the screen (`busy`).
+  static local busyAt: float = -10.0
+  static busyEvery: float = 0.5
 
   static fn configure(dimOnBattery: boolean, saving: string, lidAction: string, powerButton: string) -> nil
     Power.dimOnBattery = dimOnBattery
@@ -46,6 +60,7 @@ export class Power
     -- Asked on the next frame, as things are now.
     Power.toldLidAt = -10.0
     Power.held = nil
+    Power.toldLocked = nil
     if not Power.dimOnBattery then
       Power.undim()
     end
@@ -79,6 +94,32 @@ export class Power
       else
         System.ask("power saving off")
       end
+    end
+
+    -- Locked, the processor at its slowest once the lock has settled: a
+    -- finger on the lock screen and the screen waking still raise it for
+    -- a moment (`busy`). Unlocked, back up at once.
+    if not session.locked then
+      Power.lockedAt = -1.0
+    elseif Power.lockedAt < 0.0 then
+      Power.lockedAt = Os.clock()
+    end
+    local slow = session.locked and Os.clock() - Power.lockedAt >= Power.settles
+    if System.saving != "none" and (Power.toldLocked == nil or Power.toldLocked! != slow) then
+      Power.toldLocked = slow
+      if slow then
+        System.ask("power locked on")
+      else
+        System.ask("power locked off")
+      end
+    end
+
+    -- A finger on the screen: the processor is kept up to speed while it
+    -- moves things and for a moment after (saule-system's `power busy`),
+    -- rather than starting the swipe at its slowest.
+    if System.there and PointerEvent.primaryHeld and Os.clock() - Power.busyAt >= Power.busyEvery then
+      Power.busyAt = Os.clock()
+      System.tell("power busy")
     end
 
     if System.there and System.lidAction != Power.lidAction and Os.clock() - Power.toldLidAt >= 1.0 then

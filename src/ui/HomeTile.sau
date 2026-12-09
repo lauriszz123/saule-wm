@@ -2,7 +2,11 @@
 -- it. What the finger does on it is `HomeGrid`'s, which says through
 -- `finger` whether it is held (it darkens and sinks, and springs back)
 -- or being carried (its place is empty). While the icons are being moved
--- (`Session.homeEditing`) it jiggles, as an iPad's do.
+-- (`Session.homeEditing`) it jiggles, as an iPad's do, and, moved to
+-- another place (`place`, counted along the rows of `columns`), it
+-- slides there (`Glide`). On the home screen's pages it has a cross on
+-- its corner then (`RemoveCross`), which takes it off the home screen
+-- (`HomeGrid` has the finger).
 
 import shine
 from uikit import *
@@ -10,38 +14,52 @@ from wm import Program, Session
 from Palette import Palette
 from AppIcon import AppIcon
 from Pressable import PressFace
+from Glide import Glide
+from RemoveCross import RemoveCross
 
 export class HomeTile extends View
   session: Session
   program: Program
   icon: float
   finger: table<string, any>
+  place: integer
+  columns: integer
+  page: integer
+  tall: float
 
   -- How far it turns each way jiggling (radians), and how quickly.
   static turn: float = 0.035
   static pace: float = 15.0
 
-  fn init(session: Session, program: Program, icon: float, finger: table<string, any>, key: string? = nil)
+  -- `place` 0: not on the home screen's pages (the search's), where it
+  -- does not slide.
+  fn init(session: Session, program: Program, icon: float, finger: table<string, any>, place: integer = 0, columns: integer = 4, page: integer = 0, tall: float = 0.0, key: string? = nil)
     self.super(key)
     self.session = session
     self.program = program
     self.icon = icon
     self.finger = finger
+    self.place = place
+    self.columns = columns
+    self.page = page
+    self.tall = tall
   end
 
   fn body(context: BuildContext) -> View
     local name = String.lower(self.program.name)
-    local label = Text(self.program.name).font(13.0).foregroundStyle(Palette.text).lineLimit(1)
+    local label = Text(self.program.name).font(13.0).foregroundStyle(Palette.onWallpaper()).lineLimit(1)
     local icon: View = AppIcon(self.program.name, place: "home").frame(width: self.icon, height: self.icon)
     if self.finger.carried == name then
       icon = Spacer().frame(width: self.icon, height: self.icon)
       label = Text(" ").font(13.0)
     end
     local face = PressFace(icon, self.finger, 0.92, self.icon * 0.23, flag: "lit:" .. name)
+    -- Kept as a picture: jiggling, it is the picture turned each frame,
+    -- not the icon and its name drawn again.
     return VStack(alignment: StackAlignment.Center, spacing: 8.0, children: {
       face,
       label.centered().frame(height: 18.0),
-    })
+    }).lazy(bleed: 2.0)
   end
 
   fn ticks() -> boolean
@@ -51,15 +69,29 @@ export class HomeTile extends View
   fn tick(el: Element, dt: float) -> nil
     local scratch = el.data.scratch
     local was = (scratch.jiggling as boolean?) ?? false
-    if self.session.homeEditing or was then
+    if self.session.homeEditing or was or (self.place > 0 and Glide.moving("home:" .. self.program.path)) then
       scratch.jiggling = self.session.homeEditing
       el.markNeedsPaint()
     end
   end
 
   fn paint(el: Element, x: float, y: float) -> nil
+    -- On its way from the place it had.
+    if self.place > 0 then
+      local column = ((self.place - 1) % self.columns) as float
+      local row = ((self.place - 1) / self.columns) as float
+      local a, b = Glide.at("home:" .. self.program.path, self.page, column, row, self.session.homeEditing)
+      x += (a - column) * el.size.width
+      y += (b - row) * self.tall
+    end
+    -- Carried, its place is empty: no cross.
+    local crossed = self.place > 0 and self.session.homeEditing and self.finger.carried != String.lower(self.program.name)
+    local iconLeft = x + (el.size.width - self.icon) / 2.0
     if not self.session.homeEditing or Palette.reduceMotion then
       el.paintChildren(x, y)
+      if crossed then
+        RemoveCross.draw(iconLeft, y)
+      end
       return
     end
     -- Each a little out of step with the next, by where it is.
@@ -72,6 +104,9 @@ export class HomeTile extends View
     Graphics.rotate(angle)
     Graphics.translate(-cx, -cy)
     el.paintChildren(x, y)
+    if crossed then
+      RemoveCross.draw(iconLeft, y)
+    end
     Graphics.pop()
   end
 end

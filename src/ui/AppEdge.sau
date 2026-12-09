@@ -9,6 +9,7 @@ import shine
 from uikit import *
 from wm import Client
 from Palette import Palette
+from ClientView import ClientView
 
 export class AppEdge extends View
   client: Client
@@ -32,6 +33,7 @@ export class AppEdge extends View
     local w = el.size.width
     local h = el.size.height
     local image = Compositor.image(self.client.id) ?? self.client.picture
+    ClientView.drawnBy(self.client.id, el)
     if image == nil then
       Palette.windowBlank.apply()
       Graphics.rectangle("fill", x, y, w, h)

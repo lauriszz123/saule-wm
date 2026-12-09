@@ -1,7 +1,7 @@
--- An app's icon: the one a Linux app ships with (GNOME Web's for Web),
--- as the Wayland bridge rendered it; else drawn, a rounded square in the
--- app's colour with a white mark on it, as a Mac's are: the apps the
--- system comes with each have their own, and any other its first letter.
+-- An app's icon: the one a Linux app ships with, as the Wayland bridge
+-- rendered it; else drawn, a rounded square in the app's colour with a
+-- white mark on it, as a Mac's are: the apps the system comes with each
+-- have their own, and any other its first letter.
 -- It fills the square it is given.
 
 import shine
@@ -11,12 +11,15 @@ from wm import Search, System
 export class AppIcon extends View
   name: string
   -- Where it is, "home" or "dock" (or "" for anywhere else): the icon
-  -- says where on the screen it was last drawn (`places`), for an app to
-  -- zoom out of it and back into it, as an iPad's do (`AppZoom`).
+  -- says it was drawn there (`shown`), for an app to zoom out of it and
+  -- back into it, as an iPad's do (`AppZoom`).
   place: string
 
-  -- By "home:files" and the like: left, top and size, in points.
-  static places: table<string, table<float>> = {}
+  -- By "home:files" and the like: the icons drawn there, the last
+  -- drawn last (the switcher has a Dock of its own over the screen's).
+  -- Where one is is worked out when it is asked (`at`): a page of icons
+  -- kept as a picture and slid across is not drawn again where it goes.
+  static local shown: table<string, table<Element>> = {}
 
   fn init(name: string, place: string = "", key: string? = nil)
     self.super(key ?? name)
@@ -28,12 +31,40 @@ export class AppIcon extends View
   -- screen, else in the Dock; nil when it has not been.
   static fn placeOf(name: string) -> table<float>?
     local lower = String.lower(name)
-    local home: table<float>? = AppIcon.places["home:" .. lower]
+    local home = AppIcon.at("home:" .. lower)
     if home != nil then
       return home
     end
-    local dock: table<float>? = AppIcon.places["dock:" .. lower]
-    return dock
+    return AppIcon.at("dock:" .. lower)
+  end
+
+  -- Where the icon last drawn as `place` ("dock:files" and the like) is
+  -- now: left, top and size, in points; nil when none has been, or it is
+  -- off the screen (on another page of the home screen).
+  static fn at(place: string) -> table<float>?
+    local el: Element? = nil
+    for drawn in AppIcon.shown[place] ?? {} do
+      if drawn.isMounted() then
+        el = drawn
+      end
+    end
+    if el == nil then
+      return nil
+    end
+    local corner = el!.inWindow()
+    local w = el!.size.width
+    local h = el!.size.height
+    local s = Math.min(w, h)
+    local left = corner.dx + (w - s) / 2.0
+    local top = corner.dy + (h - s) / 2.0
+    local sw, sh = Window.getSize()
+    local scale = Window.getScale()
+    local wide = (sw as float) / scale
+    local high = (sh as float) / scale
+    if left + s <= 0.0 or top + s <= 0.0 or left >= wide or top >= high then
+      return nil
+    end
+    return {left, top, s}
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
@@ -106,12 +137,24 @@ export class AppIcon extends View
     return AppIcon.shipped[String.lower(name)]
   end
 
+  -- `el` drawn as `place`: last of those there, the ones gone left out.
+  static fn note(place: string, el: Element) -> nil
+    local kept: table<Element> = {}
+    for drawn in AppIcon.shown[place] ?? {} do
+      if drawn != el and drawn.isMounted() then
+        Table.insert(kept, drawn)
+      end
+    end
+    Table.insert(kept, el)
+    AppIcon.shown[place] = kept
+  end
+
   fn paint(el: Element, x: float, y: float) -> nil
     local s = Math.min(el.size.width, el.size.height)
     local left = x + (el.size.width - s) / 2.0
     local top = y + (el.size.height - s) / 2.0
     if self.place != "" then
-      AppIcon.places[self.place .. ":" .. String.lower(self.name)] = {left, top, s}
+      AppIcon.note(self.place .. ":" .. String.lower(self.name), el)
     end
     AppIcon.draw(self.name, left, top, s)
   end

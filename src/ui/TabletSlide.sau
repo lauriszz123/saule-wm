@@ -1,0 +1,107 @@
+-- A swipe along a tablet's home bar, as an iPad's: the app in front goes
+-- with the finger, and the app it goes to comes in beside it, a dark gap
+-- between them. Let go of, it goes on to the other app, or springs back
+-- (`Session.slide`, see `HomeBar`). With no app that way, the app gives
+-- a little and comes back.
+--
+-- The app in front is itself, moved; the other is its latest picture
+-- (`WindowPicture`) until it is in front, in the very place its picture
+-- was.
+
+import shine
+from uikit import *
+from Palette import Palette
+from wm import Client, Session
+from TabletApps import TabletApps
+from WindowPicture import WindowPicture
+
+export class TabletSlide extends View
+  session: Session
+  front: Client
+
+  -- The gap between the two apps.
+  static gap: float = 24.0
+  -- How quickly it goes on, or back, once let go of.
+  static ease: float = 14.0
+
+  fn init(session: Session, front: Client, key: string? = nil)
+    self.super(key)
+    self.session = session
+    self.front = front
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    local scratch = el.data.scratch
+    if not session.slideHeld and (session.slide != 0.0 or session.slideGoing != 0) then
+      local w, h = Window.getSize()
+      local wide = (w as float) / Window.getScale()
+      local target = (session.slideGoing as float) * (wide + TabletSlide.gap)
+      local slide = session.slide + (target - session.slide) * Math.min(dt * TabletSlide.ease, 1.0)
+      if Math.abs(target - slide) < 0.5 then
+        slide = target
+      end
+      session.slide = slide
+      if slide == target then
+        -- There: the other app in front, where its picture was.
+        local going = session.slideGoing
+        session.slideGoing = 0
+        session.slide = 0.0
+        if going != 0 then
+          session.flip(going)
+        end
+      end
+    end
+    -- Which way it is going, or none: what is built. How far: only drawn
+    -- further along (`Motion`).
+    if TabletSlide.way(session.slide) != ((scratch.built as integer?) ?? 0) then
+      el.markNeedsBuild()
+    end
+  end
+
+  -- -1 going left, 1 right, 0 still.
+  static fn way(slide: float) -> integer
+    if slide < 0.0 then
+      return -1
+    elseif slide > 0.0 then
+      return 1
+    end
+    return 0
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local step = TabletSlide.way(session.slide)
+    context.data().scratch.built = step
+    local along = fn() -> float
+      return session.slide
+    end
+    -- The same element for the app whether it is moved or not: it is not
+    -- made again for a swipe.
+    local layers: table<View> = {}
+    if step != 0 then
+      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Spacer().background(Color(0.0, 0.0, 0.0, 1.0))))
+      local other = session.flipNext(step)
+      if other != nil then
+        local picture = WindowPicture(other!, radius: 0.0, key: "slideOther")
+        -- Where the apps are under the status bar: its picture leaves out
+        -- what of it is under the bar (`WindowPicture`). A screen's width
+        -- beside the app in front, read as it is drawn: the screen may
+        -- have turned since this was built.
+        Table.insert(layers, Positioned(left: 0.0, top: Palette.barHeight, right: 0.0, bottom: 0.0, child: Motion(child: picture, dx: fn() -> float
+          local w, _h = Window.getSize()
+          local wide = (w as float) / Window.getScale()
+          return session.slide - (step as float) * (wide + TabletSlide.gap)
+        end)))
+      end
+    end
+    -- As wide as the screen by its layout, not by a width worked out when
+    -- this was built: the app is told the size it is laid out at.
+    Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Motion(child: TabletApps(session, self.front, key: "tabletApps"), dx: along, key: "slideMotion"), key: "slideFront"))
+    return ZStack(children: layers)
+  end
+end

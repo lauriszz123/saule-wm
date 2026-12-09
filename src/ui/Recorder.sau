@@ -1,0 +1,292 @@
+-- What the flight recorder (`Flight`) watches each frame, from uikit's
+-- loop (`AppLoop.frameWatch`, `AppLoop.eventWatch`):
+--
+--   frame    a frame slower than `slow`, with what took its time; and
+--            every `summaryEvery` seconds that frames were drawn, how
+--            many, how quick, and how many were slow
+--   touch    each press, from where it landed to where it lifted, how
+--            long it took and how many moves came in between; a pinch,
+--            from its first scale to its last
+--   state    what changed on the screen: the app in front, the windows,
+--            the switcher, the search, the keyboard, an app zooming, the
+--            lock, the screen, a turn, tablet or computer
+--
+-- Gestures say what they made of a touch themselves (`Flight.note`
+-- "gesture", in `HomeBar` and `AppSwitcher`). Keys are not watched.
+import shine
+from uikit import *
+from wm import Flight, Rotation, Session
+
+export class Recorder
+  static local session: Session? = nil
+
+  -- A frame that took longer than this, in seconds, is noted.
+  static slow: float = 0.05
+  -- How often frames drawn are summed up, in seconds.
+  static summaryEvery: float = 10.0
+  -- How often the lines are written to their file, in seconds.
+  static writeEvery: float = 60.0
+
+  -- The frames drawn since the last summary: how long each took.
+  static local took: table<float> = {}
+  -- Over the same frames: the time building (and laying out) and the
+  -- time painting, added up, for the averages in the summary.
+  static local building: float = 0.0
+  static local painting: float = 0.0
+  static local summedAt: float = 0.0
+  static local writtenAt: float = 0.0
+
+  -- The press being followed: where and when it landed, where it is.
+  static local down: boolean = false
+  static local downX: float = 0.0
+  static local downY: float = 0.0
+  static local downAt: float = 0.0
+  static local atX: float = 0.0
+  static local atY: float = 0.0
+  static local moves: integer = 0
+  static local touch: boolean = false
+
+  -- A pinch: its first and last scale, and when the last came.
+  static local pinchFirst: float = 0.0
+  static local pinchLast: float = 0.0
+  static local pinchAt: float = -1.0
+
+  -- What the screen showed at the last frame, by name.
+  static local shown: table<string, string> = {}
+
+  static fn start(session: Session) -> nil
+    Recorder.session = session
+    -- `SAULE_WM_SLOW=5` notes every frame over 5 ms: for finding what a
+    -- motion rebuilds, on a computer fast enough to hide it.
+    local asked = (Os.getenv("SAULE_WM_SLOW") ?? "") as integer?
+    if asked != nil then
+      Recorder.slow = (asked! as float) / 1000.0
+    end
+    Recorder.summedAt = Timer.getTime()
+    Recorder.writtenAt = Recorder.summedAt
+    BuildOwner.noting = true
+    AppLoop.frameWatch = fn(times: FrameTimes)
+      Recorder.frame(times)
+    end
+    AppLoop.pointerWatch = fn(kind: string, x: float, y: float, scale: float)
+      Recorder.pointer(kind, x, y, scale)
+    end
+    Flight.note("state", "window manager started")
+  end
+
+  -- A frame of the loop has ended.
+  static fn frame(t: FrameTimes) -> nil
+    local now = t.ended
+    if t.drawn != "" then
+      -- Waiting for something to happen is not the frame's.
+      local ended = t.ended
+      if t.rested then
+        ended = t.painted
+      end
+      local total = ended - t.start
+      Table.insert(Recorder.took, total)
+      Recorder.building += (t.built - t.ticked) + (t.rebuilt - t.handled)
+      Recorder.painting += t.painted - t.rebuilt
+      if total > Recorder.slow then
+        Flight.note("frame", Recorder.slowLine(t, total))
+      end
+    end
+    BuildOwner.rebuilt = {}
+    if now - Recorder.summedAt >= Recorder.summaryEvery then
+      Recorder.sumUp(now - Recorder.summedAt)
+      Recorder.summedAt = now
+    end
+    if Recorder.pinchAt >= 0.0 and now - Recorder.pinchAt > 0.3 then
+      Flight.note("touch", String.format("pinch %.2f → %.2f", Recorder.pinchFirst, Recorder.pinchLast))
+      Recorder.pinchAt = -1.0
+    end
+    Recorder.watchState()
+    if now - Recorder.writtenAt >= Recorder.writeEvery then
+      Recorder.writtenAt = now
+      Flight.write()
+    end
+  end
+
+  -- "slow 84 ms: tick 2, build 30, input 1, rebuild 3, paint 40, show 8;
+  -- whole (everywhere), 3 events; built Desktop, StatusBar": each part in
+  -- whole milliseconds, those under one left out, and the views that
+  -- were built anew.
+  static fn slowLine(t: FrameTimes, total: float) -> string
+    local parts: table<string> = {}
+    local part = fn(name: string, began: float, ended: float)
+      local ms = Math.floor((ended - began) * 1000.0 + 0.5)
+      if ms >= 1 then
+        Table.insert(parts, name .. " " .. tostring(ms))
+      end
+    end
+    part("tick", t.start, t.ticked)
+    part("build", t.ticked, t.built)
+    part("input", t.built, t.handled)
+    part("rebuild", t.handled, t.rebuilt)
+    part("paint", t.rebuilt, t.painted)
+    if not t.rested then
+      part("show", t.painted, t.ended)
+    end
+    local drawn = t.drawn
+    if t.drawn == "whole" and t.why != "" then
+      drawn = "whole (" .. t.why .. ")"
+    elseif t.drawn == "part" then
+      drawn = String.format("part %d%%", Math.floor(t.area * 100.0 + 0.5))
+    end
+    local ms = Math.floor(total * 1000.0 + 0.5)
+    local line = String.format("slow %d ms: %s; %s, %d events", ms, String.join(", ", parts), drawn, t.events)
+    -- The views that asked to be built anew: what the build was for.
+    if #BuildOwner.rebuilt > 0 then
+      line = line .. "; built " .. String.join(", ", BuildOwner.rebuilt)
+    end
+    return line
+  end
+
+  -- The frames drawn over the last `seconds`, in a line: none drawn, no
+  -- line.
+  static fn sumUp(seconds: float) -> nil
+    local took = Recorder.took
+    local building = Recorder.building
+    local painting = Recorder.painting
+    Recorder.took = {}
+    Recorder.building = 0.0
+    Recorder.painting = 0.0
+    if #took < 2 then
+      return
+    end
+    Table.sort(took, fn(a: float, b: float) -> boolean
+      return a < b
+    end)
+    local n = #took
+    local slow = 0
+    for each in took do
+      if each > 1.0 / 30.0 then
+        slow = slow + 1
+      end
+    end
+    local at = fn(share: float) -> integer
+      local i = Math.clamp(Math.ceil(share * (n as float)), 1, n)
+      return Math.floor(took[i] * 1000.0 + 0.5)
+    end
+    Flight.note("frame", String.format(
+      "%d drawn in %.0f s (%.1f a second): half under %d ms, 95%% under %d ms, worst %d ms; %d over 33 ms; building %.1f ms and painting %.1f ms a frame",
+      n,
+      seconds,
+      (n as float) / seconds,
+      at(0.5),
+      at(0.95),
+      at(1.0),
+      slow,
+      building * 1000.0 / (n as float),
+      painting * 1000.0 / (n as float)
+    ))
+  end
+
+  -- The pointer, before anything handles it (`AppLoop.pointerWatch`).
+  static fn pointer(kind: string, x: float, y: float, scale: float) -> nil
+    if kind == "down" then
+      Recorder.down = true
+      Recorder.touch = Mouse.isTouch()
+      Recorder.downX = x
+      Recorder.downY = y
+      Recorder.atX = x
+      Recorder.atY = y
+      Recorder.downAt = Timer.getTime()
+      Recorder.moves = 0
+    elseif kind == "move" then
+      if Recorder.down then
+        Recorder.atX = x
+        Recorder.atY = y
+        Recorder.moves = Recorder.moves + 1
+      end
+    elseif kind == "up" then
+      if Recorder.down then
+        Recorder.down = false
+        local said = "click"
+        if Recorder.touch then
+          said = "touch"
+        end
+        Flight.note(said, String.format(
+          "%d,%d → %d,%d in %.2f s, %d moves",
+          Math.floor(Recorder.downX),
+          Math.floor(Recorder.downY),
+          Math.floor(x),
+          Math.floor(y),
+          Timer.getTime() - Recorder.downAt,
+          Recorder.moves
+        ))
+      end
+    elseif kind == "zoom" then
+      if Recorder.pinchAt < 0.0 then
+        Recorder.pinchFirst = scale
+      end
+      Recorder.pinchLast = scale
+      Recorder.pinchAt = Timer.getTime()
+    end
+  end
+
+  -- Note each thing on the screen that is not as it was at the last
+  -- frame.
+  static fn watchState() -> nil
+    if Recorder.session == nil then
+      return
+    end
+    local session = Recorder.session!
+    local now: table<string, string> = {}
+    local yes = fn(on: boolean) -> string
+      if on then
+        return "yes"
+      end
+      return "no"
+    end
+    now.form = "computer"
+    if session.tablet() then
+      now.form = "tablet"
+    end
+    local front = session.frontClient()
+    now.front = "none"
+    if front != nil then
+      now.front = session.appName(front!) .. " #" .. tostring(front!.id)
+    end
+    now.windows = tostring(#session.windowsInUse())
+    now.switcher = "closed"
+    if session.switcherOpen then
+      now.switcher = "open"
+    elseif session.switcherShown() then
+      now.switcher = "going"
+    end
+    now.search = yes(session.searching)
+    now.keyboard = yes(session.keyboardUp)
+    now.locked = yes(session.locked)
+    now.screenOff = yes(session.screenOff)
+    now.turn = tostring(Rotation.turns)
+    now.zoom = "none"
+    -- `zoomClient` outlives the zoom (the window it ended on); the zoom
+    -- is on while it has an app.
+    if session.zooming() then
+      local way = "opening"
+      if session.zoomTo == 0.0 then
+        way = "closing"
+      end
+      now.zoom = way .. " " .. session.zoomName .. " #" .. tostring(session.zoomClient)
+    end
+    now.slideOver = yes(session.slideOver != nil and not session.slideOverHidden)
+    now.split = yes(session.splitLeft != nil)
+
+    local was = Recorder.shown
+    local changes: table<string> = {}
+    for name in {"form", "front", "windows", "switcher", "search", "keyboard", "zoom", "slideOver", "split", "locked", "screenOff", "turn"} do
+      local before: string? = was[name]
+      local after: string = now[name] ?? ""
+      if before == nil then
+        Table.insert(changes, name .. " " .. after)
+      elseif before! != after then
+        Table.insert(changes, name .. " " .. before! .. " → " .. after)
+      end
+    end
+    Recorder.shown = now
+    if #changes > 0 then
+      Flight.note("state", String.join(", ", changes))
+    end
+  end
+end

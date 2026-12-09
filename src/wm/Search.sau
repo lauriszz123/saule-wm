@@ -114,7 +114,7 @@ export class Search
     end
 
     -- Linux apps (the Wayland bridge's list): by name, but not one called
-    -- as an app here is (GNOME Web is "Web", which is here already).
+    -- as an app here is.
     for line in String.split(System.read(Search.linuxList), "\n") do
       local parts = String.split(line, "\t")
       local id = parts[1] ?? ""
@@ -136,7 +136,10 @@ export class Search
     -- by; and only once a word is long enough to mean something.
     if #wanted >= 2 then
       for topic in Search.topics do
-        if Search.about(topic, wanted) then
+        -- A tablet's Settings has no Windows pane (its apps fill the
+        -- screen).
+        local windows = topic.pane == "Desktop & Windows"
+        if Search.about(topic, wanted) and not (windows and System.form == "tablet") then
           Table.insert(out, SearchHit("setting", topic.pane, "Settings", nil, topic.pane))
         end
       end

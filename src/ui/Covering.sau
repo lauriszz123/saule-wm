@@ -1,0 +1,28 @@
+-- Covering: what is inside hides what is behind it from the pointer, as
+-- an opaque fill would (`View.occludes`), whatever it draws. A tablet's
+-- app layer is one: the home screen stays built under it, so that going
+-- home has nothing to build, and must not hear a press through a gap in
+-- it.
+
+import shine
+from uikit import *
+
+export class Covering extends SingleChildView
+  fn init(child: View, key: string? = nil)
+    self.super(child, key)
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local child: Element? = el.childAt(1)
+    if child == nil then
+      return constraints.biggest()
+    end
+    local size = child!.layout(constraints)
+    child!.offset = Offset.zero()
+    return size
+  end
+
+  fn occludes(el: Element) -> boolean
+    return true
+  end
+end

@@ -39,11 +39,14 @@ export class Clock extends View
   -- Only the time, where the bar is short of room (an iPad's in Split
   -- View).
   brief: boolean
+  ink: Color?
 
-  fn init(timeFirst: boolean = false, brief: boolean = false, key: string? = nil)
+  -- `ink`: its colour, where not the theme's text (`Palette.text`).
+  fn init(timeFirst: boolean = false, brief: boolean = false, ink: Color? = nil, key: string? = nil)
     self.super(key)
     self.timeFirst = timeFirst
     self.brief = brief
+    self.ink = ink
   end
 
   -- It has a tick to run: see `View.ticks`.
@@ -61,19 +64,20 @@ export class Clock extends View
   end
 
   fn body(context: BuildContext) -> View
+    local ink = self.ink ?? Palette.text
     if self.timeFirst then
       -- The time in bold, as an iPad's.
-      local time = Text(Clock.time(), style: TextStyle(Palette.text, 15.0, Palette.boldFace()))
+      local time = Text(Clock.time(), style: TextStyle(ink, 15.0, Palette.boldFace()))
       if self.brief then
         return time
       end
       return HStack(alignment: StackAlignment.Center, spacing: 7.0) do
         show(time)
-        Text(Clock.today()).font(15.0).foregroundStyle(Palette.text)
+        Text(Clock.today()).font(15.0).foregroundStyle(ink)
       end
     end
     local time = (context.data().scratch.time as string?) ?? Clock.now()
-    return Text(time).font(13.0).foregroundStyle(Palette.text)
+    return Text(time).font(13.0).foregroundStyle(ink)
   end
 
   -- "Tue 4 Nov  14:05".

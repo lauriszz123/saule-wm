@@ -3,18 +3,23 @@
 -- `onMove` with where it went down across and how far down it has come
 -- since (up is negative): both each time, as a view built again under
 -- the finger has not seen where it began; and
--- `onEnd` when it lets go. A press that does not move is `onTap`.
+-- `onEnd` when it lets go, with how fast it was going down (points a
+-- second, `Fling`; up is negative), for a flick to carry the panel on.
+-- A press that does not move is `onTap`.
 --
 -- `GestureArea.onDragTo` says where the finger is, not how far it has
--- come: where it was when the drag began is kept here.
+-- come: where it went down (`onTapAt`, from the press itself, not the
+-- first move after it, by which a quick pull on a slow frame is half
+-- done) is kept here.
 
 from uikit import *
+from Fling import Fling
 
 export class Pull extends View
   child: View
   onStart: PointAction
   onMove: PointAction
-  onEnd: Action
+  onEnd: ValueChanged<float>
   onTap: Action?
 
   -- How far a finger moves before it is a drag and not a tap.
@@ -24,7 +29,7 @@ export class Pull extends View
     child: View,
     onStart: PointAction,
     onMove: PointAction,
-    onEnd: Action,
+    onEnd: ValueChanged<float>,
     onTap: Action? = nil,
     key: string? = nil
   )
@@ -48,17 +53,14 @@ export class Pull extends View
     local track = context.data().scratch
     return GestureArea(
       child: self.child,
-      onTapDown: fn()
+      onTapAt: fn(x: float, y: float)
         track.dragging = false
-        track.begun = false
+        track.x = x
+        track.y = y
+        Fling.begin(track, x, y)
       end,
       onDragTo: fn(x: float, y: float)
-        if not ((track.begun as boolean?) ?? false) then
-          track.begun = true
-          track.x = x
-          track.y = y
-          return
-        end
+        Fling.follow(track, x, y)
         local dy = y - ((track.y as float?) ?? y)
         if not ((track.dragging as boolean?) ?? false) then
           if Math.abs(dy) < Pull.slack then
@@ -72,9 +74,9 @@ export class Pull extends View
       onTapUp: fn()
         local was = (track.dragging as boolean?) ?? false
         track.dragging = false
-        track.begun = false
         if was then
-          ended()
+          local _, vy = Fling.speed(track)
+          ended(vy)
         elseif tapped != nil then
           tapped!()
         end

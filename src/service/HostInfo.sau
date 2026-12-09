@@ -114,7 +114,7 @@ export class HostInfo
   -- when the answer is old.
   static fn fill(info: SystemInfo) -> nil
     HostInfo.collect()
-    local age = Os.timeMillis() - HostInfo.answeredAt
+    local age = Math.floor(Os.clock() * 1000.0) - HostInfo.answeredAt
     if HostInfo.answeredAt == 0 or age >= HostInfo.every then
       HostInfo.ask()
     end
@@ -182,7 +182,7 @@ export class HostInfo
       return
     end
     HostInfo.query = nil
-    HostInfo.answeredAt = Os.timeMillis()
+    HostInfo.answeredAt = Math.floor(Os.clock() * 1000.0)
     local said: table<string, string> = {}
     if HostInfo.kind() == "macos" then
       said = HostInfo.fromMac(HostInfo.output)

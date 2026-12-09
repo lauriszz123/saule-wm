@@ -12,6 +12,12 @@
 -- copy of the desktop's with the vignette over it, made when the lock
 -- screen first needs it and kept.
 --
+-- The app switcher's is frosted: the desktop's blurred as a glass pane's
+-- background is (`Palette.launcherBlur`), made once at a quarter of the
+-- size each way (a blur has no detail to lose) and kept with the
+-- desktop's. Faded in over the wallpaper as the switcher comes, it looks
+-- as the blur growing does, with no blur worked out in any frame of it.
+--
 -- An animated one moves, so it is drawn again as it moves: as often as
 -- `Wallpaper.frameRate` says, which a slow drift needs no more of; the
 -- frames between copy the image as it is. And it is drawn small, a
@@ -30,6 +36,16 @@ from "wmapi" import WallpaperArt
 export class Wallpaper extends SingleChildView
   -- The vignette, not the status bar's shade: the lock screen's version.
   vignette: boolean
+  -- Frosted: the app switcher's version.
+  frosted: boolean
+
+  -- The frosted version, which of the desktop's it was made from
+  -- (`made`, counting every time that is drawn), and whether the
+  -- graphics could blur it (where they could not, it is the desktop's).
+  static local frost: Canvas? = nil
+  static local made: integer = 0
+  static local frostFrom: integer = -1
+  static local frostBlurred: boolean = false
 
   -- Both versions as last drawn, the size they were drawn at, and which.
   static local desktop: Canvas? = nil
@@ -52,19 +68,26 @@ export class Wallpaper extends SingleChildView
   -- How often an animated wallpaper is drawn again, a second.
   static frameRate: float = 15.0
 
-  -- Seconds an animated wallpaper has been moving, and since it was last
-  -- drawn.
+  -- Seconds an animated wallpaper has been moving: from the clock, the
+  -- same however many of it are on the screen.
   static local time: float = 0.0
-  static local since: float = 0.0
+  static local started: float = -1.0
 
   -- The vignette's shape, in a square: stretched over the screen, it
   -- follows the screen's own proportions, an ellipse rather than a circle.
   static local edges: Canvas? = nil
   static local edgesSize: integer = 256
 
-  fn init(child: View? = nil, vignette: boolean = false, key: string? = nil)
+  fn init(child: View? = nil, vignette: boolean = false, frosted: boolean = false, key: string? = nil)
     self.super(child, key)
     self.vignette = vignette
+    self.frosted = frosted
+  end
+
+  -- Whether the frosted version is blurred: false where the graphics
+  -- cannot blur, and before it is first drawn.
+  static fn blurs() -> boolean
+    return Wallpaper.frostBlurred
   end
 
   -- It has a tick to run: see `View.ticks`.
@@ -72,18 +95,29 @@ export class Wallpaper extends SingleChildView
     return true
   end
 
-  -- An animated wallpaper moves on, and is drawn again when it is due. Both
-  -- versions (the desktop's and the lock screen's) tick: one counts.
+  -- An animated wallpaper moves on, and each one showing it is drawn
+  -- again when it is due (the lock screen's and the frosted one are made
+  -- once, and stay still).
   fn tick(el: Element, dt: float) -> nil
-    if self.vignette or not WallpaperArt.moves(Palette.wallpaperName) then
+    if self.vignette or self.frosted or not WallpaperArt.moves(Palette.wallpaperName) then
       return
     end
-    Wallpaper.time += dt
-    Wallpaper.since += dt
-    if Wallpaper.since >= 1.0 / Wallpaper.frameRate then
-      Wallpaper.since = 0.0
+    local now = Os.clock()
+    if Wallpaper.started < 0.0 then
+      Wallpaper.started = now
+    end
+    Wallpaper.time = now - Wallpaper.started
+    -- Its frames counted from the start, so that every one showing it
+    -- is due in the same frame, and it is made once for all of them.
+    local frame = Math.floor(Wallpaper.time * Wallpaper.frameRate)
+    local scratch = el.data.scratch
+    if frame != ((scratch.frame as integer?) ?? -1) then
+      scratch.frame = frame
       Wallpaper.stale = true
-      Repaint.request()
+      -- Its own box drawn again: what is over it is drawn over it anew,
+      -- the pictures kept of it (a page of icons) as they are, a glass
+      -- blurring it again.
+      el.markNeedsPaint()
     end
   end
 
@@ -122,6 +156,12 @@ export class Wallpaper extends SingleChildView
         Wallpaper.lockedFrom = made
       end
       image = Wallpaper.locked!
+    elseif self.frosted then
+      if Wallpaper.frost == nil or Wallpaper.frostFrom != Wallpaper.made then
+        Wallpaper.renderFrost()
+        Wallpaper.frostFrom = Wallpaper.made
+      end
+      image = Wallpaper.frost!
     end
 
     -- Shine tints an image with the current colour: white leaves it be.
@@ -152,6 +192,7 @@ export class Wallpaper extends SingleChildView
 
     -- Start from a clean slate: no transform or clip from the views around.
     Graphics.push("all")
+    Graphics.setOpacity(1.0)
     Graphics.origin()
     Graphics.setScissor()
     Graphics.setCanvas(desktop)
@@ -166,6 +207,32 @@ export class Wallpaper extends SingleChildView
     Graphics.setCanvas(screen)
     Graphics.pop()
     Wallpaper.desktop = desktop
+    Wallpaper.made += 1
+  end
+
+  -- Draw the frosted version: the desktop's as it is now, at a quarter
+  -- of the size each way, blurred.
+  static fn renderFrost() -> nil
+    local desktop = Wallpaper.desktop!
+    local dw = desktop.getWidth() as float
+    local dh = desktop.getHeight() as float
+    local fw = Math.max(Math.ceil(dw / 4.0), 1)
+    local fh = Math.max(Math.ceil(dh / 4.0), 1)
+    local frost = Wallpaper.sized(Wallpaper.frost, fw, fh)
+    local screen = Graphics.getCanvas()
+
+    Graphics.push("all")
+    Graphics.setOpacity(1.0)
+    Graphics.origin()
+    Graphics.setScissor()
+    Graphics.setCanvas(frost)
+    Graphics.setColor(1.0, 1.0, 1.0)
+    Graphics.draw(desktop, 0.0, 0.0, 0.0, (fw as float) / dw, (fh as float) / dh)
+    Wallpaper.frostBlurred = Palette.launcherBlur > 0.0
+      and Blur.draw(0.0, 0.0, fw as float, fh as float, Palette.launcherBlur / 4.0, saturation: Palette.glassSaturation)
+    Graphics.setCanvas(screen)
+    Graphics.pop()
+    Wallpaper.frost = frost
   end
 
   -- Draw the lock screen's version, `w` by `h`: the desktop's as it is
@@ -180,6 +247,7 @@ export class Wallpaper extends SingleChildView
     local fh = h as float
 
     Graphics.push("all")
+    Graphics.setOpacity(1.0)
     Graphics.origin()
     Graphics.setScissor()
     Graphics.setCanvas(locked)
@@ -218,6 +286,7 @@ export class Wallpaper extends SingleChildView
     local edges = Graphics.newCanvas(n, n)
     local screen = Graphics.getCanvas()
     Graphics.push("all")
+    Graphics.setOpacity(1.0)
     Graphics.origin()
     Graphics.setScissor()
     Graphics.setCanvas(edges)

@@ -94,6 +94,12 @@ export class Palette
   -- the tint `launcher`.
   static launcher: Color = Color(0.11, 0.11, 0.14, 0.55)
   static launcherBlur: float = 30.0
+  -- The Dock's glass, as an iPad's: thinner than a menu's, which has
+  -- words on it to read. It has only icons, and over an app it is mostly
+  -- the app, blurred, with its colour lifted (`glassSaturation`): a
+  -- menu's tint there laid a sheet of milk (light) or grey (dark) over
+  -- it.
+  static dock: Color = Color(0.11, 0.11, 0.14, 0.30)
 
   -- How blurred the lock screen is as it starts to come and as it goes.
   static lockBlur: float = 48.0
@@ -119,6 +125,12 @@ export class Palette
   -- Under a tablet's panels (Notification Centre, Control Centre) and
   -- round an app's menu held open: darker, so what is behind recedes.
   static tabletPanel: Color = Color(0.03, 0.03, 0.06, 0.82)
+  -- Over the whole screen behind Control Centre, Notification Centre and
+  -- the search, on the blur: what is behind dimmed, as an iPad's, in
+  -- light and dark alike, not frosted over (in light, a white this thick
+  -- left the app behind nothing but white). Solid with transparency
+  -- reduced (`useLook`).
+  static tabletVeil: Color = Color(0.0, 0.0, 0.03, 0.48)
   static tabletDim: Color = Color(0.0, 0.0, 0.0, 0.35)
   -- The on-screen keyboard: its glass, and its keys (letters lighter
   -- than the others).
@@ -334,9 +346,18 @@ export class Palette
       Palette.barTint = Palette.solidBar
       Palette.launcherBlur = 0.0
       Palette.launcher = Palette.solidPanel
+      Palette.dock = Palette.solidPanel
       Palette.confirmScreenBlur = 0.0
       Palette.lockWallpaperBlur = 0.0
+      Palette.tabletVeil = Color(0.10, 0.10, 0.12, 0.94)
+      if not Palette.dark then
+        Palette.tabletVeil = Color(0.90, 0.90, 0.92, 0.94)
+      end
       return
+    end
+    Palette.tabletVeil = Color(0.0, 0.0, 0.03, 0.48)
+    if not Palette.dark then
+      Palette.tabletVeil = Color(0.0, 0.0, 0.02, 0.22)
     end
     -- Light glass is thicker: what is behind shows through less, so that
     -- dark text on it can be read.
@@ -357,12 +378,18 @@ export class Palette
     -- Light glass shows less through, so dark text on it reads; the
     -- slider still runs it from clear to thick.
     if not Palette.dark then
-      share = Math.min(0.30 + share * 0.75, 0.95)
+      share = Math.min(0.20 + share * 0.70, 0.90)
     end
     Palette.barBlur = Palette.glassBlur * 2.0 / 3.0
     Palette.barTint = Color(bar.r, bar.g, bar.b, share * 0.76)
     Palette.launcherBlur = Palette.glassBlur
     Palette.launcher = Color(panel.r, panel.g, panel.b, share)
+    -- The slider's 0.55: 30% dark, 28% light.
+    local thin = Palette.glassTint * 0.55
+    if not Palette.dark then
+      thin = 0.12 + Palette.glassTint * 0.30
+    end
+    Palette.dock = Color(panel.r, panel.g, panel.b, thin)
     Palette.confirmScreenBlur = 8.0
     Palette.lockWallpaperBlur = 0.0
     if Palette.lockSoftened then
@@ -414,6 +441,19 @@ export class Palette
   -- The wallpaper's colours along its top and lower down (`useWallpaper`).
   static wallpaperTop: Color = Color(0.30, 0.25, 0.50)
   static wallpaperLow: Color = Color(0.45, 0.30, 0.50)
+
+  -- Text straight on the wallpaper (the home screen's names, its status
+  -- bar): white, as an iPad's, light mode or dark; dark only on a
+  -- wallpaper light enough that white would not read.
+  static fn onWallpaper() -> Color
+    local top = Palette.wallpaperTop
+    local low = Palette.wallpaperLow
+    local light = 0.2126 * (top.r + low.r) / 2.0 + 0.7152 * (top.g + low.g) / 2.0 + 0.0722 * (top.b + low.b) / 2.0
+    if light > 0.72 then
+      return Color(0.08, 0.08, 0.10)
+    end
+    return Color(1.0, 1.0, 1.0)
+  end
 
   -- How much stronger than what is behind the glass its colours are.
   static glassSaturation: float = 1.0

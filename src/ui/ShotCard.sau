@@ -1,0 +1,219 @@
+-- A tablet's picture of the screen just taken, as an iPad shows one: a
+-- white flash, then the screen as it was shrinking into a card in the
+-- bottom right corner. Tapped, the picture opens in Preview; swiped off
+-- to the right, or left alone for `ShotThumbnail.time`, the card slides
+-- away, and the picture stays in Pictures.
+--
+-- The screen as it was is taken off the screen itself on the first
+-- frame drawn whole after the picture (`Graphics.capture`): reading the
+-- file back would cost a frame.
+
+import shine
+from uikit import *
+from wm import Session
+from Palette import Palette
+from HomeBar import HomeBar
+from Fling import Fling
+from ShotThumbnail import ShotThumbnail
+
+export class ShotCard extends View
+  session: Session
+
+  -- The flash, the shrinking into the corner, sliding away: seconds.
+  static flash: float = 0.25
+  static shrink: float = 0.45
+  static away: float = 0.3
+  -- The card's width, a share of the screen's, and its gap from the edges.
+  static share: float = 0.24
+  static margin: float = 16.0
+  -- Dragged this far right of where it sits, or flicked, it goes.
+  static fling: float = 0.35
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  -- How long it is on the screen in all, from the picture: what
+  -- `Desktop.thumbnail` shows it for.
+  static fn lasts() -> float
+    return ShotThumbnail.time + ShotCard.away
+  end
+
+  -- Where the card sits, on a screen `w` by `h`.
+  static fn place(w: float, h: float) -> (float, float, float, float)
+    local cw = Math.floor(w * ShotCard.share + 0.5) as float
+    local ch = Math.floor(cw * h / w + 0.5) as float
+    return w - ShotCard.margin - cw, h - HomeBar.height - ShotCard.margin - ch, cw, ch
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local scratch = el.data.scratch
+    local session = self.session
+    -- A new picture: from the start again.
+    if (scratch.shotAt as float?) != session.lastShotAt then
+      scratch.shotAt = session.lastShotAt
+      scratch.taken = false
+      scratch.dx = 0.0
+      scratch.going = -1.0
+      scratch.held = false
+    end
+    local age = Os.clock() - session.lastShotAt
+    local going = (scratch.going as float?) ?? -1.0
+    -- Left alone long enough, it goes.
+    if going < 0.0 and not ((scratch.held as boolean?) ?? false) and age >= ShotThumbnail.time then
+      scratch.going = 0.0
+      scratch.goneFrom = (scratch.dx as float?) ?? 0.0
+    end
+    going = (scratch.going as float?) ?? -1.0
+    if going >= 0.0 then
+      local next = going + Math.min(dt, 0.04) / ShotCard.away
+      scratch.going = next
+      if next >= 1.0 then
+        session.shotGone()
+        return
+      end
+    end
+    -- Let go of short of going: back into its place.
+    local dx = (scratch.dx as float?) ?? 0.0
+    local held = (scratch.held as boolean?) ?? false
+    if going < 0.0 and not held and dx != 0.0 then
+      dx = dx * (1.0 - Math.min(Math.min(dt, 0.04) * 14.0, 1.0))
+      if Math.abs(dx) < 0.5 then
+        dx = 0.0
+      end
+      scratch.dx = dx
+    end
+    local moving = age < ShotCard.shrink or going >= 0.0 or dx != 0.0 or not ((scratch.taken as boolean?) ?? false)
+    if moving then
+      Repaint.request()
+    end
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local scratch = el.data.scratch
+    local w = el.size.width
+    local h = el.size.height
+    if not ((scratch.taken as boolean?) ?? false) then
+      -- Only off a frame drawn whole: otherwise all of it next frame.
+      if Repaint.partial then
+        Repaint.request()
+        return
+      end
+      local density = Display.scale()
+      local pw = Math.floor(w * density + 0.5)
+      local ph = Math.floor(h * density + 0.5)
+      local kept = scratch.picture as Canvas?
+      if kept == nil or kept!.getWidth() != pw or kept!.getHeight() != ph then
+        kept = Graphics.newCanvas(pw, ph)
+        scratch.picture = kept
+      end
+      Graphics.capture(kept!, x, y, w, h)
+      scratch.taken = true
+    end
+    local picture = scratch.picture as Canvas?
+    if picture == nil then
+      return
+    end
+    local age = Os.clock() - self.session.lastShotAt
+
+    -- From the whole screen into the corner, overshooting a little and
+    -- settling, as a spring would.
+    local t = Math.clamp(age / ShotCard.shrink, 0.0, 1.0)
+    local u = t - 1.0
+    local eased = 1.0 + 2.2 * u * u * u + 1.2 * u * u
+    local cx, cy, cw, ch = ShotCard.place(w, h)
+    local dx = (scratch.dx as float?) ?? 0.0
+    local going = (scratch.going as float?) ?? -1.0
+    if going >= 0.0 then
+      local start = (scratch.goneFrom as float?) ?? 0.0
+      local out = ShotCard.margin + cw + 12.0
+      local g = going * going
+      dx = start + (out - start) * g
+    end
+    local rx = x + (cx - 0.0) * eased + dx
+    local ry = y + cy * eased
+    local rw = w + (cw - w) * eased
+    local rh = h + (ch - h) * eased
+    local radius = 10.0 * Math.clamp(eased, 0.0, 1.0)
+    local border = 3.0 * Math.clamp(eased, 0.0, 1.0)
+
+    -- Its shadow and white edge, coming in as it shrinks.
+    local lit = Math.clamp(eased, 0.0, 1.0)
+    Graphics.setColor(0.0, 0.0, 0.0, 0.25 * lit)
+    Graphics.rectangle("fill", rx - 2.0, ry + 1.0, rw + 4.0, rh + 4.0, radius + 2.0)
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    Graphics.rectangle("fill", rx - border, ry - border, rw + 2.0 * border, rh + 2.0 * border, radius + border)
+    local pw = picture!.getWidth() as float
+    local ph = picture!.getHeight() as float
+    Graphics.push("all")
+    Graphics.translate(rx, ry)
+    Graphics.scale(rw / pw, rh / ph)
+    Graphics.drawRounded(picture!, 0.0, 0.0, radius * pw / rw)
+    Graphics.pop()
+
+    -- The flash, over all of the screen.
+    if age < ShotCard.flash then
+      Graphics.setColor(1.0, 1.0, 1.0, 0.85 * (1.0 - age / ShotCard.flash))
+      Graphics.rectangle("fill", x, y, w, h)
+    end
+  end
+
+  -- The card held: dragged right it follows (left, it gives a little),
+  -- let go of far enough or fast enough it goes; tapped, it opens. The
+  -- rest of the screen is left to what is under it.
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local scratch = el.data.scratch
+    local held = (scratch.held as boolean?) ?? false
+    if event.kind == PointerKind.Down then
+      local cx, cy, cw, ch = ShotCard.place(el.size.width, el.size.height)
+      local age = Os.clock() - self.session.lastShotAt
+      local over = x >= cx - 8.0 and x <= cx + cw + 8.0 and y >= cy - 8.0 and y <= cy + ch + 8.0
+      if not over or age < ShotCard.shrink * 0.5 or ((scratch.going as float?) ?? -1.0) >= 0.0 then
+        return false
+      end
+      scratch.held = true
+      scratch.startX = x - ((scratch.dx as float?) ?? 0.0)
+      scratch.moved = 0.0
+      Fling.begin(scratch, x, y)
+      return true
+    end
+    if not held then
+      return false
+    end
+    if event.kind == PointerKind.Move then
+      local moved = x - ((scratch.startX as float?) ?? x)
+      scratch.moved = Math.max((scratch.moved as float?) ?? 0.0, Math.abs(moved))
+      if moved < 0.0 then
+        moved = moved / 4.0
+      end
+      scratch.dx = moved
+      Fling.follow(scratch, x, y)
+      Repaint.request()
+      return true
+    end
+    if event.kind == PointerKind.Up then
+      scratch.held = false
+      local _x, _y, width, _h = ShotCard.place(el.size.width, el.size.height)
+      local vx, _vy = Fling.speed(scratch)
+      local dx = (scratch.dx as float?) ?? 0.0
+      if ((scratch.moved as float?) ?? 0.0) < 8.0 then
+        self.session.openShot()
+      elseif dx > width * ShotCard.fling or vx > Fling.flick then
+        scratch.going = 0.0
+        scratch.goneFrom = dx
+      end
+      Repaint.request()
+      return true
+    end
+    return false
+  end
+end

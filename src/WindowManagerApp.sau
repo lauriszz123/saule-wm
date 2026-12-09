@@ -2,7 +2,7 @@
 
 from uikit import *
 from wm import Session
-from ui import Desktop
+from ui import Desktop, Recorder
 from service import Recents, SettingsService
 from log import Logger
 
@@ -17,6 +17,7 @@ export class WindowManagerApp extends App
     self.session = Session()
     SettingsService.publish(self.session)
     Recents.start(self.session)
+    Recorder.start(self.session)
   end
 
   fn body() -> Scene

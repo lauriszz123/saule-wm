@@ -1,0 +1,82 @@
+-- The window manager's flight recorder: the last things that happened,
+-- a line each, kept in memory and written to a file for a report (see
+-- saule-linux's `report.rs`, which puts the file in it). What a frame
+-- that was slow spent its time on, each touch from where it landed to
+-- where it lifted, what a gesture made of it, and what changed on the
+-- screen (the app in front, the switcher, the keyboard, a turn): what a
+-- report needs to tell a gesture that went wrong, or a stutter, from
+-- what it looked like.
+--
+--   14:57:21.432 touch 412,1270 → 410,880 in 0.18 s, 23 moves
+--   14:57:21.433 gesture home bar up: dy -310, vy -1200/s → home
+--   14:57:21.470 state front Settings → none
+--   14:57:22.101 frame slow 84 ms: build 30, paint 40, show 8; whole
+--
+-- Nothing typed is kept, nor what a window shows: keys are not watched,
+-- and an app is named by its program, not its title.
+--
+-- What the recorder watches is in `Recorder` (it needs the drawing side);
+-- this keeps the lines and writes them.
+export class Flight
+  -- The lines, a ring of `most`: `last` is the newest's place in it.
+  static local kept: table<integer, string> = {}
+  static local last: integer = 0
+  static local count: integer = 0
+  static most: integer = 2000
+
+  -- Noted since the file was last written.
+  static local fresh: boolean = false
+
+  -- Note `said`, of `kind` ("touch", "gesture", "state", "frame"...).
+  static fn note(kind: string, said: string) -> nil
+    local ms = Os.timeMillis()
+    local clock = Os.date("%H:%M:%S", ms / 1000) .. String.format(".%03d", ms % 1000)
+    Flight.last = Flight.last % Flight.most + 1
+    Flight.kept[Flight.last] = clock .. " " .. kind .. " " .. said
+    Flight.count = Math.min(Flight.count + 1, Flight.most)
+    Flight.fresh = true
+  end
+
+  -- The lines, oldest first.
+  static fn lines() -> table<string>
+    local out: table<string> = {}
+    local first = Flight.last - Flight.count + 1
+    for i = first, Flight.last do
+      local at = ((i - 1) % Flight.most + Flight.most) % Flight.most + 1
+      local line: string? = Flight.kept[at]
+      if line != nil then
+        Table.insert(out, line!)
+      end
+    end
+    return out
+  end
+
+  -- Where the file is: the session's own folder for files of the
+  -- moment (`XDG_RUNTIME_DIR`), else `/tmp`.
+  static fn path() -> string
+    local folder = Os.getenv("XDG_RUNTIME_DIR") ?? ""
+    if folder == "" then
+      folder = "/tmp"
+    end
+    return folder .. "/saule-flight.log"
+  end
+
+  -- Write the lines to the file, when anything was noted since it last
+  -- was (or `always`): for a report, and now and then, so that what led
+  -- up to the window manager stopping is there after it.
+  static fn write(always: boolean = false) -> nil
+    if not Flight.fresh and not always then
+      return
+    end
+    Flight.fresh = false
+    local path = Flight.path()
+    local part = path .. ".part"
+    local file = Io.open(part, IoMode.Write)
+    if file == nil then
+      return
+    end
+    file!.write(String.join("\n", Flight.lines()) .. "\n")
+    file!.close()
+    Os.rename(part, path)
+  end
+end

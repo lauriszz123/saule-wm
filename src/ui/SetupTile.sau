@@ -68,6 +68,7 @@ export class SetupTile extends View
     local screen = Graphics.getCanvas()
     local sx, sy, sw, sh = Graphics.getScissor()
     Graphics.push("all")
+    Graphics.setOpacity(1.0)
     Graphics.setCanvas(image)
     Graphics.origin()
     Graphics.setScissor()

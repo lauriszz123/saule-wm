@@ -4,6 +4,12 @@
 -- (as on a Mac, and a finger on a tablet), its menu opens over it
 -- (`DockMenu`); dragged along the Dock, it moves there, the others making
 -- room as it passes; pulled up off the Dock and let go, it is taken off.
+--
+-- On a tablet's home screen, held on past its menu, or moved on from it,
+-- the icons start moving (`Session.homeEditing`), as the home screen's
+-- do: those in the Dock jiggle with them, each kept one with a cross to
+-- take it off (`RemoveCross`), and one moved slides to its new place (`Glide`), the
+-- others sliding aside.
 
 import shine
 from uikit import *
@@ -11,11 +17,14 @@ from wm import Program, Session
 from Palette import Palette
 from AppIcon import AppIcon
 from Pressable import PressFace
+from Glide import Glide
+from RemoveCross import RemoveCross
 
 export class DockApp extends View
   session: Session
   program: Program
   size: float
+  place: integer
 
   -- How far a press may wander before it is a drag, and how far up off
   -- the Dock a drag takes it off.
@@ -23,12 +32,31 @@ export class DockApp extends View
   static lift: float = 50.0
   -- How long a press is held for the menu.
   static hold: float = 0.5
+  -- On a tablet's home screen, how long it is held for the icons to
+  -- start moving.
+  static editHold: float = 1.1
+  -- How far it turns each way jiggling (radians), and how quickly: as
+  -- the home screen's (`HomeTile`).
+  static turn: float = 0.035
+  static pace: float = 15.0
 
-  fn init(session: Session, program: Program, size: float, key: string? = nil)
+  fn init(session: Session, program: Program, size: float, place: integer = 0, key: string? = nil)
     self.super(key)
     self.session = session
     self.program = program
     self.size = size
+    self.place = place
+  end
+
+  -- Whether the icons are moving here: on the home screen, not in the
+  -- Dock over an app.
+  fn editing() -> boolean
+    return self.session.homeEditing and self.session.onHomeScreen()
+  end
+
+  -- Whether it has a cross: moving, and kept in the Dock.
+  fn crossed() -> boolean
+    return self.editing() and self.session.inDock(String.lower(self.program.name)) and self.session.dockDragging == ""
   end
 
   fn body(context: BuildContext) -> View
@@ -61,10 +89,44 @@ export class DockApp extends View
       end
       icon = PressFace(icon, context.data().scratch, shrink, self.size * 0.23, flag: "down")
     end
+    -- Kept as a picture: jiggling, it is the picture turned each frame.
     return VStack(alignment: StackAlignment.Center, spacing: 3.0) do
       show(icon)
       Spacer().frame(width: 4.0, height: 4.0).background(dot, 2.0)
+    end.lazy(bleed: 2.0)
+  end
+
+  -- Where its icon's top left corner is, in it: the cross's (`RemoveCross`).
+  fn iconLeft(width: float) -> float
+    return (width - self.size) / 2.0
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    -- On its way from the place it had.
+    if self.place > 0 then
+      local a, _ = Glide.at("dock:" .. self.program.path, 0, self.place as float, 0.0, true)
+      x += (a - (self.place as float)) * (self.size + 8.0)
     end
+    if not self.editing() or Palette.reduceMotion then
+      el.paintChildren(x, y)
+      if self.crossed() then
+        RemoveCross.draw(x + self.iconLeft(el.size.width), y)
+      end
+      return
+    end
+    local phase = (x * 0.37 + 1.3) % 6.28
+    local angle = DockApp.turn * Math.sin(Os.clock() * DockApp.pace + phase)
+    local cx = x + el.size.width / 2.0
+    local cy = y + self.size / 2.0
+    Graphics.push()
+    Graphics.translate(cx, cy)
+    Graphics.rotate(angle)
+    Graphics.translate(-cx, -cy)
+    el.paintChildren(x, y)
+    if self.crossed() then
+      RemoveCross.draw(x + self.iconLeft(el.size.width), y)
+    end
+    Graphics.pop()
   end
 
   -- It has a tick to run while held: see `View.ticks`.
@@ -79,6 +141,12 @@ export class DockApp extends View
 
   fn tick(el: Element, dt: float) -> nil
     local scratch = el.data.scratch
+    -- Jiggling, or sliding to its place, it is drawn every frame.
+    local editing = self.editing()
+    if editing or ((scratch.jiggling as boolean?) ?? false) or (self.place > 0 and Glide.moving("dock:" .. self.program.path)) then
+      scratch.jiggling = editing
+      el.markNeedsPaint()
+    end
     -- Bouncing while its app starts, how high (`up`) each frame; a bounce
     -- begun is always finished, so even an app quick to start bounces
     -- once and lands.
@@ -104,14 +172,20 @@ export class DockApp extends View
         DockApp.bouncing[name] = 4.0 * phase * (1.0 - phase) * self.size * 0.45
       end
     end
-    if not el.data.dragging or ((scratch.moved as boolean?) ?? false) or ((scratch.held as boolean?) ?? false) then
+    if not el.data.dragging or ((scratch.moved as boolean?) ?? false) or ((scratch.lowering as boolean?) ?? false) then
       return
     end
     local held = ((scratch.heldFor as float?) ?? 0.0) + dt
     scratch.heldFor = held
-    if held >= DockApp.hold then
+    local session = self.session
+    -- Held on past its menu on the home screen: the icons start moving.
+    if session.onHomeScreen() and not session.homeEditing and held >= DockApp.editHold then
+      session.editHome(true)
+      return
+    end
+    if not ((scratch.held as boolean?) ?? false) and held >= DockApp.hold and not editing then
       scratch.held = true
-      self.session.openDockMenu(String.lower(self.program.name), (scratch.middle as float?) ?? 0.0)
+      session.openDockMenu(String.lower(self.program.name), (scratch.middle as float?) ?? 0.0)
     end
   end
 
@@ -138,7 +212,13 @@ export class DockApp extends View
         if event.button != 1 then
           return false
         end
+        -- Its cross, while the icons are moving: taken off the Dock.
+        if self.crossed() and RemoveCross.hit(self.iconLeft(el.size.width), 0.0, x, y) then
+          session.keepInDock(name, false)
+          return true
+        end
         session.closeDockMenu()
+        scratch.lowering = false
         data.dragging = true
         scratch.down = true
         scratch.pressX = event.x
@@ -160,9 +240,26 @@ export class DockApp extends View
         if not moved and Math.abs(dx) < DockApp.slack and Math.abs(up) < DockApp.slack then
           return true
         end
-        -- Held till its menu came, it stays where it is.
-        if (scratch.held as boolean?) ?? false then
+        -- Pulled down, the Dock over an app goes down with it
+        -- (`AppDock`), as a pull between the icons takes it.
+        if not moved and -up > Math.abs(dx) and session.dockOverApp() then
+          scratch.lowering = true
+        end
+        if (scratch.lowering as boolean?) ?? false then
+          scratch.moved = true
+          scratch.down = false
+          scratch.lowered = Math.max(-up, 0.0)
+          session.holdDock(1.0 - Math.max(-up, 0.0) / session.dockReach)
           return true
+        end
+        -- Held till its menu came, it stays where it is; on the home
+        -- screen, the icons start moving and it goes with the finger.
+        if (scratch.held as boolean?) ?? false then
+          if not session.onHomeScreen() then
+            return true
+          end
+          scratch.held = false
+          session.editHome(true)
         end
         scratch.moved = true
         scratch.down = false
@@ -183,12 +280,18 @@ export class DockApp extends View
         end
         data.dragging = false
         scratch.down = false
+        if (scratch.lowering as boolean?) ?? false then
+          scratch.lowering = false
+          session.letGoDock((scratch.lowered as float?) ?? 0.0, 0.0, 400.0)
+          return true
+        end
         local moved = (scratch.moved as boolean?) ?? false
         if (scratch.held as boolean?) ?? false then
           return true
         end
         if not moved then
-          if inside then
+          -- While the icons are moving a tap opens nothing, as an iPad's.
+          if inside and not self.editing() then
             session.dockOpen(self.program, origin: "dock")
           end
           return true
@@ -205,3 +308,4 @@ export class DockApp extends View
     end
   end
 end
+

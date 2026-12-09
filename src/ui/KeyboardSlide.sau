@@ -1,0 +1,125 @@
+-- On a tablet, the on-screen keyboard under the app in front: it slides
+-- up from the foot of the screen when a field wants typing, and down
+-- when it is put away, as an iPad's does. While it moves it is over the
+-- app; the app is given the room only once it is all the way up
+-- (`Session.keyboardUp`), and given it back before it goes down, so the
+-- app lays itself out again out of sight. `Session.keyboardLift` is how
+-- far up it is, 0 to 1. It is built when it comes and when it goes;
+-- as it moves, it is only put further up or down (`Placed`), its keys
+-- a kept picture (`lazy`).
+--
+-- It moves along a curve over a set time, as an iPad's, each frame
+-- counted as a thirtieth of a second at most: the frame it is built in
+-- and the one the app lays itself out again in are slow on a small
+-- machine, and counted whole they would leave nothing of the slide.
+
+import shine
+from uikit import *
+from wm import Session
+from HomeBar import HomeBar
+from Palette import Palette
+from TouchKeyboard import TouchKeyboard
+
+export class KeyboardSlide extends View
+  session: Session
+
+  -- How long it takes up or down (seconds), and the longest a frame
+  -- counts for.
+  static time: float = 0.32
+  static frame: float = 1.0 / 30.0
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  -- The keyboard and the home bar's strip under it.
+  static fn height() -> float
+    return TouchKeyboard.height() + HomeBar.height
+  end
+
+  -- It has a tick to run: see `View.ticks`.
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    local wanted = session.showsKeyboard()
+    if not wanted and session.keyboardUp then
+      -- Going down: the app has its room back already (`Desktop` gives
+      -- it while the keyboard is not wanted).
+      session.keyboardUp = false
+    end
+    local to = 0.0
+    if wanted then
+      to = 1.0
+    end
+    local scratch = el.data.scratch
+    local at = session.keyboardLift
+    if (at > 0.0) != ((scratch.shown as boolean?) ?? false) then
+      el.markNeedsBuild()
+    end
+    if at == to then
+      scratch.going = nil
+      return
+    end
+    -- A new way to go: from where it is, along the curve again.
+    if (scratch.going as float?) != to then
+      scratch.going = to
+      scratch.from = at
+      scratch.along = 0.0
+    end
+    local along = ((scratch.along as float?) ?? 0.0) + Math.min(dt, KeyboardSlide.frame) / (KeyboardSlide.time * Palette.motionPace)
+    if along >= 1.0 or Palette.reduceMotion then
+      along = 1.0
+    end
+    scratch.along = along
+    -- Quick at first and settling, as an iPad's keyboard.
+    local u = 1.0 - along
+    local start = (scratch.from as float?) ?? 0.0
+    at = start + (to - start) * (1.0 - u * u * u)
+    if along == 1.0 then
+      at = to
+    end
+    session.keyboardLift = at
+    if (at > 0.0) != ((el.data.scratch.shown as boolean?) ?? false) then
+      el.markNeedsBuild()
+    end
+    -- All the way up: now the app makes room for it.
+    if at == 1.0 and not session.keyboardUp then
+      session.keyboardUp = true
+      session.refresh()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local shown = session.keyboardLift > 0.0
+    context.data().scratch.shown = shown
+    if not shown then
+      return Spacer()
+    end
+    local glass = Backdrop(
+      child: Spacer(),
+      blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
+      tint: Palette.keyboardGlass
+    )
+    local strip = ZStack(children: {
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: glass),
+      HomeBar(session, key: "keysHomeBar"),
+    })
+    local keys = VStack(alignment: StackAlignment.Fill) do
+      TouchKeyboard(session, key: "keyboard").frame(height: TouchKeyboard.height()).lazy()
+      strip.frame(height: HomeBar.height)
+    end
+    local high = KeyboardSlide.height()
+    return ZStack(children: {
+      Placed(child: keys, place: fn() -> ZStackData
+        local below = Motion.whole(-high * (1.0 - session.keyboardLift), Display.scale())
+        return ZStackData(left: 0.0, right: 0.0, bottom: below, height: high)
+      end, key: "keys"),
+    })
+  end
+end

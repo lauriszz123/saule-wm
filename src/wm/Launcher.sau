@@ -48,6 +48,10 @@ export class Launcher
   -- The apps that ended by themselves with an error, or were ended by
   -- the system, since `takeFailed` last asked: their names.
   static local failed: table<string> = {}
+  -- The apps that ended, however, since `takeEnded` last asked: their
+  -- names. One with no window (Screenshot, which only asks for the
+  -- toolbar) ends a tablet's zoom out of its icon at once.
+  static local endings: table<string> = {}
 
   -- Where init is asked to start apps: `SAULE_LAUNCHER`, on Saule Linux.
   -- Nil anywhere else, where they are started from here.
@@ -63,7 +67,11 @@ export class Launcher
   -- When init's answer was last read, and how often it is, in
   -- milliseconds: often while
   -- an app is on its way, which a window may follow at once.
-  static local readAt: integer = 0
+  -- When init's answer was last read, by the monotonic clock: by the
+  -- wall clock, a clock set back (the time zone taken in, two hours on
+  -- the Iconia) left it unread until the clock caught up, and no window
+  -- was known as its app's: each tap on an icon started another.
+  static local readAt: integer = -1000000
 
   -- How many requests were dropped (each needs a name of its own), and
   -- the apps ended here on purpose, by the number each was asked under.
@@ -210,6 +218,7 @@ export class Launcher
       "SAULE_DATE_FORMAT",
       "SAULE_FIRST_WEEKDAY",
       "SAULE_LOOK",
+      "SAULE_FORM",
     }
     for name in names do
       local value = Os.getenv(name)
@@ -317,7 +326,7 @@ export class Launcher
   -- Read init's answer, if it was last read more than `every`
   -- milliseconds ago: which apps run, as which process, and which have ended.
   static fn hear(every: integer) -> nil
-    local now = Os.timeMillis()
+    local now = Math.floor(Os.clock() * 1000.0)
     if now - Launcher.readAt < every then
       return
     end
@@ -428,6 +437,7 @@ export class Launcher
       else
         Launcher.log.debug("app ended", {pid: pid})
       end
+      Table.insert(Launcher.endings, program.name)
     else
       return
     end
@@ -474,9 +484,19 @@ export class Launcher
         else
           Launcher.log.debug("app ended", {pid: process.pid()})
         end
+        if program != nil then
+          Table.insert(Launcher.endings, program!.name)
+        end
         Table.remove(Launcher.running, i)
       end
     end
+  end
+
+  -- The apps that ended since this was last asked.
+  static fn takeEnded() -> table<string>
+    local names = Launcher.endings
+    Launcher.endings = {}
+    return names
   end
 
   -- The apps that failed since this was last asked.

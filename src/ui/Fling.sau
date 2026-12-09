@@ -1,0 +1,66 @@
+-- How fast a finger is going, for what it does when it lets go: a flick
+-- goes on to wherever it was going (the next page, the panel open, home)
+-- however short it was, as an iPad's does; a finger that stops first
+-- has no speed left.
+--
+-- Kept in `track`, a view's element scratch, which outlives the view as
+-- the screen is built again under the finger. The speed is from where
+-- the finger was at each frame, smoothed over the last few, in points a
+-- second (down and right positive). On a slow frame it is the whole
+-- frame's way over the whole frame's time, so it holds at any rate.
+
+export class Fling
+  -- Faster than this, a finger letting go is a flick.
+  static flick: float = 400.0
+  -- Stopped this long before letting go, it has no speed left.
+  static still: float = 0.1
+
+  -- The finger went down at (`x`, `y`).
+  static fn begin(track: table, x: float, y: float) -> nil
+    track.flingX = x
+    track.flingY = y
+    track.flingAt = Os.clock()
+    track.flingVX = 0.0
+    track.flingVY = 0.0
+    track.flingMoved = false
+  end
+
+  -- The finger is at (`x`, `y`). Not moved, its speed falls to none.
+  static fn follow(track: table, x: float, y: float) -> nil
+    local now = Os.clock()
+    local since = now - ((track.flingAt as float?) ?? now)
+    if since < 0.004 then
+      return
+    end
+    local lastX = (track.flingX as float?) ?? x
+    local lastY = (track.flingY as float?) ?? y
+    if x == lastX and y == lastY and since < Fling.still then
+      -- The same place again within a frame or two: no news.
+      return
+    end
+    local vx = (x - lastX) / since
+    local vy = (y - lastY) / since
+    -- The first move is the speed as it is: smoothed from none, a quick
+    -- flick of a frame or two would be taken for a slow one.
+    if (track.flingMoved as boolean?) ?? false then
+      vx = ((track.flingVX as float?) ?? 0.0) * 0.4 + vx * 0.6
+      vy = ((track.flingVY as float?) ?? 0.0) * 0.4 + vy * 0.6
+    end
+    track.flingMoved = true
+    track.flingVX = vx
+    track.flingVY = vy
+    track.flingX = x
+    track.flingY = y
+    track.flingAt = now
+  end
+
+  -- How fast it was going as it let go, across and down: none where it
+  -- stopped first.
+  static fn speed(track: table) -> (float, float)
+    local since = Os.clock() - ((track.flingAt as float?) ?? 0.0)
+    if since > Fling.still then
+      return 0.0, 0.0
+    end
+    return (track.flingVX as float?) ?? 0.0, (track.flingVY as float?) ?? 0.0
+  end
+end

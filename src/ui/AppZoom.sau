@@ -14,8 +14,9 @@
 
 import shine
 from uikit import *
-from wm import Session
+from wm import Flight, Session
 from Palette import Palette
+from ClientView import ClientView
 from AppIcon import AppIcon
 
 export class AppZoom extends View
@@ -29,6 +30,11 @@ export class AppZoom extends View
   static patience: float = 5.0
   -- An icon's size when it was not drawn anywhere.
   static fallback: float = 80.0
+
+  -- The windows that have come in once: only a new one is waited for
+  -- (`drawn`). One already open is told its place once it is shown, and
+  -- would wait for it in vain.
+  static local arrived: table<integer, boolean> = {}
 
   fn init(session: Session, key: string? = nil)
     self.super(key)
@@ -48,7 +54,7 @@ export class AppZoom extends View
       local linger = (scratch.linger as integer?) ?? 0
       if linger > 0 then
         scratch.linger = linger - 1
-        el.markNeedsPaint()
+        el.markMoved()
       end
       scratch.waited = 0.0
       return
@@ -56,12 +62,18 @@ export class AppZoom extends View
     scratch.linger = 2
     local at = session.zoomAt
     local to = session.zoomTo
-    if Math.abs(to - at) > 0.003 then
-      session.zoomAt = at + (to - at) * Math.min(dt * AppZoom.rate, 1.0)
+    -- Reduce motion: there at once, no zoom.
+    if Math.abs(to - at) > 0.003 and not Palette.reduceMotion then
+      -- No more than a short frame's step: after a long one (the
+      -- screen built afresh) it goes on from where it was, not most of
+      -- the way there at once.
+      session.zoomAt = at + (to - at) * Math.min(Math.min(dt, 0.04) * AppZoom.rate, 1.0)
     else
       session.zoomAt = to
     end
-    el.markNeedsPaint()
+    -- Drawn over the home screen and its Dock: their glass keeps its
+    -- blur as the app moves over it.
+    el.markMoved()
     if session.zoomAt != to then
       return
     end
@@ -69,16 +81,41 @@ export class AppZoom extends View
       session.zoomEnded()
       return
     end
-    -- Filled the screen: done once the app's window is here.
-    if session.zoomClient != 0 then
+    -- Filled the screen: done once the app has drawn itself at its size
+    -- there, so it is not seen laying itself out again.
+    local waited = ((scratch.waited as float?) ?? 0.0) + dt
+    scratch.waited = waited
+    if session.zoomClient != 0 and (AppZoom.drawn(session, session.zoomClient, el.size.width) or waited > AppZoom.patience) then
+      if waited > AppZoom.patience then
+        Flight.note("gesture", String.format("zoom #%d filled without its picture after %.1f s", session.zoomClient, waited))
+      elseif waited > 0.2 then
+        Flight.note("gesture", String.format("zoom #%d waited %.2f s for its picture", session.zoomClient, waited))
+      end
+      AppZoom.arrived[session.zoomClient] = true
       session.zoomFilled()
       return
     end
-    local waited = ((scratch.waited as float?) ?? 0.0) + dt
-    scratch.waited = waited
     if waited > AppZoom.patience then
+      Flight.note("gesture", String.format("zoom gave up after %.1f s: no window", waited))
       session.zoomEnded()
     end
+  end
+
+  -- Whether `client` has drawn itself as it is shown: as wide as `wide`
+  -- on the screen, or at all where its size is its own.
+  static fn drawn(session: Session, client: integer, wide: float) -> boolean
+    if AppZoom.arrived[client] == true then
+      return true
+    end
+    local image = Compositor.image(client)
+    if image == nil then
+      return false
+    end
+    local shown = session.find(client)
+    if shown != nil and not shown!.resizable then
+      return true
+    end
+    return (image!.getWidth() as float) >= wide * Window.getScale() * 0.9
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
@@ -149,6 +186,7 @@ export class AppZoom extends View
     if client == 0 then
       return
     end
+    ClientView.drawnBy(client, el)
     local image = Compositor.image(client)
     if image == nil then
       return
@@ -162,7 +200,13 @@ export class AppZoom extends View
       return
     end
     local k = rw / iw
+    -- A Linux app's picture is of what is under the status bar; a Saule
+    -- app's runs on up under it (`Client.underBar`) and fills it all.
     local strip = Palette.barHeight * rw / aw
+    local shown = session.find(client)
+    if shown != nil and shown!.underBar > 0 then
+      strip = 0.0
+    end
     Graphics.push("all")
     Graphics.intersectScissor(rx, ry, rw, rh)
     Graphics.setColor(1.0, 1.0, 1.0, come)

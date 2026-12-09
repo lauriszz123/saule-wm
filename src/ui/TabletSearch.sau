@@ -3,7 +3,8 @@
 -- with the on-screen keyboard under it; before anything is typed the apps
 -- opened lately, after it what the search finds (the same as the
 -- launcher's: apps, sums, parts of Settings, files), in large rows made
--- for a finger. A tap opens one; Cancel, or a swipe up, closes it.
+-- for a finger. A tap opens one; Cancel, a tap on nothing, or a swipe
+-- up, closes it. While the keyboard is up the field has a blinking caret.
 --
 --   ╭──────────────────────────────────╮
 --   │ 🔍  ter|                          │  Cancel
@@ -13,6 +14,7 @@
 --   │ ▣  Text Editor               App │
 --   ╰──────────────────────────────────╯
 
+import shine
 from uikit import *
 from wm import SearchHit, Session
 from Palette import Palette
@@ -22,6 +24,27 @@ from SearchGlyph import SearchGlyph
 from AppIcon import AppIcon
 from HomeGrid import HomeGrid
 from Swipe import Swipe
+from TouchKeyboard import TouchKeyboard
+
+-- The field's caret: a bar in the accent colour, on and off each half
+-- second (uikit's `blinkOn`, as a text field's), the height of a line.
+class SearchCaret extends View
+  fn init()
+    self.super(nil)
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return Size(2.0, constraints.biggest().height)
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    if not blinkOn(el, 0.0, 0.0, el.size.height) then
+      return
+    end
+    Palette.accent.apply()
+    Graphics.rectangle("fill", x, y, 2.0, el.size.height, 1.0)
+  end
+end
 
 export class TabletSearch extends View
   session: Session
@@ -85,32 +108,70 @@ export class TabletSearch extends View
         Spacer().expanded(),
       })
     end
-    -- From the screen's top: the glass is under the status bar too.
-    local inset = EdgeInsets.only(left: 16.0, top: Palette.barHeight + 12.0, right: 16.0, bottom: 12.0)
+    -- From the screen's top: the glass is under the status bar too, and
+    -- under the keyboard, what is found stopping above it. The field
+    -- comes down into place as the search comes.
+    local keys = 0.0
+    if TabletSearch.keysShown(session) then
+      keys = TouchKeyboard.height()
+    end
+    local inset = EdgeInsets.only(left: 16.0, top: Palette.barHeight + 12.0, right: 16.0, bottom: 12.0 + keys)
+    local drop = fn() -> float
+      return -(1.0 - session.searchReveal) * TabletSearch.fieldHeight
+    end
     -- Over the home screen blurred and darkened, as an iPad's: frosted
-    -- glass, as the launcher's on a desktop.
-    local shown = Backdrop(
-      child: stack.padding(insets: inset),
+    -- glass, as the launcher's on a desktop. Blurred once as it comes:
+    -- the glass and what is on it are faded, and what is on it moved, as
+    -- they are drawn (`Motion`), not built again for each step.
+    local seen = fn() -> float
+      return session.searchReveal
+    end
+    local shown = Motion(opacity: seen, over: true, child: Backdrop(
+      child: Motion(child: stack.padding(insets: inset), dy: drop, over: true),
       blur: Palette.launcherBlur,
       saturation: Palette.glassSaturation,
-      tint: Palette.tabletPanel
-    )
-    -- A swipe up anywhere closes it, as on an iPad.
-    return Swipe(shown, -TabletSearch.swipe, onSwipe: fn()
+      tint: Palette.tabletVeil
+    ))
+    -- A tap on nothing closes it (an app, a row, the field and Cancel
+    -- take theirs first), and a swipe up anywhere, as on an iPad.
+    local tapped = GestureArea(child: shown, onTap: fn()
       session.closeSearch()
     end)
+    return Swipe(tapped, -TabletSearch.swipe, onSwipe: fn()
+      session.closeSearch()
+    end)
+  end
+
+  -- Whether the keyboard is with the search: once it is open, and as it
+  -- goes, unless it was put away.
+  static fn keysShown(session: Session) -> boolean
+    local closing = not session.searching and not session.searchHeld
+    return session.showsKeyboard() or (closing and not session.keyboardAway)
   end
 
   -- The field, which shows what the keyboard has typed (a tap on it
   -- brings the keyboard back), and Cancel.
   static fn top(session: Session) -> View
     local said = Text("Search").font(18.0).foregroundStyle(Palette.dimText)
-    if session.searchText != "" then
-      said = Text(session.searchText .. "|").font(18.0).foregroundStyle(Palette.text)
+    local typed = session.searchText != ""
+    if typed then
+      said = Text(session.searchText).font(18.0).foregroundStyle(Palette.text)
     end
+    -- The caret after what is typed, or before the word "Search" while
+    -- nothing is, as an iPad's; only while the keyboard is there to type.
+    local caret = not session.keyboardAway
     local inside = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
       SearchGlyph(Palette.dimText).frame(width: 20.0, height: 20.0)
-      said.lineLimit(1).expanded()
+      HStack(alignment: StackAlignment.Center, spacing: 1.0) do
+        if caret and not typed then
+          SearchCaret().frame(height: 22.0)
+        end
+        said.lineLimit(1)
+        if caret and typed then
+          SearchCaret().frame(height: 22.0)
+        end
+        Spacer().expanded()
+      end.expanded()
     end
     local inset = EdgeInsets.symmetric(horizontal: 14.0)
     local field = inside.padding(insets: inset).frame(height: TabletSearch.fieldHeight)

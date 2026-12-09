@@ -1,6 +1,14 @@
 -- A tablet's screen off (its power button, or Auto-Lock): black over
--- everything, coming over quickly, then the backlight turned off; woken,
--- the backlight is on at once and the black lifts off the lock screen.
+-- everything, coming over quickly, then the screen itself turned off (its
+-- panel powered down, which takes the light with it, and the backlight
+-- turned off too, for a screen whose driver cannot); woken, it is on at
+-- once and the black lifts off the lock screen.
+--
+-- Powering the panel on takes the frame after waking a long time on a
+-- tablet (the Iconia's: 160 to 190 ms in `show`). That frame is drawn
+-- black still, and the black lifts from the one after: a motion paced by
+-- that frame's time would be over before it was seen. No frame moves
+-- either motion on by more than `step`, as `Transition` has it.
 -- While it is off, every touch is taken here: nothing under it is
 -- pressed by a hand holding the tablet.
 
@@ -14,6 +22,8 @@ export class ScreenOff extends View
   -- How long it takes to go dark, and to light again, in seconds.
   static falls: float = 0.18
   static rises: float = 0.3
+  -- The most one frame moves either on, in seconds.
+  static step: float = 1.0 / 30.0
 
   fn init(session: Session, key: string? = nil)
     self.super(key)
@@ -28,21 +38,26 @@ export class ScreenOff extends View
     local session = self.session
     local dark = session.screenDark
     local scratch = el.data.scratch
+    local moved = Math.min(dt, ScreenOff.step)
     if session.screenOff then
       if dark < 1.0 then
-        session.screenDark = Math.min(dark + dt / ScreenOff.falls, 1.0)
+        session.screenDark = Math.min(dark + moved / ScreenOff.falls, 1.0)
         el.markNeedsPaint()
       elseif not ((scratch.lightOff as boolean?) ?? false) then
         -- All black: the light off, once.
         scratch.lightOff = true
+        session.darkened()
+        Window.setScreenPower(false)
         System.setScreen(false)
       end
-    else
+    elseif (scratch.lightOff as boolean?) ?? false then
+      -- Woken: this frame, black still, is the one the panel coming on
+      -- holds up.
       scratch.lightOff = false
-      if dark > 0.0 then
-        session.screenDark = Math.max(dark - dt / ScreenOff.rises, 0.0)
-        el.markNeedsPaint()
-      end
+      el.markNeedsPaint()
+    elseif dark > 0.0 then
+      session.screenDark = Math.max(dark - moved / ScreenOff.rises, 0.0)
+      el.markNeedsPaint()
     end
   end
 

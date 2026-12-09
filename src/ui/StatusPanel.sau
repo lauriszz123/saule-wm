@@ -39,8 +39,20 @@ export class StatusPanel extends View
     self.session = session
   end
 
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- What the system says changed: built again, alone.
+  fn tick(el: Element, dt: float) -> nil
+    if System.generation != ((el.data.scratch.generation as integer?) ?? -1) then
+      el.markNeedsBuild()
+    end
+  end
+
   fn body(context: BuildContext) -> View
     local session = self.session
+    context.data().scratch.generation = System.generation
     local asked = session.panel
     if asked == "" then
       asked = StatusPanel.last
@@ -237,14 +249,19 @@ export class StatusPanel extends View
     local clear = fn()
       session.clearHistory(id)
     end
+    local hidden = Session.hidesPreview(false)
+    local said = notice.title
+    if hidden then
+      said = "Notification"
+    end
     local top = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
-      Text(notice.title).font(13.0).foregroundStyle(Palette.text).lineLimit(1).expanded()
+      Text(said).font(13.0).foregroundStyle(Palette.text).lineLimit(1).expanded()
       show(StatusPanel.note(Clock.timeOf(notice.stamp)))
       show(StatusPanel.textButton("×", clear))
     end
     local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 2.0) do
       show(top)
-      if notice.body != "" then
+      if notice.body != "" and not hidden then
         StatusPanel.note(notice.body).lineLimit(3)
       end
     end
