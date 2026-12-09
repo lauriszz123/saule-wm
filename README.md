@@ -10,8 +10,22 @@ decides where they go, draws them with their title bars, and sends keys and
 clicks to the right one.
 
 - server-side decorations
-- tiling (a split tree, i3-style) first, floating later, switchable
-- own protocol on top of Shine's `Compositor`: no Wayland, no X11
+- tiled (a split tree, i3-style) or windowed as on a Mac, switched with
+  Mod+T
+- on a tablet, an iPad's home screen, Dock and gestures ([On a
+  tablet](#on-a-tablet))
+- its own protocol on top of Shine's `Compositor`: no Wayland, no X11
+  (apps made for Linux desktops reach it through saule-linux's Wayland
+  bridge)
+
+It is one of the three repositories Saule Linux is built from, beside
+[saule-linux](https://github.com/lauriszz123/saule-linux) (the system and
+the build) and
+[saule-linux-apps](https://github.com/lauriszz123/saule-linux-apps) (the
+apps); `api/` is the `wmapi` package the apps talk to it with. See
+saule-linux's README, [The
+repositories](https://github.com/lauriszz123/saule-linux#the-repositories),
+for checking them out together.
 
 ## Running
 
@@ -155,6 +169,29 @@ mode and back restores the whole layout.
 What is copied in one app is pasted in another: Shine's display server
 keeps one clipboard for all of them.
 
+## On a tablet
+
+Where `SAULE_FORM` is `tablet`, or the system reads the machine as one
+(saule-linux's `system/src/form.rs`), it is an iPad's:
+
+- the home screen, a grid of the apps, with the Dock along its foot; a
+  swipe down on it brings the search;
+- an app fills the screen, the status bar over its top as frosted glass;
+- the home bar along the foot (`HomeBar`): a swipe up goes home, a slow
+  one or one that stops opens the switcher, a swipe along it goes to the
+  app used before, and a short one brings the Dock up over the app;
+- Split View (left and right, or top and bottom held upright) and Slide
+  Over, from the ••• over an app;
+- Notification Centre pulled down from the bar's left and middle, Control
+  Centre from its right, its modules opening out when held;
+- the on-screen keyboard, up while an app wants typed text;
+- the screen turned with the tablet, read from its accelerometer
+  (`Rotation`; `wmctl rotate` asks for a turn), and a screenshot taken
+  with volume down and the power button.
+
+Apps are told the form as they start (`SAULE_FORM`), and uikit draws them
+at an iPad's sizes.
+
 ## The size of everything
 
 On Saule Linux's own screen everything is drawn at a scale: 1 a pixel to
@@ -250,3 +287,17 @@ them on the kernel command line: `make APPEND="saule.env.SAULE_LOG=debug" run-ne
 
 See phases 4–6 in the Saule Linux
 [ROADMAP](https://github.com/lauriszz123/saule-linux/blob/main/ROADMAP.md).
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome: see
+[CONTRIBUTING.md](CONTRIBUTING.md). Every commit is signed off
+(`git commit -s`).
+
+## License
+
+saule-wm is free software under the GNU General Public License, version 3
+only ([LICENSE](LICENSE)), as all of Saule Linux is: it may be used,
+changed and shared, and whatever is made from it and handed on is under
+the same license, with its source. Copyright © 2026 lauriszz123 and the
+contributors.
