@@ -142,6 +142,7 @@ export class Preferences
       "powerButton = " .. options.powerButton,
       "reduceMotion = " .. tostring(options.reduceMotion),
       "reduceTransparency = " .. tostring(options.reduceTransparency),
+      "increaseContrast = " .. tostring(options.increaseContrast),
       "glassBlur = " .. tostring(options.glassBlur),
       "glassTint = " .. tostring(options.glassTint),
       "lockBlur = " .. tostring(options.lockBlur),
@@ -309,6 +310,8 @@ export class Preferences
         options.animationSpeed = value
       case "textSize" then
         options.textSize = value
+      case "increaseContrast" then
+        options.increaseContrast = value == "true"
       case "clock24" then
         options.clock24 = value == "true"
       case "keyRepeatDelay" then

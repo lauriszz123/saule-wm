@@ -141,9 +141,14 @@ export class WmOptions
   shadowSize: string = "medium"
   animationSpeed: string = "normal"
 
-  -- How large text is, in the window manager and every app: "smaller",
-  -- "default", "larger" or "largest" (wmapi's `SystemLook.textScaleOf`).
-  textSize: string = "default"
+  -- How large text is, in the window manager and every app: a share of
+  -- its own size, one of `SystemLook.textSteps` ("1.5"), or a name it
+  -- once had (`SystemLook.textScaleOf`).
+  textSize: string = "1.0"
+
+  -- Text and the edges of things stand further from what they are on,
+  -- and glass is less see-through (`SystemLook.increaseContrast`).
+  increaseContrast: boolean = false
 
   -- The bar's clock: 24-hour ("14:05") or 12-hour ("2:05 PM").
   clock24: boolean = true

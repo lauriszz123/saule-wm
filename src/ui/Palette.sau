@@ -332,6 +332,16 @@ export class Palette
       Palette.confirmCancel = Color(0.0, 0.0, 0.0, 0.08)
     end
 
+    -- Increase contrast: dim text, titles and outlines nearly as strong
+    -- as text, so that they stand out from glass and from windows.
+    if SystemLook.increaseContrast then
+      Palette.dimText = Palette.dimText.withAlpha(0.92)
+      Palette.titleText = Palette.titleText.withAlpha(1.0)
+      Palette.outline = Palette.outline.withAlpha(0.5)
+      Palette.launcherOutline = Palette.launcherOutline.withAlpha(0.45)
+      Palette.idleButton = Palette.idleButton.withAlpha(0.45)
+    end
+
     -- The glass of the bar and the panels (or what covers them where
     -- there is none), and the windows' title bars.
     if dark then
@@ -464,6 +474,11 @@ export class Palette
     -- slider still runs it from clear to thick.
     if not Palette.dark then
       share = Math.min(0.20 + share * 0.70, 0.90)
+    end
+    -- Increase contrast: the glass thicker, so what is on it stands out
+    -- from what shows through.
+    if SystemLook.increaseContrast then
+      share = Math.max(share, 0.88)
     end
     Palette.barBlur = Palette.glassBlur * 2.0 / 3.0
     Palette.barTint = Color(bar.r, bar.g, bar.b, share * 0.76)

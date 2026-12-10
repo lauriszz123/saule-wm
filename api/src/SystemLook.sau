@@ -44,7 +44,7 @@
 --   warning, danger, link
 
 import shine
-from uikit import AppLoop, Color, Colors, MotionPrefs, TextStyle, Touch
+from uikit import AppLoop, Backdrop, Color, Colors, MotionPrefs, TextStyle, Touch
 from Fonts import Fonts
 
 export class SystemLook
@@ -71,11 +71,19 @@ export class SystemLook
   static motionPace: float = 1.0
 
   -- Settings' Text Size: every size of text (uikit's `Touch.text`) as a
-  -- share of its own, by name: "smaller", "default", "larger" or
-  -- "largest". Set with `useTextSize`.
+  -- share of its own, one of `textSteps`. Set with `useTextSize`.
   static textSize: float = 1.0
 
+  -- The sizes Settings offers, 90% to 200%.
+  static textSteps: table<float> = {0.9, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0}
+
+  -- The share a saved Text Size is: written as one ("1.5"), or by the
+  -- names it once had ("smaller", "default", "larger", "largest").
   static fn textScaleOf(name: string) -> float
+    local share: float? = name as float?
+    if share != nil then
+      return Math.clamp(share!, 0.8, 2.0)
+    end
     match name
       case "smaller" then return 0.9
       case "larger" then return 1.15
@@ -84,22 +92,28 @@ export class SystemLook
     end
   end
 
-  -- The name of the text size `scale` is: the nearest one.
+  -- The step nearest `scale`, as Text Size is saved ("1.15").
   static fn textSizeNamed(scale: float) -> string
-    local best = "default"
-    for name in {"smaller", "default", "larger", "largest"} do
-      if Math.abs(SystemLook.textScaleOf(name) - scale) < Math.abs(SystemLook.textScaleOf(best) - scale) then
-        best = name
+    local best = 1.0
+    for step in SystemLook.textSteps do
+      if Math.abs(step - scale) < Math.abs(best - scale) then
+        best = step
       end
     end
-    return best
+    return tostring(best)
   end
 
   static fn useTextSize(scale: float) -> nil
-    local kept = Math.clamp(scale, 0.8, 1.5)
+    local kept = Math.clamp(scale, 0.8, 2.0)
     SystemLook.textSize = kept
     Touch.chosenText = kept
   end
+
+  -- Settings' "Increase contrast": text, dim text and the edges of
+  -- controls and panels stand further from what they are on, and glass
+  -- covers more of what is behind it (uikit's `Colors.highContrast`).
+  -- Taken by `use`, so set it first.
+  static increaseContrast: boolean = false
 
   static fn useMotion(reduced: boolean, pace: float) -> nil
     SystemLook.reduceMotion = reduced
@@ -108,8 +122,14 @@ export class SystemLook
     MotionPrefs.pace = pace
   end
 
-  -- Settings' "Reduce transparency": panels solid, not frosted glass.
+  -- Settings' "Reduce transparency": panels solid, not frosted glass;
+  -- uikit's glass too (`Backdrop.reduced`), set with `useTransparency`.
   static reduceTransparency: boolean = false
+
+  static fn useTransparency(reduced: boolean) -> nil
+    SystemLook.reduceTransparency = reduced
+    Backdrop.reduced = reduced
+  end
 
   -- A corner `radius` an app was drawn with, as round as the theme and
   -- Appearance make it now: retro nearly square, whatever is chosen.
@@ -274,6 +294,7 @@ export class SystemLook
     local pace: float = 1.0
     local solid: boolean = false
     local size: float = 1.0
+    local contrast: boolean = false
     local highlight: Color? = nil
     local tint: Color? = nil
 
@@ -296,6 +317,8 @@ export class SystemLook
         size = (words[2]! as float?) ?? 1.0
       elseif words[1] == "transparency" and #words >= 2 then
         solid = words[2]! == "reduced"
+      elseif words[1] == "contrast" and #words >= 2 then
+        contrast = words[2]! == "increased"
       elseif (words[1] == "highlight" or words[1] == "tint") and #words >= 4 then
         local r: float? = words[2]! as float?
         local g: float? = words[3]! as float?
@@ -320,12 +343,13 @@ export class SystemLook
 
     SystemLook.highlightWanted = highlight
     SystemLook.tintWanted = tint
+    SystemLook.increaseContrast = contrast
     SystemLook.use(theme, dark, accent ?? Color(0.25, 0.48, 0.90))
     SystemLook.useCorners(corners)
     SystemLook.useFont(font)
     SystemLook.useMotion(still, pace)
     SystemLook.useTextSize(size)
-    SystemLook.reduceTransparency = solid
+    SystemLook.useTransparency(solid)
   end
 
   -- The system's typeface: the font file at `path`, or "" for the one
@@ -424,6 +448,16 @@ export class SystemLook
     Colors.textMuted = SystemLook.dimText
     Colors.primary = deep
     Colors.roundness = SystemLook.corner(8.0) / 8.0
+
+    -- Increase contrast: what is written and drawn, made to stand out
+    -- from the window as it shows on it (opaque where it was faint).
+    Colors.highContrast = SystemLook.increaseContrast
+    if SystemLook.increaseContrast then
+      SystemLook.text = Colors.contrasted(SystemLook.text, SystemLook.window, 12.0)
+      SystemLook.dimText = Colors.contrasted(SystemLook.dimText, SystemLook.window, 7.0)
+      SystemLook.edge = Colors.contrasted(SystemLook.edge, SystemLook.window, 3.0)
+      Colors.raiseContrast()
+    end
   end
 
   -- Each theme, light or dark (`palette` sets them all).
