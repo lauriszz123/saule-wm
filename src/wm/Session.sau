@@ -2029,10 +2029,28 @@ export class Session
         end
       end
     end
+    -- The other apps open, in the order they were opened: the first
+    -- one opened first, the last one last, by the first of each one's
+    -- windows still open.
+    local open: table<Program> = {}
+    local since: table<string, float> = {}
     for program in all do
-      if #self.windowsOf(program.name) > 0 then
-        add(program)
+      local first = -1.0
+      for client in self.windowsOf(program.name) do
+        if first < 0.0 or client.openedAt < first then
+          first = client.openedAt
+        end
       end
+      if first >= 0.0 then
+        since[program.path] = first
+        Table.insert(open, program)
+      end
+    end
+    Table.sort(open, fn(a: Program, b: Program) -> boolean
+      return (since[a.path] ?? 0.0) < (since[b.path] ?? 0.0)
+    end)
+    for program in open do
+      add(program)
     end
     return out
   end
