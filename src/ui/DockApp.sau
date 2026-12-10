@@ -158,9 +158,6 @@ export class DockApp extends View
   -- Dock built again mid-jump (or hidden, and shown again) lands it.
   static jumpFrom: table<string, float> = {}
 
-  -- The most dots under an icon: more windows than this show as many,
-  -- their ends fainter still, as if the row went on.
-  static mostDots: integer = 5
 
   -- A dot for each of `windows`, side by side (`DockDots`).
   static fn dots(windows: integer) -> View
@@ -534,8 +531,8 @@ end
 
 
 -- The dots under a Dock icon, one for each of its app's windows, up to
--- `most`: three or fewer all as strong, more fainter toward the ends, and
--- fainter still with more windows than there are dots. Each comes in
+-- `most`: three or fewer all as strong, more fainter toward the ends;
+-- more windows than that, as many as `most`. Each comes in
 -- growing at the end of the row and goes shrinking, the others sliding
 -- along to keep the row in the middle.
 export class DockDots extends View
@@ -566,9 +563,6 @@ export class DockDots extends View
     local fade = 0.0
     if count > 3 then
       fade = 0.7
-    end
-    if windows > DockDots.most then
-      fade = 1.1
     end
     local middle = ((count + 1) as float) / 2.0
     local off = Math.abs((i as float) - middle) / ((count as float) / 2.0)
