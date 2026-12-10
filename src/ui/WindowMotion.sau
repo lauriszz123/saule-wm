@@ -151,6 +151,11 @@ export class WindowMotion extends View
         -- icon, as one brought back out of it does.
         if client.outOfIcon then
           client.restoredAt = now
+          Session.outOfIcon(
+            client,
+            WindowMotion.dockIcon(client.dockApp, 100.0, 100.0, anyway: true) != nil,
+            WindowMotion.sizes()
+          )
         end
         Repaint.request()
       end

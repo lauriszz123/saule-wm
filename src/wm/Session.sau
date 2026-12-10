@@ -3977,6 +3977,13 @@ export class Session
   -- lower-case name: when. Their next window grows out of the icon.
   anotherAsked: table<string, float> = {}
 
+  -- A window opened out of its Dock icon, as it is first shown: whether
+  -- the icon was found to grow out of, and whether windows change size
+  -- as they move here.
+  static fn outOfIcon(client: Client, icon: boolean, sized: boolean) -> nil
+    Session.log.info("window out of its icon", {id: client.id, app: client.dockApp, icon: icon, sized: sized})
+  end
+
   -- Another of `program`'s windows, from a double click on its Dock
   -- icon, as on a computer: a new one of the app, started anew. Not on
   -- a tablet, where an app runs once.
@@ -3986,7 +3993,10 @@ export class Session
     end
     self.anotherAsked[String.lower(program.name)] = Os.clock()
     self.remember(program)
-    self.launch(program)
+    -- Started without the icon bouncing until it comes: the app is
+    -- running already, and the click's hop says it was heard.
+    Launcher.start(program, {})
+    self.closeLauncher()
   end
 
   -- On a tablet an app runs once, as an iPad's: asked for again, from

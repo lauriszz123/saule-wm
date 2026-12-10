@@ -420,6 +420,7 @@ export class DockApp extends View
             if twice and not session.tablet() then
               scratch.clickedAt = -10.0
               if (scratch.hadWindows as boolean?) ?? false then
+                DockApp.jump(self.program.name)
                 session.openAnother(self.program)
               end
               return true
