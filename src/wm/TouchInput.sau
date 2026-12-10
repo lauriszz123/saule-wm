@@ -1,0 +1,173 @@
+-- The touch keyboard's part of the session: which window it types
+-- into, which layout it shows (`OnScreen`), whether it is up, or a
+-- game's pad is, and the keys that put it away and bring it back.
+
+import shine
+from Client import Client
+from Session import Session
+from OnScreen import OnScreen
+from System import System
+from "wmapi" import TouchLayout
+
+export class TouchInput
+  -- The window the on-screen keyboard types into: the app in front on
+  -- a tablet, the focused window with a mouse.
+  static fn touchClient(session: Session) -> Client?
+    if session.searching or session.ownsKeyboard() then
+      return nil
+    end
+    if session.tablet() then
+      return session.frontClient() ?? session.focused
+    end
+    return session.focused
+  end
+
+  -- What the layouts are remembered by: the app's name, or the window
+  -- manager's own for its fields and the search.
+  static fn touchApp(session: Session) -> string
+    local client = TouchInput.touchClient(session)
+    if client == nil then
+      return "Saule"
+    end
+    return session.appName(client!)
+  end
+
+  -- The on-screen keyboard's layout now: the one the app has
+  -- (`OnScreen.layoutFor`); the window manager's own fields, and the
+  -- search, are typed into with keys, never a game's pad.
+  static fn touchLayout(session: Session) -> TouchLayout
+    local client = TouchInput.touchClient(session)
+    local entry = ""
+    if client != nil then
+      entry = Compositor.app(client!.id)
+    end
+    local layout = OnScreen.layoutFor(TouchInput.touchApp(session), entry)
+    if client == nil and layout.pad() then
+      layout = OnScreen.named(OnScreen.settings.typing) ?? layout
+      if layout.pad() then
+        layout = OnScreen.named("Standard") ?? layout
+      end
+    end
+    if not layout.pad() then
+      OnScreen.shown = layout
+    end
+    return layout
+  end
+
+  -- Whether a game's pad is over the app in front: its layout is a pad,
+  -- and it was asked for, or the app is a game (and Settings has games
+  -- bring theirs), and it was not put away.
+  static fn padShown(session: Session) -> boolean
+    if not session.tabletDevice() or session.locked or session.searching or session.ownsKeyboard() then
+      return false
+    end
+    if session.tablet() and (session.home or session.switcherOpen) then
+      return false
+    end
+    local client = TouchInput.touchClient(session)
+    if client == nil or client!.padAway or not TouchInput.touchLayout(session).pad() then
+      return false
+    end
+    if session.keyboardAsked then
+      return true
+    end
+    if not System.touch or System.pluggedKeyboard or OnScreen.typingOnKeys() then
+      return false
+    end
+    return OnScreen.settings.gamesPad and OnScreen.isGame(Compositor.app(client!.id))
+  end
+
+  -- The 🌐 key: the next layout, for this app from now on.
+  static fn nextTouchLayout(session: Session) -> nil
+    local now = TouchInput.touchLayout(session)
+    local next = OnScreen.after(now.name)
+    OnScreen.remember(TouchInput.touchApp(session), next)
+    local client = TouchInput.touchClient(session)
+    if client != nil then
+      client!.padAway = false
+    end
+    OnScreen.letGoOfModifiers()
+    session.keyboardAsked = true
+    session.keyboardAway = false
+    session.changed = true
+  end
+
+  -- Whether the on-screen keyboard is shown: on a tablet, under an app
+  -- in front that wants text, or asked for; and its layout is keys, not
+  -- a game's pad (`padShown`).
+  static fn showsKeyboard(session: Session) -> boolean
+    if not TouchInput.wantsKeys(session) then
+      return false
+    end
+    return not TouchInput.touchLayout(session).pad()
+  end
+
+  static fn wantsKeys(session: Session) -> boolean
+    if not session.tabletDevice() or not System.touch or System.pluggedKeyboard then
+      return false
+    end
+    -- Typed on a keyboard just now: it stays down unless asked for.
+    if OnScreen.typingOnKeys() and not session.keyboardAsked then
+      return false
+    end
+    -- A tablet used with a mouse: the keyboard comes for a field touched,
+    -- not one clicked, as an iPad's does with a mouse and no keyboard.
+    if not session.tablet() then
+      local client = session.focused
+      if client == nil or session.locked or session.keyboardAway then
+        return false
+      end
+      return client!.wantsText and client!.textTouched
+    end
+    if session.searching then
+      return not session.keyboardAway
+    end
+    if session.home or session.focused == nil then
+      return false
+    end
+    if session.keyboardAsked then
+      return true
+    end
+    local client = session.focused!
+    return client.wantsText and client.textTouched and not session.keyboardAway
+  end
+
+  -- Whether the home bar offers a button for the keyboard: on a tablet,
+  -- with an app in front and the keyboard down, for a Linux app (shown
+  -- through the Wayland bridge, which names its windows' apps: those
+  -- never say when they want text), or an app whose field has it and the
+  -- keyboard was put away. A Saule app's comes by itsession.
+  static fn offersKeyboard(session: Session) -> boolean
+    if not session.tablet() or session.home or session.focused == nil or TouchInput.showsKeyboard(session) or TouchInput.padShown(session) then
+      return false
+    end
+    local client = session.focused!
+    return client.wantsText or Compositor.app(client.id) != ""
+  end
+
+  static fn toggleKeyboard(session: Session) -> nil
+    if TouchInput.showsKeyboard(session) or TouchInput.padShown(session) then
+      TouchInput.hideKeyboard(session)
+    else
+      session.keyboardAsked = true
+      session.keyboardAway = false
+      local client = TouchInput.touchClient(session)
+      if client != nil then
+        client!.padAway = false
+      end
+      session.changed = true
+    end
+  end
+
+  static fn hideKeyboard(session: Session) -> nil
+    -- A game's pad put away stays away for that window until asked for.
+    local client = TouchInput.touchClient(session)
+    if client != nil and TouchInput.padShown(session) then
+      client!.padAway = true
+    end
+    session.keyboardAsked = false
+    session.keyboardAway = true
+    OnScreen.letGoOfModifiers()
+    session.changed = true
+  end
+end

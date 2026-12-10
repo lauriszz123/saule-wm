@@ -23,7 +23,9 @@ export class KeyboardLayer extends View
 
   -- Whether it is shown now.
   static fn wanted(session: Session) -> boolean
-    if not session.tablet() or session.searching or session.keyboardAway then
+    -- A tablet used with a mouse has it for its lock screen's password.
+    local tablet = session.tablet() or (session.tabletDevice() and session.locked)
+    if not tablet or session.searching or session.keyboardAway then
       return false
     end
     return session.ownsKeyboard() and Keyboard.hasTextInput()

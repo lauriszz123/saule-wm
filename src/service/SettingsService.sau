@@ -11,8 +11,8 @@
 
 import shine
 from uikit import Color, Date, Display, Element, Repaint
-from "wmapi" import BarMenu, BarMenuItem, FoundFile, SearchAgent, WmAppEvents, BluetoothDevice, MachineInfo, Presets, SoundOutput, StorageReport, SystemInfo, SystemLook, Fonts, WifiNetwork, WmOptions, WmService, WmSettings
-from wm import Alerts, AppInfo, Hardware, Keymap, Launcher, Layouts, Machine, Pointer, Power, Program, Rotation, Session, Split, System, Zones
+from "wmapi" import PackageUpdate, InstalledApp, BarMenu, BarMenuItem, FoundFile, SearchAgent, WmAppEvents, BluetoothDevice, MachineInfo, Presets, SoundOutput, StorageReport, SystemInfo, SystemLook, Fonts, WifiNetwork, WmOptions, WmService, WmSettings
+from wm import Alerts, AppInfo, Client, Hardware, Keymap, Launcher, Layouts, Machine, Pointer, Power, Program, Rotation, Session, Split, System, Zones
 from ui import Clock, Dock, Palette
 from log import Logger
 from GraphicsCard import GraphicsCard
@@ -456,6 +456,7 @@ export class SettingsService implements WmSettings
     info.managed = System.there
     info.devices = Hardware.devices()
     info.form = System.form
+    info.device = System.device
 
     info.soundCard = System.card
     info.volume = System.volume
@@ -507,8 +508,9 @@ export class SettingsService implements WmSettings
     local outputs: table<SoundOutput> = {}
     for card in System.outputs do
       local output = SoundOutput()
-      output.index = card.index
+      output.id = card.id
       output.name = card.name
+      output.kind = card.kind
       output.chosen = card.chosen
       Table.insert(outputs, output)
     end
@@ -532,6 +534,39 @@ export class SettingsService implements WmSettings
     info.version = System.version
     info.updateState = System.updateState
     info.updateDetail = System.updateDetail
+    info.packagesState = System.packagesState
+    info.packagesDetail = System.packagesDetail
+    info.packagesChecked = System.packagesChecked
+    info.packagesStage = System.packagesStage
+    info.packagesStep = System.packagesStep
+    info.packagesSteps = System.packagesSteps
+    info.packagesNow = System.packagesNow
+    info.packagesPercent = System.packagesPercent
+    info.packagesAllPercent = System.packagesAllPercent
+    local outdated: table<PackageUpdate> = {}
+    for found in System.packageUpdates do
+      local update = PackageUpdate()
+      update.name = found.name
+      update.version = found.version
+      update.newVersion = found.newVersion
+      update.bytes = found.bytes
+      update.what = found.what
+      Table.insert(outdated, update)
+    end
+    info.packageUpdates = outdated
+    local apps: table<InstalledApp> = {}
+    for each in System.installedApps do
+      local app = InstalledApp()
+      app.id = each.id
+      app.name = each.name
+      app.entry = each.entry
+      Table.insert(apps, app)
+    end
+    info.installedApps = apps
+    info.appsState = System.appsState
+    info.appsDetail = System.appsDetail
+    info.appsStep = System.appsStep
+    info.appsSteps = System.appsSteps
 
     info.layoutsOffered = Layouts.offered()
     info.layout = Layouts.code()
@@ -621,8 +656,8 @@ export class SettingsService implements WmSettings
     System.setInputMuted(muted)
   end
 
-  fn setOutput(card: integer)
-    System.setOutput(card)
+  fn setOutput(id: string)
+    System.setOutput(id)
   end
 
   fn bluetooth(action: string, address: string)
@@ -659,6 +694,35 @@ export class SettingsService implements WmSettings
   fn installUpdate(path: string)
     System.installUpdate(path)
     SettingsService.log.info("update asked for", {file: path})
+  end
+
+  fn checkPackages()
+    System.checkPackages()
+  end
+
+  fn installApp(package: string)
+    System.installApp(package)
+    SettingsService.log.info("app asked for", {package: package})
+  end
+
+  fn installAppFile(path: string, password: string)
+    System.installAppFile(path, password)
+    SettingsService.log.info("app file asked for", {path: path})
+  end
+
+  fn removeApp(id: string)
+    System.removeApp(id)
+    SettingsService.log.info("app removal asked for", {id: id})
+  end
+
+  fn openApp(entry: string)
+    Launcher.linuxApps(true)
+    Launcher.openLinux(entry)
+  end
+
+  fn upgradePackages(names: table<string>)
+    System.upgradePackages(names)
+    SettingsService.log.info("program updates asked for", {count: #names})
   end
 
   fn askRestart()
@@ -818,6 +882,17 @@ export class SettingsService implements WmSettings
 
   -- Menus from another process, kept to a sensible size: a dozen menus,
   -- forty items each, their words cut short.
+  fn setMinimumSize(width: float, height: float)
+    local pid, app = self.caller()
+    if pid == 0 then
+      return
+    end
+    Client.want(pid, width, height, self.session.clients, fn(id: integer) -> integer
+      return Compositor.pid(id) ?? 0
+    end)
+    self.session.changed = true
+  end
+
   fn setMenus(menus: table<BarMenu>)
     local pid, app = self.caller()
     if pid == 0 then

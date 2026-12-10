@@ -7,15 +7,20 @@
 --
 --     ╭───────────────────╮
 --     │ ▣ CALENDAR    09:12│   what came while it was locked, newest
---     │ Lunch             │   on top (tapped, all of them)
+--     │ Lunch             │   on top; the older ones are hidden
 --     │ 2 more notifications
 --     ╰───────────────────╯
+--
 --       Swipe up to open
 --         ──────────
 --
--- Swiped down, the notifications for the lock screen come down over it
--- (Settings has which apps' do, and what they say there), and go back up
--- swiped up.
+-- Swiped down on, the notifications for the lock screen (Settings has
+-- which apps' are, and what they say there) open out of the stack into
+-- a list under the time, following the finger: each card slides out
+-- from under the one over it and its words come in (`Fan`, as Notification
+-- Centre's stacks open). Pulled past the end, the list gives a little and
+-- springs back; let go, it springs open or shut with the finger's speed.
+-- Swiped up, it goes back into the stack; the next swipe up opens.
 --
 -- It follows the finger up and, let go of far enough or flicked, goes on
 -- up and away; short of that, it falls back. Without a password, under it
@@ -43,7 +48,7 @@ from Drag import Drag
 from StatusItems import StatusItems
 from TouchKeyboard import TouchKeyboard
 from LockScreen import LockScreen
-from NoticeStack import NoticeStack
+from NoticeStack import NoticeStack, Fan
 
 export class TabletLock extends View
   session: Session
@@ -57,12 +62,20 @@ export class TabletLock extends View
   static letters: table<string> = {"", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"}
   -- How long the dots shake when the passcode was wrong.
   static shakes: float = 0.45
-  -- Which way the finger went on the time: "up" to open, "down" for the
-  -- notifications.
+  -- Which way the finger went on the time: "up" to open, "notices" to
+  -- open or shut the notifications, and how open they were as it went
+  -- down.
   static way: string = ""
-  -- How many notifications the pulled-down list shows, and how wide.
+  static pullFrom: float = 0.0
+  -- How many notifications the list shows, and how wide.
   static shownNotices: integer = 6
   static noticeWidth: float = 420.0
+  -- The notifications' spring: how stiff, and how damped (a little under
+  -- critical, for the slight settle of an iPad's).
+  static stiffness: float = 240.0
+  static damping: float = 27.0
+  -- How far past fully open a pull goes, at the most, as a share.
+  static give: float = 0.28
 
   fn init(session: Session, key: string? = nil)
     self.super(key)
@@ -91,22 +104,11 @@ export class TabletLock extends View
       Flight.note("gesture", String.format("lock let go unseen at %.2f", session.lockLift))
     end
     if session.lockPullHeld and not PointerEvent.primaryHeld then
-      session.letGoNotices(session.lockPull > TabletLock.opens)
+      session.letGoNotices(session.lockPull > 0.5)
     end
-    -- The notifications down, or back up, as the time goes.
+    -- The notifications springing open or shut.
     if not session.lockPullHeld then
-      local target = 0.0
-      if session.lockPullOpen then
-        target = 1.0
-      end
-      local pull = session.lockPull
-      if Math.abs(target - pull) > 0.002 then
-        local step = Math.min(dt, 1.0 / 30.0)
-        session.lockPull = pull + (target - pull) * (1.0 - Math.exp(-step * TabletLock.ease))
-        Repaint.requestMarked()
-      elseif pull != target then
-        session.lockPull = target
-      end
+      TabletLock.spring(session, dt)
     end
     -- Up and away, or back down. Each step asks for the next frame: the
     -- cover is drawn where the step put it (`Motion`), and nothing is
@@ -150,8 +152,7 @@ export class TabletLock extends View
     if #session.lockNotices > 0 then
       newest = session.lockNotices[1].id
     end
-    local pulled = session.lockPull > 0.0 or session.lockPullOpen or session.lockPullHeld
-    page = page .. " " .. #session.lockNotices .. " " .. newest .. " " .. tostring(pulled) .. " " .. Session.noticePreviews
+    page = page .. " " .. #session.lockNotices .. " " .. newest .. " " .. session.lockSeen .. " " .. Session.noticePreviews
     if page != ((el.data.scratch.page as string?) ?? "") then
       el.data.scratch.page = page
       moved = true
@@ -193,14 +194,15 @@ export class TabletLock extends View
     end
     -- The time, over it, as far up as it has gone.
     if session.lockPage == "cover" then
-      -- Kept as a picture (`lazy`), put down further up as it goes.
+      -- Put down further up as it goes; what doesn't change in it is
+      -- kept as pictures (`lazy`).
       Table.insert(layers, Positioned(
         left: 0.0,
         right: 0.0,
         top: 0.0,
         height: high,
         child: Motion(
-          child: TabletLock.cover(session, high).lazy(),
+          child: TabletLock.cover(session, high),
           dy: fn() -> float
             return -session.lockLift * high
           end,
@@ -208,144 +210,249 @@ export class TabletLock extends View
           over: true
         )
       ))
-      -- The notifications pulled down over it.
-      if session.lockPull > 0.0 or session.lockPullOpen or session.lockPullHeld then
-        Table.insert(layers, Positioned(
-          left: 0.0,
-          right: 0.0,
-          top: 0.0,
-          height: high,
-          child: Motion(
-            child: TabletLock.notices(session, high),
-            dy: fn() -> float
-              return (session.lockPull - 1.0) * high
-            end,
-            over: true
-          )
-        ))
-      end
     end
     return ZStack(children: layers)
   end
 
-  -- The notifications for the lock screen, over it blurred, newest
-  -- first; swiped up, they go back up.
+  -- The notifications' spring, a step of `dt`: toward open or shut,
+  -- from the speed the finger left it with. Shut is as far as it goes:
+  -- it settles there without going past.
+  static fn spring(session: Session, dt: float) -> nil
+    local target = 0.0
+    if session.lockPullOpen then
+      target = 1.0
+    end
+    local pull = session.lockPull
+    local speed = session.lockPullSpeed
+    if Math.abs(target - pull) < 0.001 and Math.abs(speed) < 0.01 then
+      if pull != target or speed != 0.0 then
+        session.lockPull = target
+        session.lockPullSpeed = 0.0
+        Repaint.requestMarked()
+      end
+      return
+    end
+    -- In small steps, the same whatever the frame rate; a slow frame
+    -- moves it on by no more than a twentieth of a second's worth.
+    local left = Math.min(dt, 0.05)
+    while left > 0.0 do
+      local h = Math.min(left, 1.0 / 240.0)
+      local pushed = -TabletLock.stiffness * (pull - target) - TabletLock.damping * speed
+      speed = speed + pushed * h
+      pull = pull + speed * h
+      left = left - h
+    end
+    if pull < 0.0 then
+      pull = 0.0
+      speed = 0.0
+    end
+    session.lockPull = pull
+    session.lockPullSpeed = speed
+    Repaint.requestMarked()
+  end
+
+  -- How far a pull of `share` (the finger's way down over the reach)
+  -- opens them: as far as the finger, and past the end, less and less.
+  static fn pulled(share: float) -> float
+    if share <= 1.0 then
+      return Math.max(share, 0.0)
+    end
+    local past = share - 1.0
+    return 1.0 + TabletLock.give * past / (past + 0.5)
+  end
+
+  -- How far down the finger goes to open them all.
+  static fn reach(high: float) -> float
+    return Math.clamp(high * 0.4, 200.0, 360.0)
+  end
+
+  -- The notifications under the time: those that came since it was
+  -- locked as a stack (tapped, it opens), the rest hidden, all of them
+  -- opening out into a list as far as `lockPull` says. Laid out again
+  -- and drawn further along as it moves, not built.
   static fn notices(session: Session, high: float) -> View
     local w, _ = Window.getSize()
     local wide = Math.min(TabletLock.noticeWidth, (w as float) / Window.getScale() - 32.0)
-    local glass = Backdrop(
-      child: Spacer(),
-      blur: Palette.launcherBlur,
-      saturation: Palette.glassSaturation,
-      tint: Color(0.0, 0.0, 0.0, 0.40)
-    )
-    local column: table<View> = {
-      Spacer().frame(height: Palette.barHeight + 16.0),
-      Text(Clock.time(), style: TextStyle(Palette.text, 64.0, Palette.boldFace())),
-      Text(Clock.longToday()).font(18.0).foregroundStyle(Palette.dimText),
-      Spacer().frame(height: 22.0),
-    }
-    if #session.lockNotices == 0 then
-      Table.insert(column, Text("No Notifications").font(17.0).foregroundStyle(Palette.dimText))
-    else
-      local cards: table<View> = {}
-      for i = 1, Math.min(#session.lockNotices, TabletLock.shownNotices) do
-        Table.insert(cards, NoticeStack.notice(session.lockNotices[i], 0, locked: true))
-      end
-      Table.insert(column, VStack(alignment: StackAlignment.Fill, spacing: 10.0, children: cards).frame(width: wide))
-      local more = #session.lockNotices - TabletLock.shownNotices
-      if more > 0 then
-        Table.insert(column, Spacer().frame(height: 10.0))
-        Table.insert(column, Text(tostring(more) .. " more").font(14.0).foregroundStyle(Palette.dimText))
-      end
+    local reach = TabletLock.reach(high)
+    local open = fn() -> float
+      return Math.clamp(session.lockPull, 0.0, 1.0)
     end
-    Table.insert(column, Spacer().expanded())
-    Table.insert(column, Spacer().frame(width: 140.0, height: 5.0).background(Palette.text, radius: 2.5))
-    Table.insert(column, Spacer().frame(height: 10.0))
-    local face = VStack(alignment: StackAlignment.Center, children: column)
-    return Drag(
-      child: ZStack(children: {
-        Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: glass),
-        Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: face),
-      }),
-      onStart: fn(axis: string)
-      end,
-      onMove: fn(dx: float, dy: float)
-        session.pullNotices(1.0 + Math.min(dy, 0.0) / high)
-      end,
-      onEnd: fn(vx: float, vy: float)
-        session.letGoNotices(session.lockPull > 1.0 - TabletLock.opens and vy > -TabletLock.flick)
-        Flight.note("gesture", String.format("lock notices let go at %.2f: %s", session.lockPull, tostring(session.lockPullOpen)))
+    -- Past fully open, the list as a whole goes further down.
+    local past = fn() -> float
+      return Math.max(session.lockPull - 1.0, 0.0) * reach
+    end
+    local fresh = session.lockNew()
+    local notices = session.lockNotices
+
+    if #notices == 0 then
+      local said = Text("No Notifications").font(17.0).foregroundStyle(Palette.dimText)
+      return Motion(child: said.centered(), opacity: fn() -> float
+        return Math.clamp(session.lockPull * 2.0, 0.0, 1.0)
+      end, dy: fn() -> float
+        return (1.0 - open()) * 16.0 + past()
+      end).frame(width: wide)
+    end
+
+    -- The heading comes in as they open.
+    local head = Motion(
+      child: Text("Notification Centre", style: TextStyle(Palette.text, 17.0, Palette.boldFace())).lineLimit(1),
+      opacity: fn() -> float
+        local o = open()
+        return o * o
       end
     )
-  end
-
-  -- What came since it was locked, on the time: the newest, the others
-  -- under it, as an iPad's stack; tapped, all of them come down.
-  static fn fresh(session: Session) -> View
-    local count = session.lockNew()
-    if count == 0 then
-      return Spacer().frame(height: 0.0)
-    end
-    local w, _ = Window.getSize()
-    local wide = Math.min(TabletLock.noticeWidth, (w as float) / Window.getScale() - 32.0)
-    local card = NoticeStack.notice(session.lockNotices[1], count - 1, locked: true)
-    return GestureArea(
-      child: card.frame(width: wide),
-      onTap: fn()
-        session.letGoNotices(true)
+    -- The cards, the newest last so that it is drawn over the others:
+    -- under the top one, only the edges of the next two, their words
+    -- coming in as they slide out.
+    local count = Math.min(#notices, TabletLock.shownNotices)
+    local cards: table<View> = {}
+    local i = count
+    while i >= 1 do
+      local more = 0
+      if i == 1 then
+        more = #notices - 1
       end
-    ).padding(insets: EdgeInsets.only(bottom: 18.0))
+      local ink = fn() -> float
+        return 1.0
+      end
+      local faint = ink
+      if i > 1 then
+        -- Each card's words a little after the one over it: they come in
+        -- one after another, not all at once.
+        local late = 0.12 * ((i - 2) as float)
+        ink = fn() -> float
+          local o = Math.clamp((open() - late) / Math.max(1.0 - late, 0.3), 0.0, 1.0)
+          return o * o * (3.0 - 2.0 * o)
+        end
+        local edge = 1.0 - 0.3 * ((i - 1) as float)
+        if i > 3 then
+          edge = 0.0
+        end
+        faint = fn() -> float
+          local o = open()
+          return edge + (1.0 - edge) * o
+        end
+      end
+      local folding = fn() -> float
+        return 1.0 - open()
+      end
+      Table.insert(cards, Motion(child: NoticeStack.notice(notices[i], more, ink, folding, locked: true), opacity: faint))
+      i -= 1
+    end
+    local items: table<View> = {Fan(head, cards, open)}
+    local hidden = #notices - count
+    if hidden > 0 then
+      Table.insert(items, Motion(
+        child: Text(tostring(hidden) .. " more").font(14.0).foregroundStyle(Palette.dimText).padding(insets: EdgeInsets.only(top: 10.0)),
+        opacity: fn() -> float
+          local o = open()
+          return o * o
+        end
+      ))
+    end
+    local list: View = Motion(
+      child: VStack(alignment: StackAlignment.Center, children: items).frame(width: wide),
+      -- Nothing new: all hidden until pulled.
+      opacity: fn() -> float
+        if fresh > 0 then
+          return 1.0
+        end
+        return Math.clamp(session.lockPull * 3.0, 0.0, 1.0)
+      end,
+      dy: past
+    )
+    if fresh > 0 and not session.lockPullOpen then
+      list = GestureArea(child: list, onTap: fn()
+        session.letGoNotices(true, 2.0)
+      end)
+    end
+    return list
   end
 
-  -- The time and the date over the wallpaper, and the swipe that opens.
+  -- The time and the date over the wallpaper, the notifications under
+  -- them, and the swipe that opens.
   static fn cover(session: Session, high: float) -> View
     local status = HStack(children: {Spacer().expanded(), StatusItems(session, still: true, key: "lockStatus")})
       .frame(height: Palette.barHeight)
       .padding(insets: EdgeInsets.symmetric(horizontal: 12.0))
-    local face = VStack(alignment: StackAlignment.Center) do
+    local time = VStack(alignment: StackAlignment.Center) do
       show(status)
       Spacer().frame(height: 40.0)
       Text(Clock.time()).font(88.0).foregroundStyle(Palette.text)
       Text(Clock.longToday()).font(20.0).foregroundStyle(Palette.text)
-      Spacer().expanded()
-      show(TabletLock.fresh(session))
+    end
+    local foot = VStack(alignment: StackAlignment.Center) do
       Text("Swipe up to open").font(15.0).foregroundStyle(Palette.dimText)
       Spacer().frame(height: 12.0)
       Spacer().frame(width: 140.0, height: 5.0).background(Palette.text, radius: 2.5)
       Spacer().frame(height: 10.0)
     end
-    local drag = Drag(
-      child: Wallpaper(child: face, vignette: true),
+    -- The notifications in what is left between, from the top of it;
+    -- a list too long for it is cut at its foot.
+    local between = VStack(alignment: StackAlignment.Center, children: {
+      TabletLock.notices(session, high),
+      Spacer().expanded(),
+    }).clipped()
+    local face = VStack(alignment: StackAlignment.Fill, children: {
+      time.lazy(),
+      Spacer().frame(height: 28.0),
+      between.expanded(),
+      Spacer().frame(height: 12.0),
+      foot.lazy(),
+    })
+    local fill = fn(view: View) -> View
+      return Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: view)
+    end
+    local reach = TabletLock.reach(high)
+    return Drag(
+      child: ZStack(children: {
+        fill(Wallpaper(child: Spacer(), vignette: true).lazy()),
+        fill(face),
+      }),
       onStart: fn(axis: string)
         TabletLock.way = ""
+        TabletLock.pullFrom = 0.0
+        if session.lockPullOpen then
+          TabletLock.pullFrom = 1.0
+        end
       end,
       onMove: fn(dx: float, dy: float)
-        -- Down first: the notifications, following the finger.
+        -- Down, or up with them open: the notifications, following the
+        -- finger. Up with them shut: open.
         if TabletLock.way == "" then
-          if dy > 0.0 then
-            TabletLock.way = "down"
+          if dy > 0.0 or TabletLock.pullFrom > 0.0 then
+            TabletLock.way = "notices"
           else
             TabletLock.way = "up"
           end
         end
-        if TabletLock.way == "down" then
-          session.pullNotices(dy / high)
+        if TabletLock.way == "notices" then
+          session.pullNotices(TabletLock.pulled(TabletLock.pullFrom + dy / reach))
         else
           session.liftLock(-dy / high)
         end
       end,
       onEnd: fn(vx: float, vy: float)
-        if TabletLock.way == "down" then
-          session.letGoNotices(session.lockPull > TabletLock.opens or vy > TabletLock.flick)
-          Flight.note("gesture", String.format("lock notices let go at %.2f: %s", session.lockPull, tostring(session.lockPullOpen)))
+        if TabletLock.way == "notices" then
+          -- Flicked, the way it went; else as far as it got: past a
+          -- quarter from where it was, it goes on.
+          local open = session.lockPull > TabletLock.opens
+          if TabletLock.pullFrom > 0.0 then
+            open = session.lockPull > 1.0 - TabletLock.opens
+          end
+          if vy > TabletLock.flick then
+            open = true
+          elseif vy < -TabletLock.flick then
+            open = false
+          end
+          session.letGoNotices(open, Math.clamp(vy / reach, -8.0, 8.0))
+          Flight.note("gesture", String.format("lock notices let go at %.2f, %.0f down: %s", session.lockPull, vy, tostring(open)))
           return
         end
         session.letGoLock(session.lockLift > TabletLock.opens or vy < -TabletLock.flick)
         Flight.note("gesture", String.format("lock let go at %.2f, %.0f up: %s", session.lockLift, -vy, tostring(session.lockOpen)))
       end
     )
-    return drag
   end
 
   -- The passcode: the number pad, or the field and the keyboard.

@@ -24,6 +24,7 @@ from Clock import Clock
 from Palette import Palette
 from StatusGlyph import StatusGlyph
 from StatusItems import StatusItems
+from Pulsing import Pulsing
 from StatusPanel import StatusPanel
 from Pull import Pull
 from AppIcon import AppIcon
@@ -612,23 +613,28 @@ export class TabletPanel extends View
 
   -- The connections module's four buttons. `held`: what holding one
   -- does (opening the module out), if anything.
+  -- Wi-Fi's and Bluetooth's are lit as soon as they are switched, and
+  -- breathe until the radio says it is on (or off).
   static fn wifiRound(session: Session, picked: Binding, held: Action?) -> View
-    local on = System.radio == "on"
+    local on = System.wifiOn()
     local kind, level = StatusItems.network()
-    if System.radio == "none" or System.radio == "off" then
+    if not on or System.radio != "on" then
       kind = "wifi"
       level = 3
     end
-    return TabletPanel.roundHeld(kind, level, on, Palette.accent, System.radio != "none", fn()
+    local round = TabletPanel.roundHeld(kind, level, on, Palette.accent, System.radio != "none", fn()
       System.setRadio(not on)
       picked.set("")
       session.refresh()
     end, held)
+    return TabletPanel.turning(session, round, fn() -> boolean
+      return System.wifiTurning() != ""
+    end)
   end
 
   static fn blueRound(session: Session, held: Action?) -> View
-    local on = System.bluetooth == "on"
-    return TabletPanel.roundHeld("bluetooth", 0, on, Palette.accent, System.bluetooth != "none", fn()
+    local on = System.blueOn()
+    local round = TabletPanel.roundHeld("bluetooth", 0, on, Palette.accent, System.bluetooth != "none", fn()
       if on then
         System.askBluetooth("off", "")
       else
@@ -636,6 +642,21 @@ export class TabletPanel extends View
       end
       session.refresh()
     end, held)
+    return TabletPanel.turning(session, round, fn() -> boolean
+      return System.blueTurning() != ""
+    end)
+  end
+
+  -- "Turning On…" on a radio's card, breathing as its button does.
+  static fn turningNote(session: Session, said: string, busy: fn() -> boolean) -> View
+    return TabletPanel.turning(session, StatusPanel.note(said), busy)
+  end
+
+  -- `view` breathing while `busy`; built again when it is done.
+  static fn turning(session: Session, view: View, busy: fn() -> boolean) -> View
+    return Pulsing(view, busy, fn()
+      session.refresh()
+    end)
   end
 
   static fn muteRound(session: Session, held: Action?) -> View
@@ -689,6 +710,8 @@ export class TabletPanel extends View
     local wifiSaid = "Not Connected"
     if System.radio == "none" then
       wifiSaid = "Not Available"
+    elseif System.wifiTurning() != "" then
+      wifiSaid = System.turningSaid(System.wifiTurning())
     elseif System.radio == "off" then
       wifiSaid = "Off"
     elseif System.wifi == "joining" then
@@ -699,6 +722,8 @@ export class TabletPanel extends View
     local blueSaid = "On"
     if System.bluetooth == "none" then
       blueSaid = "Not Available"
+    elseif System.blueTurning() != "" then
+      blueSaid = System.turningSaid(System.blueTurning())
     elseif System.bluetooth == "off" then
       blueSaid = "Off"
     else
@@ -803,7 +828,7 @@ export class TabletPanel extends View
 
   -- Wi-Fi: its switch, and the networks in range to join one.
   static fn wifiCard(session: Session, picked: Binding) -> View
-    local on = System.radio == "on"
+    local on = System.wifiOn()
     local switch: View? = nil
     if System.radio != "none" then
       switch = Toggle(value: on, onChanged: fn(next: boolean)
@@ -815,6 +840,10 @@ export class TabletPanel extends View
     local rows: table<View> = {}
     if System.radio == "none" then
       Table.insert(rows, StatusPanel.note("This computer has no Wi-Fi."))
+    elseif System.wifiTurning() != "" then
+      Table.insert(rows, TabletPanel.turningNote(session, System.turningSaid(System.wifiTurning()), fn() -> boolean
+        return System.wifiTurning() != ""
+      end))
     elseif not on then
       Table.insert(rows, StatusPanel.note("Wi-Fi is off."))
     else
@@ -834,7 +863,7 @@ export class TabletPanel extends View
   -- connects a paired device, or lets go of a connected one, or pairs one
   -- found.
   static fn bluetoothCard(session: Session) -> View
-    local on = System.bluetooth == "on"
+    local on = System.blueOn()
     local switch: View? = nil
     if System.bluetooth != "none" then
       switch = Toggle(value: on, onChanged: fn(next: boolean)
@@ -849,6 +878,10 @@ export class TabletPanel extends View
     local rows: table<View> = {}
     if System.bluetooth == "none" then
       Table.insert(rows, StatusPanel.note("This computer has no Bluetooth."))
+    elseif System.blueTurning() != "" then
+      Table.insert(rows, TabletPanel.turningNote(session, System.turningSaid(System.blueTurning()), fn() -> boolean
+        return System.blueTurning() != ""
+      end))
     elseif not on then
       Table.insert(rows, StatusPanel.note("Bluetooth is off."))
     else
@@ -939,16 +972,17 @@ export class TabletPanel extends View
       for output in System.outputs do
         if listed < ControlCards.outputs then
           listed += 1
-          local index = output.index
+          local id = output.id
           local chosen = output.chosen
           local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+            StatusGlyph(TabletPanel.outputGlyph(output.kind), 3, Palette.text).frame(width: 20.0, height: 20.0)
             Text(output.name).font(16.0).foregroundStyle(Palette.text).lineLimit(1).expanded()
             if chosen then
               Text("✓").font(16.0).foregroundStyle(Palette.accent)
             end
           end
           Table.insert(rows, Pressable(row.frame(height: 36.0), onTap: fn()
-            System.setOutput(index)
+            System.setOutput(id)
             session.refresh()
           end, shrink: 0.97, radius: 10.0))
         end
@@ -958,6 +992,15 @@ export class TabletPanel extends View
     Table.insert(rows, TabletPanel.rule())
     Table.insert(rows, TabletPanel.settingsRow(session, "Sound Settings", "Sound"))
     return VStack(alignment: StackAlignment.Fill, spacing: 10.0, children: rows)
+  end
+
+  -- The picture beside an output of `kind` (`SoundCard.kind`).
+  static fn outputGlyph(kind: string) -> string
+    match kind
+      case "headphones" then return "headphones"
+      case "bluetooth" then return "bluetooth"
+      case _ then return "sound"
+    end
   end
 
   -- The screen: one large slider, light or dark.

@@ -79,10 +79,14 @@ export class StatusBar extends View
       end
       AppButton(session)
       BarMenus(session)
-      if Palette.menuBarTitle then
-        Text(title).font(13.0).foregroundStyle(Palette.dimText).lineLimit(1)
+      -- The title has the room the menus left and no more, cut short
+      -- with an ellipsis: a long one (a web page's) had pushed the clock,
+      -- the battery and the volume off the bar.
+      if Palette.menuBarTitle and title != "" then
+        Text(title).font(13.0).foregroundStyle(Palette.dimText).lineLimit(1).expanded()
+      else
+        Spacer()
       end
-      Spacer()
       StatusItems(session)
       StatusBar.clock(session)
     end

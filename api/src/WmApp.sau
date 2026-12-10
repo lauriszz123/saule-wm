@@ -82,6 +82,22 @@ export class WmApp
     end
   end
 
+  -- The smallest the app's windows can be made and still be laid out as
+  -- they should, in points, as a Mac's window has it: they are not made
+  -- smaller, by a drag or by the keys. An app that does not say has the
+  -- system's (300 by 200).
+  static fn minimumSize(width: float, height: float) -> nil
+    local wm = WmApp.connected()
+    if wm == nil then
+      return
+    end
+    try
+      wm!.setMinimumSize(width, height)
+    catch e: Error
+      WmApp.wm = nil
+    end
+  end
+
   -- What to do when the app is asked for again while it runs, with the
   -- arguments it would have been started with (`WmAppEvents.opened`):
   -- on a tablet an app runs once, and a file opened from elsewhere, or

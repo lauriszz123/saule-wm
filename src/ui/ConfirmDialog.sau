@@ -9,6 +9,7 @@ from uikit import *
 from wm import Session
 from Palette import Palette
 from SunLogo import SunLogo
+from AppIcon import AppIcon
 
 export class ConfirmDialog extends View
   session: Session
@@ -41,6 +42,13 @@ export class ConfirmDialog extends View
       case "power" then
         title = "Turn Off"
         question = "Turn off this tablet, or restart it?"
+      case "removeApp" then
+        local name = "this app"
+        if session.removing != nil then
+          name = "“" .. session.removing!.name .. "”"
+        end
+        title = "Delete"
+        question = "Delete " .. name .. "? Deleting this app also removes what it needs that nothing else uses."
       case _ then nil
     end
 
@@ -73,7 +81,11 @@ export class ConfirmDialog extends View
     local heading = Text(title).font(15.0).foregroundStyle(Palette.text)
     local text = Text(question).font(12.0).foregroundStyle(Palette.dimText)
     local said = text.multilineTextAlignment(TextAlign.Center).lineLimit(3)
-    local logo = SunLogo(Palette.text).frame(width: 46.0, height: 46.0)
+    -- An app to delete shows its own icon, as an iPad's question does.
+    local logo: View = SunLogo(Palette.text).frame(width: 46.0, height: 46.0)
+    if asked == "removeApp" and session.removing != nil then
+      logo = AppIcon(session.removing!.name).frame(width: 52.0, height: 52.0)
+    end
     local items: table<View> = {
       logo.centered(),
       Spacer().frame(height: 4.0),

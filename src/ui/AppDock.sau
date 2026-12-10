@@ -24,7 +24,7 @@
 
 import shine
 from uikit import *
-from wm import Session
+from wm import Session, TouchInput
 from Palette import Palette
 from Dock import Dock
 from HomeBar import HomeBar
@@ -127,7 +127,7 @@ export class AppDock extends View
     if not AppDock.present(session) or session.fullscreenClient() == nil then
       return false
     end
-    return not (session.showsKeyboard() and session.keyboardUp)
+    return not (TouchInput.showsKeyboard(session) and session.keyboardUp)
   end
 
   -- Built always, on the home screen too: away, its Dock is kept below

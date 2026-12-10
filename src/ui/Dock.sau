@@ -74,6 +74,73 @@ export class Dock extends View
     self.session = session
   end
 
+  -- After the line, the apps open that are not kept here: the
+  -- `recentMost` used last, as an iPad's Dock shows, in the order they
+  -- are always in, so that an icon does not move as another app is
+  -- used.
+  static recentMost: integer = 3
+
+  static fn recents(session: Session) -> table<Program>
+    local open: table<Program> = {}
+    for program in session.dockPrograms() do
+      if not session.inDock(String.lower(program.name)) then
+        Table.insert(open, program)
+      end
+    end
+    if #open <= Dock.recentMost then
+      return open
+    end
+    local last: table<string, float> = {}
+    local times: table<float> = {}
+    for program in open do
+      local latest = -1.0
+      for client in session.windowsOf(program.name) do
+        latest = Math.max(latest, client.focusedAt)
+      end
+      last[program.path] = latest
+      Table.insert(times, latest)
+    end
+    Table.sort(times, fn(a: float, b: float) -> boolean
+      return a > b
+    end)
+    local least = times[Dock.recentMost]!
+    local out: table<Program> = {}
+    for program in open do
+      if #out < Dock.recentMost and (last[program.path] ?? -1.0) >= least then
+        Table.insert(out, program)
+      end
+    end
+    return out
+  end
+
+  -- An icon's size, as the Dock is now on this screen: `Dock.icon`, or
+  -- smaller so that all its icons fit across the screen with room at
+  -- each side, as an iPad's Dock shrinks as it fills. The Dock stays as
+  -- tall; the icons are smaller in it.
+  static fn iconNow(session: Session) -> float
+    local wide, _ = Window.getSize()
+    local width = (wide as float) / Window.getScale()
+    local kept = 0
+    for program in session.dockPrograms() do
+      if session.inDock(String.lower(program.name)) then
+        kept += 1
+      end
+    end
+    local recent = #Dock.recents(session)
+    local count = kept + recent
+    if width <= 0.0 or count == 0 then
+      return Dock.icon
+    end
+    local lines = 0
+    if kept > 0 and recent > 0 then
+      lines = 1
+    end
+    -- Its inset (12 a side), a line and its room (17), the gaps (8),
+    -- and 16 points of screen at each side.
+    local room = width - 32.0 - 24.0 - (lines as float) * 17.0 - ((count - 1) as float) * 8.0
+    return Math.clamp(room / (count as float), 28.0, Dock.icon)
+  end
+
   -- Whether there is anything to stand in it: an app to open, or a
   -- window that was minimised. With neither it is not drawn at all, and
   -- the windows have its strip: the apps of a system started from a
@@ -91,7 +158,7 @@ export class Dock extends View
   -- and its size. Built again only when this changes (`Memo`).
   static fn stamp(session: Session) -> string
     local parts: table<string> = {
-      tostring(Dock.icon),
+      tostring(Dock.iconNow(session)),
       tostring(Dock.intoApp),
       tostring(session.tablet()),
       session.dockDragging,
@@ -121,7 +188,8 @@ export class Dock extends View
     -- The apps kept here, then after a line those open that are not, as
     -- an iPad's recent apps: an app kept here and open is not there
     -- twice, its dot says it is open.
-    local open: table<Program> = {}
+    local open = Dock.recents(session)
+    local size = Dock.iconNow(session)
     local place = 0
     -- Room opening for an icon carried over it from the home screen
     -- (`Session.dockOffer`): before the app kept at `dockGapAt`, or after
@@ -136,30 +204,28 @@ export class Dock extends View
     for program in session.dockPrograms() do
       if session.inDock(String.lower(program.name)) then
         place += 1
-        local app = Dock.app(session, program, place)
+        local app = Dock.app(session, program, place, size)
         if gapAt == place then
           app = DockGap(session, app, true, key: "gap")
         elseif gapAt == kept + 1 and place == kept then
           app = DockGap(session, app, false, key: "gap")
         end
         Table.insert(items, app)
-      else
-        Table.insert(open, program)
       end
     end
     if #open > 0 then
       if #items > 0 then
-        Table.insert(items, Dock.divider())
+        Table.insert(items, Dock.divider(size))
       end
       for program in open do
         place += 1
-        Table.insert(items, Dock.app(session, program, place))
+        Table.insert(items, Dock.app(session, program, place, size))
       end
     end
 
     local kept = session.minimised()
     if #kept > 0 and not Dock.intoApp then
-      Table.insert(items, Dock.divider())
+      Table.insert(items, Dock.divider(Dock.icon))
       for client in kept do
         Table.insert(items, Dock.window(session, client))
       end
@@ -210,16 +276,16 @@ export class Dock extends View
 
   -- The line between the apps kept and those only open, and before the
   -- windows minimised.
-  static fn divider() -> View
-    local line = Spacer().frame(width: 1.0, height: Dock.icon).background(Palette.launcherOutline)
+  static fn divider(size: float) -> View
+    local line = Spacer().frame(width: 1.0, height: size).background(Palette.launcherOutline)
     return line.padding(insets: EdgeInsets.symmetric(horizontal: 4.0))
   end
 
   -- One app: its icon, and a dot under it while it has a window (see
   -- `DockApp`, which also has its menu and its dragging), `place` along
   -- the Dock.
-  static fn app(session: Session, program: Program, place: integer) -> View
-    return DockApp(session, program, Dock.icon, place, key: "app:" .. program.path)
+  static fn app(session: Session, program: Program, place: integer, size: float) -> View
+    return DockApp(session, program, size, place, key: "app:" .. program.path)
   end
 
   -- One minimised window: its app's icon, a little smaller, and the

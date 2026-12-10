@@ -24,3 +24,5 @@ export from Power import *
 export from Rotation import *
 export from Alerts import *
 export from Flight import *
+export from OnScreen import *
+export from TouchInput import *

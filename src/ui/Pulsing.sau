@@ -1,0 +1,56 @@
+-- What it holds, breathing (drawn fainter and back, over `period`
+-- seconds) while `busy` says so: a switch turned that has yet to take,
+-- as a radio coming on in Control Centre. It is drawn fainter and
+-- stronger as it is painted (`Motion`), and built for none of it. When
+-- it stops, `done` is told, for what shows it to be built again.
+
+from uikit import *
+
+export class Pulsing extends View
+  child: View
+  busy: fn() -> boolean
+  done: Action
+
+  static period: float = 1.2
+  -- How faint it gets at the faintest.
+  static faintest: float = 0.45
+
+  fn init(child: View, busy: fn() -> boolean, done: Action, key: string? = nil)
+    self.super(key)
+    self.child = claimed(child) ?? child
+    self.busy = busy
+    self.done = done
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Each frame while busy, the next one asked for; the moment it is no
+  -- longer, `done`.
+  fn tick(el: Element, dt: float) -> nil
+    local now: fn() -> boolean = self.busy
+    local busy = now()
+    if busy then
+      Repaint.requestMarked()
+    end
+    local was = (el.data.scratch.busy as boolean?) ?? busy
+    el.data.scratch.busy = busy
+    if was and not busy then
+      local done: Action = self.done
+      done()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local busy = self.busy
+    return Motion(child: self.child, opacity: fn() -> float
+      local now: fn() -> boolean = busy
+      if not now() then
+        return 1.0
+      end
+      local wave = 0.5 + 0.5 * Math.cos(Os.clock() * 2.0 * Math.pi / Pulsing.period)
+      return Pulsing.faintest + (1.0 - Pulsing.faintest) * wave
+    end)
+  end
+end

@@ -1,0 +1,16 @@
+-- A program installed (one of pkg's packages) that has a newer version
+-- to download, as Software Update lists them.
+
+export class PackageUpdate
+  -- The package's name: what it is asked for by.
+  name: string = ""
+  -- The version installed, and the newer one. No version installed: a
+  -- package the programs installed need and don't have, installed with
+  -- any of the updates, whichever are chosen.
+  version: string = ""
+  newVersion: string = ""
+  -- How much there is to download, in bytes.
+  bytes: integer = 0
+  -- What it is, as the archive says.
+  what: string = ""
+end

@@ -1,7 +1,7 @@
 -- The window manager as a uikit app: one window, the whole screen.
 
 from uikit import *
-from wm import Session
+from wm import Launcher, Session
 from ui import Desktop, Recorder
 from service import Recents, SettingsService
 from log import Logger
@@ -15,6 +15,10 @@ export class WindowManagerApp extends App
     self.apps = apps
     Logger("wm").info("starting", {apps: #apps, saule: Saule.full})
     self.session = Session()
+    local session = self.session
+    Launcher.opening = fn() -> table<string>
+      return Desktop.firstWindow(session)
+    end
     SettingsService.publish(self.session)
     Recents.start(self.session)
     Recorder.start(self.session)

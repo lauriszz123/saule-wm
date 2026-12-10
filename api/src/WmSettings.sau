@@ -80,10 +80,10 @@ export extern interface WmSettings
   fn setPassword(old: string, new: string)
 
   -- Sound beyond the volume: the microphone's level and switch, and
-  -- which card plays.
+  -- where it plays (`SoundOutput.id`).
   fn setInputVolume(volume: integer)
   fn setInputMuted(muted: boolean)
-  fn setOutput(card: integer)
+  fn setOutput(id: string)
 
   -- Bluetooth: `action` is "on", "off", "scan", or with a device's
   -- address "pair", "connect", "disconnect" or "forget".
@@ -93,6 +93,22 @@ export extern interface WmSettings
   -- in Downloads. It is checked to be the system maker's before
   -- anything is written; how it goes is `MachineInfo.updateState`.
   fn installUpdate(path: string)
+
+  -- Look on the internet for newer versions of the programs installed;
+  -- and install those of them named in `names`. How it goes is
+  -- `MachineInfo.packagesState`, what was found `packageUpdates`.
+  fn checkPackages()
+  fn upgradePackages(names: table<string>)
+
+  -- Install an app: an Ubuntu package by its name, or a downloaded
+  -- `.deb` or AppImage by its path, with the person's password (a file
+  -- can put anything anywhere, as a Mac asks); remove one installed either way
+  -- (`InstalledApp.id`); open one. How it goes is
+  -- `MachineInfo.appsState`.
+  fn installApp(package: string)
+  fn installAppFile(path: string, password: string)
+  fn removeApp(id: string)
+  fn openApp(entry: string)
 
   -- Restart the computer, asking first as the sun's menu does.
   fn askRestart()
@@ -138,6 +154,10 @@ export extern interface WmSettings
   -- whenever they change (an item comes or goes, or is ticked, or can
   -- no longer be chosen); none to have only the app's own menu.
   fn setMenus(menus: table<BarMenu>)
+
+  -- The smallest the app's windows can be made and still be laid out as
+  -- they should, in points: the window manager makes none smaller.
+  fn setMinimumSize(width: float, height: float)
 
   -- The search agent offering itself (`SearchAgent`): taken from the
   -- process the system started for it, and from no other.

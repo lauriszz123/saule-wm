@@ -1,0 +1,12 @@
+-- An app installed from the App Store or from a file (an Ubuntu package
+-- or an AppImage): one app, whatever it came as, opened by the Linux apps
+-- bridge from its desktop entry.
+
+export class InstalledApp
+  -- What it is asked for by: `deb:PACKAGE` or `appimage:NAME`.
+  id: string = ""
+  -- Its name, as its desktop entry says.
+  name: string = ""
+  -- Its desktop entry: the file's name without `.desktop`.
+  entry: string = ""
+end

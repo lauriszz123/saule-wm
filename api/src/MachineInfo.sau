@@ -11,6 +11,8 @@ from InputDevice import InputDevice
 from WifiNetwork import WifiNetwork
 from SoundOutput import SoundOutput
 from BluetoothDevice import BluetoothDevice
+from PackageUpdate import PackageUpdate
+from InstalledApp import InstalledApp
 
 export class MachineInfo
   -- Whether anything answers for the computer at all: on Saule Linux.
@@ -58,6 +60,34 @@ export class MachineInfo
   updateState: string = "idle"
   updateDetail: string = ""
 
+  -- The programs installed, kept up to date from the internet: looking
+  -- for newer versions or installing them ("idle", "checking",
+  -- "installing" or "failed", with what went wrong), when it last
+  -- looked (Unix seconds, 0 for never), and what it found.
+  packagesState: string = "idle"
+  packagesDetail: string = ""
+  packagesChecked: integer = 0
+  packageUpdates: table<PackageUpdate> = {}
+  -- While installing them: the stage ("preparing", "downloading",
+  -- "installing" or "finishing"), which of how many, the one being
+  -- installed, and how far it and all of them are, in percent.
+  packagesStage: string = ""
+  packagesStep: integer = 0
+  packagesSteps: integer = 0
+  packagesNow: string = ""
+  packagesPercent: integer = 0
+  packagesAllPercent: integer = 0
+
+  -- The apps installed (`InstalledApp`), and installing or removing one:
+  -- "idle", "installing" or "removing" with the app's id after it (an
+  -- app from a file: `file:PATH`), or "failed" with what went wrong;
+  -- while installing, the package of how many.
+  installedApps: table<InstalledApp> = {}
+  appsState: string = "idle"
+  appsDetail: string = ""
+  appsStep: integer = 0
+  appsSteps: integer = 0
+
   -- The screen's backlight: whether there is one to set, and how bright
   -- from 0 to 100.
   backlight: boolean = false
@@ -95,10 +125,12 @@ export class MachineInfo
   powerSaving: boolean = false
 
   -- What the computer is used as now: "tablet" (touched, its apps
-  -- filling the screen, no keyboard plugged in) or "laptop" (a keyboard
-  -- and a pointer, windows). It changes as a keyboard is plugged in or
-  -- taken out.
+  -- filling the screen) or "laptop" (a pointer, windows). A tablet is
+  -- used as a laptop while a mouse or touchpad is plugged in.
   form: string = "laptop"
+  -- What the machine itself is: "tablet" or "computer", whatever it is
+  -- used as. A tablet's buttons and Auto-Lock stay a tablet's.
+  device: string = "computer"
 
   -- The computer's name and the time zone it is in ("Europe/Vilnius"),
   -- and whether they are kept anywhere: without a disk they aren't, and
@@ -129,6 +161,12 @@ export class MachineInfo
   -- bar and a pointer are not for it.
   fn tablet() -> boolean
     return self.form == "tablet"
+  end
+
+  -- Whether the machine is a tablet, used as one or with a mouse: its
+  -- power button, Auto-Lock and name are a tablet's.
+  fn tabletDevice() -> boolean
+    return self.device == "tablet"
   end
 
   -- Whether there is a device of `kind`.

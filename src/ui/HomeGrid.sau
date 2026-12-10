@@ -264,15 +264,13 @@ export class HomeGrid extends View
       return 0
     end
     local kept = 0
-    local open = 0
     for program in session.dockPrograms() do
       if session.inDock(String.lower(program.name)) then
         kept += 1
-      else
-        open += 1
       end
     end
-    local slot = Dock.icon + 8.0
+    local open = #Dock.recents(session)
+    local slot = Dock.iconNow(session) + 8.0
     local wide = ((kept + open) as float) * slot - 8.0 + 24.0
     if open > 0 and kept > 0 then
       wide += 17.0
@@ -438,7 +436,14 @@ export class HomeGrid extends View
           if hit != nil then
             finger.down = false
             data.dragging = false
-            session.showOnHome(String.lower(hit!.name), false)
+            -- An app installed from the App Store or a file is deleted,
+            -- once asked; the others are only taken off.
+            local installed = session.installedApp(hit!)
+            if installed != nil then
+              session.askRemoveApp(installed!)
+            else
+              session.showOnHome(String.lower(hit!.name), false)
+            end
             el.markNeedsBuild()
             return true
           end

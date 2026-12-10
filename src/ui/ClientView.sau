@@ -279,7 +279,17 @@ export class ClientView extends View
         end
         self.node.requestFocus()
         data.pressed = true
-        self.client.touchedAt = Os.clock()
+        -- A finger's, not a mouse's click: with a mouse plugged into a
+        -- tablet a field clicked is typed into with keys.
+        if Mouse.isTouch() then
+          self.client.touchedAt = Os.clock()
+        end
+        -- Pressed where it went down: the frame's move, told first, is
+        -- where the pointer is by now, and a finger already on its way
+        -- would press further along (a drag losing its start, a tap off
+        -- its mark).
+        local s = Display.scale()
+        Compositor.sendPointer(id, x * s, y * s)
         Compositor.sendButton(id, event.button, true)
         return true
 
@@ -288,7 +298,9 @@ export class ClientView extends View
           return false
         end
         data.pressed = false
-        self.client.touchedAt = Os.clock()
+        if Mouse.isTouch() then
+          self.client.touchedAt = Os.clock()
+        end
         Compositor.sendButton(id, event.button, false)
         return true
 

@@ -307,11 +307,13 @@ export class StatusPanel extends View
       local head = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
         show(StatusPanel.title("Wi-Fi"))
         Spacer()
-        Toggle(value: System.radio == "on", onChanged: switched)
+        Toggle(value: System.wifiOn(), onChanged: switched)
       end
       Table.insert(rows, head)
 
-      if System.radio == "on" then
+      if System.wifiTurning() != "" then
+        Table.insert(rows, StatusPanel.note(System.turningSaid(System.wifiTurning())))
+      elseif System.radio == "on" then
         for row in StatusPanel.wifi(session, picked) do
           Table.insert(rows, row)
         end

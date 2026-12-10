@@ -16,6 +16,7 @@
 --               and the bolt springs in, as an iPhone's does
 --   "lock"      a padlock: a network that wants a password
 --   "bluetooth" the rune
+--   "headphones" a band over two ear cups
 --   "moon"      a crescent: Do Not Disturb
 --   "keyboard"  a keyboard's outline with rows of keys
 --   "appearance" a circle, half filled: light or dark
@@ -107,6 +108,7 @@ export class StatusGlyph extends View
       case "lowPower" then self.battery(x, y, w, h, false, 0.0)
       case "brightness" then self.sun(x, y, w, h)
       case "bluetooth" then self.rune(x, y, w, h)
+      case "headphones" then self.headphones(x, y, w, h)
       case "moon" then self.moon(x, y, w, h)
       case "keyboard" then self.keys(x, y, w, h)
       case "appearance" then self.halves(x, y, w, h)
@@ -414,6 +416,21 @@ export class StatusGlyph extends View
     Graphics.line(cx + reach, top + s * 0.21, cx - reach, top + s * 0.63)
     Graphics.line(cx, foot, cx + reach, foot - s * 0.21)
     Graphics.line(cx + reach, foot - s * 0.21, cx - reach, foot - s * 0.63)
+  end
+
+  -- Headphones: the band over the head, and a cup at each end of it.
+  local fn headphones(x: float, y: float, w: float, h: float) -> nil
+    local s = Math.min(w, h)
+    local cx = x + w / 2.0
+    local cy = y + h / 2.0 + s * 0.04
+    local r = s * 0.34
+    self.ink(true)
+    Graphics.setLineWidth(Math.max(s * 0.08, 1.2))
+    Graphics.arc("line", cx, cy, r, -Math.pi, 0.0, "open")
+    local cup = s * 0.16
+    local tall = s * 0.30
+    Graphics.rectangle("fill", cx - r - cup * 0.5, cy, cup, tall, 2.0, 2.0)
+    Graphics.rectangle("fill", cx + r - cup * 0.5, cy, cup, tall, 2.0, 2.0)
   end
 
   -- An open angle, pointing right (`side` 1) or left (-1), half as wide

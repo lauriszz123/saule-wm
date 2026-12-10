@@ -1,191 +1,238 @@
 -- The on-screen keyboard: shown on a tablet along the foot of the screen
 -- while the app in front wants typed text (it said so: a text field has
--- the keyboard) or the keyboard button in the status bar asked for it.
--- Its keys go to that app: characters as typed text, the rest (delete,
--- return, tab) as keys, the way a keyboard's would; or, while the home
--- screen's search is open, into the search.
+-- the keyboard) or the keyboard button asked for it. Its keys are the
+-- layout's the app has (`Session.touchLayout`, Settings' `TouchLayouts`):
+-- characters go to the app as typed text, the rest as keys, the way a
+-- keyboard's would; or, while the home screen's search is open, into the
+-- search; or into a field of the window manager's own.
 --
--- Three pages, as an iPad's: letters (with shift), and numbers and
--- symbols, two pages of them.
+-- As an iPad's: a key is pressed where the finger lifts (it can slide to
+-- another first), a letter held offers its accents (slide to one, lift),
+-- Delete and the arrows held go on, Shift pressed twice is Caps Lock, two
+-- spaces are a full stop, and after one the next letter is a capital.
+--
+-- The keys are drawn here, on the glass, not built one by one: a layout
+-- changes as a page is turned, and building sixty keys a time was slow on
+-- a tablet.
 
 import shine
 from uikit import *
-from wm import Session
+from wm import Session, OnScreen, TouchInput
+from "wmapi" import TouchLayout, TouchKey, TouchFrame, TouchPage
 from Palette import Palette
-from Pressable import Pressable
 
 export class TouchKeyboard extends View
   session: Session
-
-  -- The page shown: "letters", "numbers" or "symbols"; and whether the
-  -- next letter is a capital (`shift`, once) or every one is (`caps`).
-  static local page: string = "letters"
-  static local shift: boolean = false
-  static local caps: boolean = false
-
-  -- How tall a row of keys is, the gap between keys, and the room round
-  -- the keyboard.
-  static rowHeight: float = 46.0
-  static gap: float = 6.0
-  static inset: float = 6.0
-
-  static local letters: table<table<string>> = {
-    {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p"},
-    {"a", "s", "d", "f", "g", "h", "j", "k", "l"},
-    {"z", "x", "c", "v", "b", "n", "m"},
-  }
-  static local numbers: table<table<string>> = {
-    {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"},
-    {"-", "/", ":", ";", "(", ")", "€", "&", "@", "\""},
-    {".", ",", "?", "!", "'"},
-  }
-  static local symbols: table<table<string>> = {
-    {"[", "]", "{", "}", "#", "%", "^", "*", "+", "="},
-    {"_", "\\", "|", "~", "<", ">", "$", "£", "¥", "•"},
-    {".", ",", "?", "!", "'"},
-  }
-
-  -- The keyboard's whole height: four rows and the room round them.
-  static fn height() -> float
-    return 4.0 * TouchKeyboard.rowHeight + 5.0 * TouchKeyboard.gap
-  end
 
   fn init(session: Session, key: string? = nil)
     self.super(key)
     self.session = session
   end
 
+  -- The keyboard's whole height: its layout's rows and the room round
+  -- them.
+  static fn height() -> float
+    if OnScreen.shown != nil then
+      return OnScreen.shown!.tall()
+    end
+    return 4.0 * 46.0 + 3.0 * TouchLayout.gap + 2.0 * TouchLayout.inset
+  end
+
   fn body(context: BuildContext) -> View
-    local session = self.session
-    local refresh = context.state("shown", 0)
-    local again = fn()
-      refresh.set(refresh.int(0) + 1)
-    end
-    local rows = TouchKeyboard.letters
-    if TouchKeyboard.page == "numbers" then
-      rows = TouchKeyboard.numbers
-    elseif TouchKeyboard.page == "symbols" then
-      rows = TouchKeyboard.symbols
-    end
-    local upper = TouchKeyboard.shift or TouchKeyboard.caps
-
-    local lines: table<View> = {}
-    for i = 1, #rows do
-      local keys: table<View> = {}
-      -- The third row has the page's own key at the left and delete at
-      -- the right.
-      if i == 3 then
-        if TouchKeyboard.page == "letters" then
-          local label = "⇧"
-          if TouchKeyboard.caps then
-            label = "⇪"
-          end
-          Table.insert(keys, TouchKeyboard.wide(label, 14, upper, fn()
-            if TouchKeyboard.shift then
-              TouchKeyboard.caps = not TouchKeyboard.caps
-              TouchKeyboard.shift = false
-            else
-              TouchKeyboard.shift = not TouchKeyboard.caps
-              TouchKeyboard.caps = false
-            end
-            again()
-          end))
-        else
-          local other = "#+="
-          if TouchKeyboard.page == "symbols" then
-            other = "123"
-          end
-          Table.insert(keys, TouchKeyboard.wide(other, 14, false, fn()
-            if TouchKeyboard.page == "numbers" then
-              TouchKeyboard.page = "symbols"
-            else
-              TouchKeyboard.page = "numbers"
-            end
-            again()
-          end))
-        end
-      end
-      for character in rows[i] do
-        local shown = character
-        if upper then
-          shown = String.upper(character)
-        end
-        Table.insert(keys, TouchKeyboard.key(shown, 10, false, fn()
-          TouchKeyboard.typeText(session, shown)
-          if TouchKeyboard.shift then
-            TouchKeyboard.shift = false
-            again()
-          end
-        end))
-      end
-      if i == 3 then
-        Table.insert(keys, TouchKeyboard.wide("⌫", 14, false, fn()
-          TouchKeyboard.press(session, "backspace")
-        end))
-      end
-      Table.insert(lines, HStack(spacing: TouchKeyboard.gap, children: keys).frame(height: TouchKeyboard.rowHeight))
-    end
-
-    -- The bottom row: the other page, the space bar, return, and the key
-    -- that puts the keyboard away.
-    local pageLabel = "123"
-    if TouchKeyboard.page != "letters" then
-      pageLabel = "ABC"
-    end
-    -- Return says what it does where it does something else: in the
-    -- search, it opens the first thing found.
-    local enter = "return"
-    if session.searching then
-      enter = "search"
-    end
-    local bottom = HStack(spacing: TouchKeyboard.gap) do
-      TouchKeyboard.wide(pageLabel, 16, false, fn()
-        if TouchKeyboard.page == "letters" then
-          TouchKeyboard.page = "numbers"
-        else
-          TouchKeyboard.page = "letters"
-        end
-        again()
-      end)
-      TouchKeyboard.wide("space", 60, false, fn()
-        TouchKeyboard.typeText(session, " ")
-      end)
-      TouchKeyboard.wide(enter, 20, false, fn()
-        TouchKeyboard.press(session, "return")
-      end)
-      TouchKeyboard.wide("⌨︎↓", 14, false, fn()
-        session.hideKeyboard()
-      end)
-    end
-    Table.insert(lines, bottom.frame(height: TouchKeyboard.rowHeight))
-
-    local stack = VStack(alignment: StackAlignment.Fill, spacing: TouchKeyboard.gap, children: lines)
     -- Frosted glass, as an iPad's keyboard: what is behind it shows
     -- through blurred.
     return Backdrop(
-      child: stack.padding(TouchKeyboard.inset),
+      child: TouchKeys(self.session, key: "keys"),
       blur: Palette.launcherBlur,
       saturation: Palette.glassSaturation,
       tint: Palette.keyboardGlass
     )
   end
 
-  -- A key `weight` tenths as wide as a letter's, `lit` drawn as held.
-  static fn key(label: string, weight: integer, lit: boolean, tapped: Action) -> View
-    -- Letters lighter than the keys that do something else, as an iPad's.
-    local face = Palette.keyLetter
-    if weight != 10 then
-      face = Palette.keyOther
+  -- ---- what keys do ------------------------------------------------
+
+  -- How long a key is held before it offers its accents, or goes on, and
+  -- how often it goes on then; how soon a second Shift is Caps Lock, and
+  -- a second space a full stop.
+  static held: float = 0.45
+  static again: float = 0.07
+  static twice: float = 0.35
+
+  static local shiftAt: float = -100.0
+  static local spaceAt: float = -100.0
+  -- The last two characters typed: a full stop and a space make the next
+  -- letter a capital; a letter and two spaces, a full stop.
+  static local typed: string = ""
+  -- A macro's steps still to come, and when the next is due.
+  static local steps: table<string> = {}
+  static local stepAt: float = 0.0
+
+  -- `key` of `layout` tapped: done.
+  static fn act(session: Session, key: TouchKey, layout: TouchLayout) -> nil
+    local value = key.value()
+    match key.kind()
+      case "text" then TouchKeyboard.typeKey(session, key)
+      case "key" then TouchKeyboard.tap(session, value)
+      case "keys" then TouchKeyboard.chord(session, String.split(value, "+"))
+      case "macro" then
+        TouchKeyboard.steps = TouchKeyboard.split(value)
+        TouchKeyboard.stepAt = 0.0
+      case "shift" then
+        local now = Os.clock()
+        if OnScreen.caps then
+          OnScreen.caps = false
+          OnScreen.shift = false
+        elseif OnScreen.shift and now - TouchKeyboard.shiftAt < TouchKeyboard.twice then
+          OnScreen.caps = true
+          OnScreen.shift = false
+        else
+          OnScreen.shift = not OnScreen.shift
+        end
+        TouchKeyboard.shiftAt = now
+      case "mod" then
+        match value
+          case "ctrl" then OnScreen.ctrl = not OnScreen.ctrl
+          case "alt" then OnScreen.alt = not OnScreen.alt
+          case "super" then OnScreen.win = not OnScreen.win
+          case _ then nil
+        end
+      case "page" then OnScreen.turnTo(layout, value)
+      case "next" then TouchInput.nextTouchLayout(session)
+      case "hide" then TouchInput.hideKeyboard(session)
+      case _ then nil
     end
-    if lit then
-      face = Palette.accent
-    end
-    local text = Text(label).font(18.0).foregroundStyle(Palette.text).centered()
-    return Pressable(text.background(face, 6.0), onTap: tapped, shrink: 0.96, radius: 6.0).expanded(weight: weight)
   end
 
-  static fn wide(label: string, weight: integer, lit: boolean, tapped: Action) -> View
-    return TouchKeyboard.key(label, weight, lit, tapped)
+  -- A character key: typed, a capital with Shift, or with Ctrl or Alt
+  -- held, that key with them (Ctrl and C, copying).
+  static local fn typeKey(session: Session, key: TouchKey) -> nil
+    local upper = OnScreen.shift or OnScreen.caps
+    local text = key.typed(upper)
+    if OnScreen.modded() and String.len(key.value()) == 1 then
+      TouchKeyboard.chord(session, {String.lower(key.value())})
+      return
+    end
+    -- Two spaces after a word: a full stop and a space, as an iPad's.
+    local now = Os.clock()
+    if text == " " and String.ends(TouchKeyboard.typed, " ") and now - TouchKeyboard.spaceAt < TouchKeyboard.twice and String.len(TouchKeyboard.typed) >= 2 then
+      local before = String.sub(TouchKeyboard.typed, -2, -2)
+      if before != " " and before != "." then
+        TouchKeyboard.tap(session, "backspace")
+        text = ". "
+      end
+    end
+    if text == " " then
+      TouchKeyboard.spaceAt = now
+    end
+    TouchKeyboard.typeText(session, text)
+    TouchKeyboard.typed = String.sub(TouchKeyboard.typed .. text, -3)
+    if OnScreen.shift then
+      OnScreen.shift = false
+    end
+    -- A sentence ended: the next letter a capital.
+    local last = TouchKeyboard.typed
+    if String.ends(last, ". ") or String.ends(last, "! ") or String.ends(last, "? ") then
+      OnScreen.shift = not OnScreen.caps and key.kind() == "text" and OnScreen.pageOf != "" and OnScreen.page == "letters"
+    end
+  end
+
+  -- The key called `name` pressed and let go of, with the modifiers held
+  -- for it.
+  static fn tap(session: Session, name: string) -> nil
+    if OnScreen.modded() then
+      TouchKeyboard.chord(session, {name})
+      return
+    end
+    TouchKeyboard.press(session, name)
+  end
+
+  -- Keys pressed together: each down in turn, the modifiers held for
+  -- the next key with them, and all let go of the other way round.
+  static fn chord(session: Session, names: table<string>) -> nil
+    local all: table<string> = {}
+    if OnScreen.ctrl then
+      Table.insert(all, "lctrl")
+    end
+    if OnScreen.alt then
+      Table.insert(all, "lalt")
+    end
+    if OnScreen.win then
+      Table.insert(all, "lwin")
+    end
+    for name in names do
+      Table.insert(all, TouchKeyboard.keyName(String.trim(name)))
+    end
+    OnScreen.letGoOfModifiers()
+    for name in all do
+      TouchKeyboard.keyTo(session, name, true)
+    end
+    for i = #all, 1, -1 do
+      TouchKeyboard.keyTo(session, all[i]!, false)
+    end
+  end
+
+  -- What a key is called by the apps: a layout says ctrl, alt, shift and
+  -- super for the left ones.
+  static fn keyName(name: string) -> string
+    match String.lower(name)
+      case "ctrl" then return "lctrl"
+      case "alt" then return "lalt"
+      case "shift" then return "lshift"
+      case "super" then return "lwin"
+      case "win" then return "lwin"
+      case "cmd" then return "lwin"
+      case "enter" then return "return"
+      case "esc" then return "escape"
+      case _ then return String.lower(name)
+    end
+  end
+
+  -- A macro's steps: between commas, a comma in one as \,.
+  static local fn split(value: string) -> table<string>
+    local out: table<string> = {}
+    local step = ""
+    local i = 1
+    local n = String.len(value)
+    while i <= n do
+      local c = String.sub(value, i, i)
+      if c == "\\" and i < n and String.sub(value, i + 1, i + 1) == "," then
+        step ..= ","
+        i += 2
+        continue
+      end
+      if c == "," then
+        Table.insert(out, String.trim(step))
+        step = ""
+      else
+        step ..= c
+      end
+      i += 1
+    end
+    if String.trim(step) != "" then
+      Table.insert(out, String.trim(step))
+    end
+    return out
+  end
+
+  -- Each frame: a macro's next step, when it is due.
+  static fn step(session: Session) -> nil
+    while #TouchKeyboard.steps > 0 and Os.clock() >= TouchKeyboard.stepAt do
+      local step = Table.remove(TouchKeyboard.steps, 1) ?? ""
+      local colon = String.indexOf(step, ":")
+      local kind = step
+      local value = ""
+      if colon != nil then
+        kind = String.sub(step, 1, colon! - 1)
+        value = String.sub(step, colon! + 1)
+      end
+      match kind
+        case "text" then TouchKeyboard.typeText(session, value)
+        case "key" then TouchKeyboard.press(session, TouchKeyboard.keyName(value))
+        case "keys" then TouchKeyboard.chord(session, String.split(value, "+"))
+        case "wait" then TouchKeyboard.stepAt = Os.clock() + Math.clamp((value as float?) ?? 100.0, 0.0, 5000.0) / 1000.0
+        case _ then TouchKeyboard.typeText(session, step)
+      end
+    end
   end
 
   -- `text` typed into the app in front.
@@ -197,33 +244,352 @@ export class TouchKeyboard extends View
     -- A field of the window manager's own (a network's password, the
     -- lock screen's): typed into here.
     if session.ownsKeyboard() then
+      OnScreen.sentAt = Os.clock()
       Keyboard.typeText(text)
       return
     end
-    local focused = session.focused
-    if focused != nil then
-      Compositor.sendText(focused!.id, text)
+    local client = TouchInput.touchClient(session)
+    if client != nil then
+      Compositor.sendText(client!.id, text)
     end
   end
 
   -- The key called `name` pressed and let go of in the app in front.
   static fn press(session: Session, name: string) -> nil
+    if session.searching or session.ownsKeyboard() then
+      TouchKeyboard.keyTo(session, name, true)
+      return
+    end
+    TouchKeyboard.keyTo(session, name, true)
+    TouchKeyboard.keyTo(session, name, false)
+  end
+
+  -- The key called `name` down or let go of, in the app in front (the
+  -- search and the window manager's own fields have it pressed, down).
+  static fn keyTo(session: Session, name: string, down: boolean) -> nil
     if session.searching then
-      if name == "backspace" then
+      if down and name == "backspace" then
         session.eraseSearch()
-      elseif name == "return" then
+      elseif down and name == "return" then
         session.submitSearch()
       end
       return
     end
     if session.ownsKeyboard() then
-      Keyboard.pressKey(name)
+      if down then
+        OnScreen.sentAt = Os.clock()
+        Keyboard.pressKey(name)
+      end
       return
     end
-    local focused = session.focused
-    if focused != nil then
-      Compositor.sendKey(focused!.id, name, true, false, false, false)
-      Compositor.sendKey(focused!.id, name, false, false, false, false)
+    local client = TouchInput.touchClient(session)
+    if client != nil then
+      Compositor.sendKey(client!.id, name, down, false, false, false)
     end
+  end
+
+  -- Whether a key held goes on, as a keyboard's does: Delete, the
+  -- arrows, and Space.
+  static fn repeats(key: TouchKey) -> boolean
+    local value = key.value()
+    if key.kind() == "key" then
+      return value == "backspace" or value == "delete" or value == "left" or value == "right" or value == "up" or value == "down"
+    end
+    return false
+  end
+end
+
+-- The keys themselves, drawn, and touched.
+export class TouchKeys extends View
+  session: Session
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  -- The layout and page shown, and their keys' boxes at this size.
+  local fn shown(el: Element) -> table<TouchFrame>
+    local layout = TouchInput.touchLayout(self.session)
+    local name = OnScreen.pageIn(layout)
+    local page = layout.page(name)
+    local scratch = el.data.scratch
+    local stamp = layout.name .. "|" .. name .. "|" .. tostring(el.size.width) .. "|" .. tostring(#page.rows)
+    if (scratch.stamp as string?) != stamp then
+      scratch.stamp = stamp
+      scratch.frames = layout.frames(page, el.size.width, el.size.height)
+      scratch.pressed = nil
+      scratch.more = nil
+    end
+    return (scratch.frames as table<TouchFrame>?) ?? {}
+  end
+
+  -- The key at (x, y): the one there, or the nearest in that row (a
+  -- finger between two keys presses one).
+  local fn at(frames: table<TouchFrame>, x: float, y: float) -> integer?
+    local best: integer? = nil
+    local bestBy = 1.0e9
+    for i = 1, #frames do
+      local f = frames[i]!
+      if f.contains(x, y) then
+        return i
+      end
+      if y >= f.top - TouchLayout.gap and y < f.top + f.height + TouchLayout.gap then
+        local by = Math.abs(x - (f.left + f.width / 2.0))
+        if by < bestBy then
+          bestBy = by
+          best = i
+        end
+      end
+    end
+    return best
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local scratch = el.data.scratch
+    local frames = self.shown(el)
+    -- What the keys look like: a page turned, Shift, a modifier.
+    local look = OnScreen.page .. tostring(OnScreen.shift) .. tostring(OnScreen.caps) .. tostring(OnScreen.ctrl) .. tostring(OnScreen.alt) .. tostring(OnScreen.win) .. ((scratch.stamp as string?) ?? "")
+    if (scratch.look as string?) != look then
+      scratch.look = look
+      el.markNeedsPaint()
+    end
+    TouchKeyboard.step(self.session)
+    local pressed = scratch.pressed as integer?
+    if pressed == nil or pressed! > #frames then
+      return
+    end
+    local key = frames[pressed!]!.key
+    local held = Os.clock() - ((scratch.pressedAt as float?) ?? Os.clock())
+    if held < TouchKeyboard.held then
+      return
+    end
+    -- Held: its accents offered, or it goes on.
+    if key.more != "" and scratch.more == nil then
+      scratch.more = String.split(key.more, " ")
+      scratch.chosen = 1
+      el.markNeedsPaint()
+    elseif TouchKeyboard.repeats(key) and Os.clock() >= ((scratch.nextAt as float?) ?? 0.0) then
+      scratch.nextAt = Os.clock() + TouchKeyboard.again
+      TouchKeyboard.tap(self.session, key.value())
+    end
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local scratch = el.data.scratch
+    local frames = self.shown(el)
+    local lx = x
+    local ly = y
+    match event.kind
+      case PointerKind.Down then
+        if not inside then
+          return false
+        end
+        local i = self.at(frames, lx, ly)
+        scratch.pressed = i
+        scratch.pressedAt = Os.clock()
+        scratch.nextAt = Os.clock() + TouchKeyboard.held
+        scratch.more = nil
+        if i != nil then
+          local key = frames[i!]!.key
+          -- Delete and the arrows act as they go down, and go on held.
+          if TouchKeyboard.repeats(key) then
+            TouchKeyboard.tap(self.session, key.value())
+          end
+        end
+        el.markNeedsPaint()
+        return true
+      case PointerKind.Move then
+        if scratch.pressed == nil then
+          return inside
+        end
+        local more = scratch.more as table<string>?
+        if more != nil then
+          scratch.chosen = self.choiceAt(el, frames, more!, lx)
+        else
+          local i = self.at(frames, lx, ly)
+          if i != nil and i != (scratch.pressed as integer?) then
+            local was = frames[(scratch.pressed as integer?) ?? 1]!.key
+            -- A key that acted as it went down does not slide.
+            if not TouchKeyboard.repeats(was) then
+              scratch.pressed = i
+              scratch.pressedAt = Os.clock()
+            end
+          end
+        end
+        el.markNeedsPaint()
+        return true
+      case PointerKind.Up then
+        local pressed = scratch.pressed as integer?
+        if pressed == nil then
+          return inside
+        end
+        scratch.pressed = nil
+        local more = scratch.more as table<string>?
+        scratch.more = nil
+        el.markNeedsPaint()
+        if pressed! > #frames then
+          return true
+        end
+        local key = frames[pressed!]!.key
+        if more != nil then
+          local chosen = more![(scratch.chosen as integer?) ?? 1] ?? ""
+          if chosen != "" then
+            local upper = OnScreen.shift or OnScreen.caps
+            if upper then
+              chosen = String.upper(chosen)
+            end
+            TouchKeyboard.typeText(self.session, chosen)
+            if OnScreen.shift then
+              OnScreen.shift = false
+            end
+          end
+          return true
+        end
+        if not TouchKeyboard.repeats(key) then
+          TouchKeyboard.act(self.session, key, TouchInput.touchLayout(self.session))
+        end
+        return true
+      case _ then return inside
+    end
+  end
+
+  -- Which accent the finger is over, along the strip above the key.
+  local fn choiceAt(el: Element, frames: table<TouchFrame>, more: table<string>, x: float) -> integer
+    local strip = self.strip(el, frames, #more)
+    if strip == nil then
+      return 1
+    end
+    local left = strip![1]!
+    local each = strip![3]! / ((#more) as float)
+    return Math.clamp(Math.floor((x - left) / each) + 1, 1, #more)
+  end
+
+  -- The accents' strip: its left, top, width and height, over the key
+  -- held, inside the keyboard.
+  local fn strip(el: Element, frames: table<TouchFrame>, n: integer) -> table<float>?
+    local pressed = el.data.scratch.pressed as integer?
+    if pressed == nil or pressed! > #frames then
+      return nil
+    end
+    local f = frames[pressed!]!
+    local each = Math.max(f.width, 34.0)
+    local wide = each * (n as float)
+    local left = Math.clamp(f.left, 4.0, el.size.width - wide - 4.0)
+    local high = f.height
+    local top = Math.max(f.top - high - 4.0, 0.0)
+    return {left, top, wide, high}
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local scratch = el.data.scratch
+    local frames = self.shown(el)
+    local pressed = scratch.pressed as integer?
+    local upper = OnScreen.shift or OnScreen.caps
+    for i = 1, #frames do
+      local f = frames[i]!
+      local key = f.key
+      local face = Palette.keyLetter
+      if key.special() then
+        face = Palette.keyOther
+      end
+      local kind = key.kind()
+      local lit = (kind == "shift" and upper) or (kind == "mod" and ((key.value() == "ctrl" and OnScreen.ctrl) or (key.value() == "alt" and OnScreen.alt) or (key.value() == "super" and OnScreen.win)))
+      if lit then
+        face = Palette.accent
+      end
+      if pressed == i then
+        face = Color(face.r, face.g, face.b, Math.min(face.a + 0.25, 1.0))
+      end
+      Graphics.setColor(face.r, face.g, face.b, face.a)
+      Graphics.rectangle("fill", x + f.left, y + f.top, f.width, f.height, 6.0)
+      local label = key.shown(upper)
+      if kind == "shift" and OnScreen.caps then
+        label = "⇪"
+      end
+      local size = 18.0
+      if String.len(label) > 2 and kind != "text" then
+        size = 14.0
+      end
+      TouchKeys.label(label, x + f.left + f.width / 2.0, y + f.top + f.height / 2.0, size, Palette.text)
+    end
+    -- The key pressed, bigger, over it, as a phone's (not where there is
+    -- no room above it).
+    if pressed != nil and pressed! <= #frames and scratch.more == nil then
+      local f = frames[pressed!]!
+      if f.key.kind() == "text" and f.key.value() != " " and f.top >= f.height then
+        local bx = x + f.left - 6.0
+        local by = y + f.top - f.height - 8.0
+        Graphics.setColor(Palette.keyBubble.r, Palette.keyBubble.g, Palette.keyBubble.b, 1.0)
+        Graphics.rectangle("fill", bx, by, f.width + 12.0, f.height + 8.0, 8.0)
+        TouchKeys.label(f.key.shown(upper), bx + (f.width + 12.0) / 2.0, by + (f.height + 8.0) / 2.0, 26.0, Palette.text)
+      end
+    end
+    -- A letter held: its accents, the one under the finger lit.
+    local more = scratch.more as table<string>?
+    if more != nil then
+      local strip = self.strip(el, frames, #more!)
+      if strip != nil then
+        local left = x + strip![1]!
+        local top = y + strip![2]!
+        local wide = strip![3]!
+        local high = strip![4]!
+        local each = wide / ((#more!) as float)
+        Graphics.setColor(Palette.keyBubble.r, Palette.keyBubble.g, Palette.keyBubble.b, 1.0)
+        Graphics.rectangle("fill", left - 4.0, top - 4.0, wide + 8.0, high + 8.0, 8.0)
+        local chosen = (scratch.chosen as integer?) ?? 1
+        for i = 1, #more! do
+          local cx = left + each * ((i - 1) as float)
+          if i == chosen then
+            Graphics.setColor(Palette.accent.r, Palette.accent.g, Palette.accent.b, 1.0)
+            Graphics.rectangle("fill", cx + 2.0, top + 2.0, each - 4.0, high - 4.0, 6.0)
+          end
+          local letter = more![i]!
+          if upper then
+            letter = String.upper(letter)
+          end
+          TouchKeys.label(letter, cx + each / 2.0, top + high / 2.0, 20.0, Palette.text)
+        end
+      end
+    end
+  end
+
+  -- A globe of radius `r` round (cx, cy): its outline, a meridian and
+  -- the equator, as the key that changes the layout shows.
+  static fn globe(cx: float, cy: float, r: float, color: Color) -> nil
+    Graphics.setColor(color.r, color.g, color.b, color.a)
+    Graphics.setLineWidth(1.5)
+    Graphics.circle("line", cx, cy, r)
+    Graphics.ellipse("line", cx, cy, r * 0.45, r)
+    Graphics.line(cx - r, cy, cx + r, cy)
+    Graphics.line(cx, cy - r, cx, cy + r)
+  end
+
+  -- `text` drawn with its middle at (cx, cy).
+  static fn label(text: string, cx: float, cy: float, size: float, color: Color) -> nil
+    if text == "" then
+      return
+    end
+    -- The globe, drawn: the system's fonts have no emoji.
+    if text == "🌐" then
+      TouchKeys.globe(cx, cy, size * 0.5, color)
+      return
+    end
+    local style = TextStyle(color, size)
+    local measured = style.measure(text)
+    style.apply()
+    local scale = Display.scale()
+    Graphics.push()
+    Graphics.scale(1.0 / scale, 1.0 / scale)
+    Graphics.print(text, (cx - measured.width / 2.0) * scale, (cy - measured.height / 2.0) * scale)
+    Graphics.pop()
   end
 end

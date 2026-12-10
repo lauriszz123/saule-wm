@@ -14,7 +14,7 @@ from Workspace import Workspace
 from Keymap import Keymap
 from Machine import Machine
 from Setup import Setup
-from System import System
+from System import System, LinuxApp
 from Layouts import Layouts
 from AppInfo import AppInfo, Notice
 from "wmapi" import BarMenu, FoundFile, SearchAgent, WmAppEvents
@@ -94,25 +94,32 @@ export class Session
   dimmed: boolean
   dimLevel: float
 
-  -- How bright the backlight was before it was turned down for that, -1
-  -- when it isn't; what it was last asked to be, and when.
-  brightBefore: integer
-  brightAsked: integer
-  brightAskedAt: float
+  -- How much of the chosen brightness the battery leaves the light (see
+  -- `Power`): 1 plugged in.
+  batteryLight: float
 
-  -- How long the dimming takes to come down, and to lift, in seconds; no
-  -- backlight is turned lower than `dimmest`, which can still be read;
-  -- and it is asked for a new brightness no more often than this, in
-  -- seconds, each asking being a file for the system to read.
+  -- The share of the chosen brightness the system was last told the
+  -- light has (`syncLight`), and when.
+  lightTold: integer
+  lightToldAt: float
+
+  -- How long the dimming takes to come down, and to lift, in seconds;
+  -- and the system is told a new share no more often than this, in
+  -- seconds, each telling being a file for it to read.
   static dimFalls: float = 1.5
   static dimLifts: float = 0.35
-  static dimmest: integer = 5
   static dimEvery: float = 0.04
 
   -- Windowed: every window its own size, dragged about and overlapping,
   -- as on a Mac. Not windowed: tiled. Switching moves the windows there
-  -- are (see `setWindowed`).
+  -- are (see `setWindowed`). As chosen: a tablet's apps fill the screen
+  -- whatever it says (see `floats`).
   windowed: boolean
+
+  -- How the windows are arranged now: floating (true) or tiled. Follows
+  -- `floats`, as the choice changes and as a keyboard turns a tablet
+  -- into a laptop and back (see `followForm`).
+  arrangedWindowed: boolean
 
   -- The Dock is shown along the foot of the screen.
   dock: boolean
@@ -339,23 +346,28 @@ export class Session
 
   -- The notifications for the lock screen, newest first, as many as
   -- `mostKept`: those after `lockSeen` (a `Notice.id`) came since it was
-  -- locked, and it says so. Swiped down on, it shows them all, as far
-  -- down as `lockPull` (0 to 1: by the finger while `lockPullHeld`, else
-  -- eased toward `lockPullOpen`).
+  -- locked, and show as a stack under the time; the rest are hidden.
+  -- Swiped down on, all of them open out of the stack into a list, as
+  -- far as `lockPull` says (0 to 1, a little over 1 pulled past the end:
+  -- by the finger while `lockPullHeld`, else sprung toward
+  -- `lockPullOpen` from `lockPullSpeed`, in shares a second).
   lockNotices: table<Notice> = {}
   lockSeen: integer = 0
   lockPull: float = 0.0
   lockPullHeld: boolean = false
   lockPullOpen: boolean = false
+  lockPullSpeed: float = 0.0
 
   fn pullNotices(share: float) -> nil
     self.lockPullHeld = true
-    self.lockPull = Math.clamp(share, 0.0, 1.0)
+    self.lockPull = Math.clamp(share, 0.0, 1.5)
+    self.lockPullSpeed = 0.0
   end
 
-  fn letGoNotices(open: boolean) -> nil
+  fn letGoNotices(open: boolean, speed: float = 0.0) -> nil
     self.lockPullHeld = false
     self.lockPullOpen = open
+    self.lockPullSpeed = speed
   end
 
   -- How many notifications came since the screen was locked.
@@ -428,7 +440,7 @@ export class Session
   static step: integer = 6
 
   -- Something the screen shows changed, apart from the apps' pixels.
-  local changed: boolean
+  changed: boolean
 
   -- The windows on the workspace shown that have a new picture since
   -- `takeFramed` was last asked, by id.
@@ -471,11 +483,12 @@ export class Session
     self.dimBlur = true
     self.dimmed = false
     self.dimLevel = 0.0
-    self.brightBefore = -1
-    self.brightAsked = -1
-    self.brightAskedAt = 0.0
+    self.batteryLight = 1.0
+    self.lightTold = -1
+    self.lightToldAt = 0.0
     self.hudAt = 0.0
-    self.windowed = false
+    self.windowed = true
+    self.arrangedWindowed = false
     self.dock = true
     self.scale = 0.0
     self.scaleTold = 0.0
@@ -553,56 +566,9 @@ export class Session
   keyboardLift: float = 0.0
   keyboardUp: boolean = false
 
-  -- Whether the on-screen keyboard is shown: on a tablet, under an app
-  -- in front that wants text, or asked for.
-  fn showsKeyboard() -> boolean
-    if not self.tablet() then
-      return false
-    end
-    if self.searching then
-      return not self.keyboardAway
-    end
-    if self.home or self.focused == nil then
-      return false
-    end
-    if self.keyboardAsked then
-      return true
-    end
-    local client = self.focused!
-    return client.wantsText and client.textTouched and not self.keyboardAway
-  end
-
   -- How soon after a touch an app's asking for text is a field tapped.
   static textTouch: float = 1.0
 
-  -- Whether the home bar offers a button for the keyboard: on a tablet,
-  -- with an app in front and the keyboard down, for a Linux app (shown
-  -- through the Wayland bridge, which names its windows' apps: those
-  -- never say when they want text), or an app whose field has it and the
-  -- keyboard was put away. A Saule app's comes by itself.
-  fn offersKeyboard() -> boolean
-    if not self.tablet() or self.home or self.focused == nil or self.showsKeyboard() then
-      return false
-    end
-    local client = self.focused!
-    return client.wantsText or Compositor.app(client.id) != ""
-  end
-
-  fn toggleKeyboard() -> nil
-    if self.showsKeyboard() then
-      self.hideKeyboard()
-    else
-      self.keyboardAsked = true
-      self.keyboardAway = false
-      self.changed = true
-    end
-  end
-
-  fn hideKeyboard() -> nil
-    self.keyboardAsked = false
-    self.keyboardAway = true
-    self.changed = true
-  end
 
   -- Whether the screen is taller than it is wide: a tablet held upright.
   fn portrait() -> boolean
@@ -612,6 +578,13 @@ export class Session
 
   fn tablet() -> boolean
     return System.form == "tablet"
+  end
+
+  -- Whether the machine is a tablet, used as one or, with a mouse, as a
+  -- laptop: its power and volume buttons, its Auto-Lock and its touch
+  -- keyboard are a tablet's either way.
+  fn tabletDevice() -> boolean
+    return System.device == "tablet"
   end
 
   -- On a tablet, back to the home screen; the apps stay open.
@@ -1002,9 +975,14 @@ export class Session
   -- swipe to the right) or back toward the one used after it (-1). The
   -- order is the one when the first swipe began, kept while swiping on,
   -- as an iPad's: going to an app does not put it first until it is used.
+  -- It goes round: to the left from the app used last is the one used
+  -- longest ago, so either way along the bar goes somewhere.
   flipOrder: table<Client> = {}
   flipAt: integer = 1
   local flipping: boolean = false
+  -- When the swipe last went to an app: touched after that, the app is
+  -- used, and the next swipe starts from the order of use again.
+  flippedAt: float = -100.0
 
   -- The swipe under way (drawn by `TabletSlide`): how far the app in
   -- front has gone with the finger, right positive; whether the finger
@@ -1014,18 +992,32 @@ export class Session
   slideHeld: boolean = false
   slideGoing: integer = 0
 
-  -- The app a swipe `step` goes to, in the order of `flip`: none at
-  -- either end.
+  -- The app a swipe `step` goes to, in the order of `flip`, round from
+  -- either end; none with only one app.
   fn flipNext(step: integer) -> Client?
+    if #self.flipOrder > 0 and self.flipAt <= #self.flipOrder and self.flipOrder[self.flipAt].touchedAt > self.flippedAt then
+      self.flipOrder = {}
+    end
     if #self.flipOrder == 0 then
       self.flipOrder = self.windowsInUse()
       self.flipAt = 1
     end
-    local at = self.flipAt + step
-    if at < 1 or at > #self.flipOrder then
+    local count = #self.flipOrder
+    if count < 2 then
       return nil
     end
-    return self.flipOrder[at]
+    return self.flipOrder[Session.round(self.flipAt + step, count)]
+  end
+
+  -- Whether `client` is the app the last swipe went to: coming to the
+  -- front (its focus said a moment later) does not start the order anew.
+  local fn flippedTo(client: Client) -> boolean
+    return #self.flipOrder > 0 and self.flipAt <= #self.flipOrder and self.flipOrder[self.flipAt].id == client.id
+  end
+
+  -- `at` brought round into 1 to `count`.
+  static fn round(at: integer, count: integer) -> integer
+    return ((at - 1) % count + count) % count + 1
   end
 
   -- The finger `dx` along the bar from where it began: the app goes with
@@ -1064,11 +1056,9 @@ export class Session
     if count < 2 then
       return
     end
-    local at = Math.clamp(self.flipAt + step, 1, count)
-    if at == self.flipAt then
-      return
-    end
+    local at = Session.round(self.flipAt + step, count)
     self.flipAt = at
+    self.flippedAt = Os.clock()
     self.flipping = true
     self.reveal(self.flipOrder[at])
     self.flipping = false
@@ -1206,14 +1196,14 @@ export class Session
     if self.zoomHome then
       self.zoomArrived(client)
       self.paired(client)
-      if not self.flipping then
+      if not self.flipping and not self.flippedTo(client) then
         self.flipOrder = {}
       end
       return
     end
     self.home = false
     self.paired(client)
-    if not self.flipping then
+    if not self.flipping and not self.flippedTo(client) then
       self.flipOrder = {}
     end
   end
@@ -1692,6 +1682,30 @@ export class Session
     end
     self.windowed = windowed
     Session.modeChangedAt = Os.clock()
+    self.arrange(self.floats())
+  end
+
+  -- Whether windows float: where windowed is chosen, and the screen is
+  -- not a tablet's, whose apps each fill it.
+  fn floats() -> boolean
+    return self.windowed and not self.tablet()
+  end
+
+  -- The windows arranged again where the form changed: a keyboard put on
+  -- a tablet makes it a laptop, windowed where that is chosen; taken off,
+  -- every app fills the screen again.
+  fn followForm() -> nil
+    if self.floats() != self.arrangedWindowed then
+      self.arrange(self.floats())
+    end
+  end
+
+  -- Every window floated (`windowed`) or tiled.
+  fn arrange(windowed: boolean) -> nil
+    if windowed == self.arrangedWindowed then
+      return
+    end
+    self.arrangedWindowed = windowed
     -- The window with the keyboard keeps it through the rearranging.
     local had = self.focused
     -- Back to tiles: those that were tiled before go back where they
@@ -3093,8 +3107,18 @@ export class Session
     self.sync()
   end
 
-  -- Ask "are you sure?" before `action`: "restart", "shutDown" or
-  -- "logOut".
+  -- The app asked to be deleted (`askRemoveApp`), while it is asked.
+  removing: LinuxApp? = nil
+
+  -- Ask before deleting an app installed from the App Store or a file,
+  -- as an iPad does when its icon's cross is tapped.
+  fn askRemoveApp(app: LinuxApp) -> nil
+    self.removing = app
+    self.confirm("removeApp")
+  end
+
+  -- Ask "are you sure?" before `action`: "restart", "shutDown",
+  -- "logOut" or "removeApp".
   fn confirm(action: string) -> nil
     self.menuOpen = false
     self.confirming = action
@@ -3120,6 +3144,10 @@ export class Session
       case "shutDown" then self.leave(SessionEnd.powerOff)
       case "power" then self.leave(SessionEnd.powerOff)
       case "logOut" then self.leave(SessionEnd.logOut)
+      case "removeApp" then
+        if self.removing != nil then
+          System.removeApp(self.removing!.id)
+        end
       case _ then nil
     end
     self.confirming = ""
@@ -3262,6 +3290,12 @@ export class Session
     end
     self.locking = not self.settingUp and not self.locked
     self.screenOff = true
+    -- Woken again, the lock screen's notifications are back in their
+    -- stack.
+    self.lockPull = 0.0
+    self.lockPullHeld = false
+    self.lockPullOpen = false
+    self.lockPullSpeed = 0.0
     Session.log.info("screen off")
   end
 
@@ -3377,6 +3411,7 @@ export class Session
     self.lockPull = 0.0
     self.lockPullHeld = false
     self.lockPullOpen = false
+    self.lockPullSpeed = 0.0
     self.lockLift = 0.0
     self.lockHeld = false
     self.lockOpen = false
@@ -3528,7 +3563,7 @@ export class Session
     local lock = self.lockAfter > 0 and idle >= (self.lockAfter as float)
     -- A tablet left alone goes off and locks, as an iPad's Auto-Lock does,
     -- password or not.
-    if lock and self.tablet() and not self.screenOff and not self.settingUp then
+    if lock and self.tabletDevice() and not self.screenOff and not self.settingUp then
       Session.log.info("left alone", {seconds: self.lockAfter})
       self.pressPower()
       return true
@@ -3560,7 +3595,6 @@ export class Session
       level = Math.max(level - dt / Session.dimLifts, wanted)
     end
     self.dimLevel = level
-    self.dimBacklight()
     return true
   end
 
@@ -3571,53 +3605,26 @@ export class Session
     return 1.0 - level * (1.0 - kept)
   end
 
-  -- The backlight as the dimming has it now, where there is one: turned
-  -- down from what it was as the dimming comes, and back up to it as the
-  -- dimming lifts. What saves a battery.
-  fn dimBacklight() -> nil
+  -- The light as the dimming and the battery have it now, told the
+  -- system as a share of the brightness chosen (saule-system's `dim`),
+  -- which it never mistakes for the chosen one: the screen turned off
+  -- while dimmed comes back as chosen. Every frame; told as it changes,
+  -- no more often than `dimEvery` while the dimming moves.
+  fn syncLight() -> nil
     if not System.backlight then
       return
     end
-    -- As it comes down: what it was is what it goes back to.
-    if self.brightBefore < 0 then
-      if not self.dimmed then
-        return
-      end
-      self.brightBefore = System.brightness
-      self.brightAsked = System.brightness
+    local share = self.lightAt(self.dimLevel) * self.batteryLight
+    local told = Math.clamp(Math.floor(share * 100.0 + 0.5), 1, 100)
+    if told == self.lightTold then
+      return
     end
-    local before = self.brightBefore as float
-    local now: integer = Math.floor(before * self.lightAt(self.dimLevel) + 0.5)
-    if now < Session.dimmest then
-      now = Session.dimmest
-    end
-    if now > self.brightBefore then
-      now = self.brightBefore
-    end
-    -- All the way back: nothing is held any more.
-    local over = self.dimLevel <= 0.0
     local clock = Timer.getTime()
-    local due = clock - self.brightAskedAt >= Session.dimEvery
-    local ends = over or self.dimLevel >= 1.0
-    if now != self.brightAsked and (due or ends) then
-      System.setBrightness(now)
-      self.brightAsked = now
-      self.brightAskedAt = clock
-    end
-    if over then
-      self.brightBefore = -1
-      self.brightAsked = -1
-    end
-  end
-
-  -- The backlight as it was, at once, where the dimming holds it: before
-  -- a key changes the brightness, which is the brightness it had and not
-  -- one on its way back.
-  fn dimSettle() -> nil
-    if self.brightBefore >= 0 then
-      System.setBrightness(self.brightBefore)
-      self.brightBefore = -1
-      self.brightAsked = -1
+    local ends = self.dimLevel <= 0.0 or self.dimLevel >= 1.0
+    if ends or clock - self.lightToldAt >= Session.dimEvery then
+      System.setDim(told)
+      self.lightTold = told
+      self.lightToldAt = clock
     end
   end
 
@@ -3625,7 +3632,6 @@ export class Session
     if not System.backlight then
       return
     end
-    self.dimSettle()
     System.setBrightness(System.brightness + steps * Session.step)
     self.flash("brightness")
   end
@@ -3714,9 +3720,43 @@ export class Session
     Session.log.warn("no such app", {name: name})
   end
 
-  -- Every app the launcher can start.
+  -- Every app the launcher can start, and the apps installed from the
+  -- App Store or from a file (`System.installedApps`), opened by the Linux apps
+  -- bridge: one list, by name, as they are on a Mac.
   fn programs() -> table<Program>
-    return Launcher.programs(self.given)
+    local all = Launcher.programs(self.given)
+    if #System.installedApps == 0 then
+      return all
+    end
+    local named: table<string, boolean> = {}
+    for program in all do
+      named[String.lower(program.name)] = true
+    end
+    for app in System.installedApps do
+      if named[String.lower(app.name)] != true then
+        named[String.lower(app.name)] = true
+        Table.insert(all, Program.linux(app.entry, app.name))
+      end
+    end
+    Table.sort(all, fn(a: Program, b: Program) -> boolean
+      return String.lower(a.name) < String.lower(b.name)
+    end)
+    return all
+  end
+
+  -- The app installed from the App Store or a file that `program` is,
+  -- if it is one: it can be removed (`System.removeApp`).
+  fn installedApp(program: Program) -> LinuxApp?
+    if not String.starts(program.path, Program.linuxPrefix) then
+      return nil
+    end
+    local entry = String.sub(program.path, String.len(Program.linuxPrefix) + 1)
+    for app in System.installedApps do
+      if app.entry == entry then
+        return app
+      end
+    end
+    return nil
   end
 
   -- The home screen's pages, `perPage` apps on each at most: as they
@@ -4175,6 +4215,7 @@ export class Session
             height,
             ev.resizable
           )
+          client.wantedBy(Compositor.pid(ev.id) ?? 0)
           Session.log.info(
             "window opened",
             {
@@ -4185,7 +4226,7 @@ export class Session
             }
           )
           -- Where every window floats, so does a new one.
-          if self.windowed and client.resizable then
+          if self.arrangedWindowed and client.resizable then
             client.floating = true
             client.byMode = true
           end

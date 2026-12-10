@@ -5,7 +5,7 @@
 
 import shine
 from uikit import *
-from wm import Changed, Client, Direction, Flight, Keymap, Node, Power, Rotation, Session, SessionEnd, Split, System
+from wm import Changed, Client, Direction, Flight, Keymap, Node, Power, Rotation, Session, SessionEnd, Split, System, TouchInput, OnScreen
 from Palette import Palette
 from Wallpaper import Wallpaper
 from StatusBar import StatusBar
@@ -40,6 +40,7 @@ from TabletSlide import TabletSlide
 from SlideOver import SlideOver
 from TabletLock import TabletLock
 from ScreenOff import ScreenOff
+from GamePad import GamePad
 from Turning import Turning
 from AppZoom import AppZoom
 from SpaceSlide import SpaceSlide
@@ -71,6 +72,24 @@ export class Desktop extends View
     self.super(key)
     self.session = session
     self.apps = apps
+  end
+
+  -- The window an app about to start will have (`Launcher.opening`): on
+  -- a tablet, the whole screen, its top under the status bar and its
+  -- foot above the home bar's line (`TabletApps.pane`). Not known in
+  -- Split View or Slide Over, nor among windows on a computer.
+  static fn firstWindow(session: Session) -> table<string>
+    if not session.tablet() or session.splitPending != nil or session.splitLeft != nil then
+      return {}
+    end
+    local w, h = Window.getSize()
+    local s = Display.scale()
+    local top = Math.floor(Palette.barHeight * s + 0.5)
+    local foot = Math.floor(HomeBar.height * s + 0.5)
+    return {
+      tostring(w) .. " " .. tostring(h),
+      tostring(top) .. " 0 " .. tostring(foot) .. " 0",
+    }
   end
 
   -- It has a tick to run: see `View.ticks`.
@@ -157,6 +176,8 @@ export class Desktop extends View
     -- Dimming comes and goes over a moment (the `Dimmer` draws itself
     -- again as it does).
     self.session.dimStep(dt)
+    self.session.syncLight()
+    self.session.followForm()
     -- A password being checked has its answer, and what a key changed
     -- has been shown long enough.
     self.session.answered()
@@ -324,7 +345,7 @@ export class Desktop extends View
       appDock = AppDock(session, key: "appDock")
     end
     if full != nil then
-      local room = session.showsKeyboard() and session.keyboardUp
+      local room = TouchInput.showsKeyboard(session) and session.keyboardUp
       -- The apps from the top of the screen, the status bar over them:
       -- a Saule app runs on up under its glass (`Session.underBar`).
       local column = VStack(alignment: StackAlignment.Fill) do
@@ -366,7 +387,11 @@ export class Desktop extends View
     local screen: View = VStack(alignment: StackAlignment.Fill) do
       StatusBar(session)
       Desktop.windows(session).padding(Desktop.edgeGap(session)).expanded()
-      if session.dock and not Dock.autohide and Dock.shown(session) then
+      -- A tablet used with a mouse: the touch keyboard has the foot of
+      -- the screen, once all the way up, and the Dock is under it.
+      if session.tabletDevice() and TouchInput.showsKeyboard(session) and session.keyboardUp then
+        Spacer().frame(height: KeyboardSlide.height())
+      elseif session.dock and not Dock.autohide and Dock.shown(session) then
         Memo(stamp: Dock.stamp(session), child: Dock(session), key: "dock").frame(height: Dock.height)
       end
     end
@@ -405,6 +430,16 @@ export class Desktop extends View
     local thumbnail = Desktop.cover(Desktop.thumbnail(session), "thumbnail")
     local about = Desktop.cover(Desktop.about(session), "about")
     local layers: table<View> = {screen}
+    -- A tablet used with a mouse: its touch keyboard, over the windows,
+    -- for a field touched (`Session.showsKeyboard`).
+    if session.tabletDevice() and not session.tablet() then
+      Table.insert(layers, Desktop.cover(KeyboardSlide(session, key: "keyboardSlide"), "keys"))
+    end
+    -- A tablet's: a game's pad over the game, full screen or not
+    -- (`Session.padShown`).
+    if session.tabletDevice() then
+      Table.insert(layers, Desktop.cover(GamePad(session, key: "gamePad"), "pad"))
+    end
     -- A tablet's app zooming out of its icon, or back into it; a
     -- computer's Dock icons bouncing while their apps start.
     if session.tablet() then
@@ -453,9 +488,12 @@ export class Desktop extends View
     Table.insert(layers, Desktop.cover(Desktop.hud(session), "hud"))
     -- And the shade of a screen left alone, over that.
     Table.insert(layers, Dimmer(session, key: "dimmer"))
-    -- A tablet's screen turned off by its power button: black over all.
-    if session.tablet() then
+    -- A tablet's screen turned off by its power button: black over all,
+    -- with a mouse plugged in as well.
+    if session.tabletDevice() then
       Table.insert(layers, Desktop.cover(ScreenOff(session, key: "screenOff"), "screenOff"))
+    end
+    if session.tablet() then
       -- Over all of it, the screen turning (`Turning`).
       Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Turning(session, key: "turning"), key: "turning"))
     end
@@ -467,11 +505,11 @@ export class Desktop extends View
     local all = ZStack(children: layers)
     -- A tablet's power button let go of: a press, or the end of a hold.
     local released = fn(e: KeyEvent) -> boolean
-      if e.key == "power" and session.tablet() then
+      if e.key == "power" and session.tabletDevice() then
         session.powerUp()
         return true
       end
-      if e.key == "volumedown" and session.tablet() then
+      if e.key == "volumedown" and session.tabletDevice() then
         session.volumeDownLetGo()
         return true
       end
@@ -527,9 +565,24 @@ export class Desktop extends View
       return true
     end
 
+    -- Typed on a keyboard: the touch keyboard goes away, as an iPad's
+    -- does, and the key goes on as it would.
+    if OnScreen.heard(e.key) and session.keyboardAsked then
+      TouchInput.hideKeyboard(session)
+    end
+
     -- The first-start setup has it before anything else is in use.
     if session.settingUp then
       return Desktop.setupKey(session, e)
+    end
+
+    -- A tablet's screen off: a keyboard's key wakes it, at the lock
+    -- screen, as an iPad's does, and does nothing else, as touches do
+    -- nothing (`ScreenOff`): Enter would have unlocked one without a
+    -- password, dark, in a bag. The computer's own keys went first.
+    if session.tabletDevice() and session.screenOff then
+      session.wake()
+      return true
     end
 
     -- The lock screen, a question or the system menu has the keyboard.
@@ -641,7 +694,7 @@ export class Desktop extends View
       case "volumedown" then
         -- A tablet's, held with the power button, takes a picture of the
         -- screen (`Session.volumeDown`).
-        if session.tablet() then
+        if session.tabletDevice() then
           session.volumeDown()
         else
           session.volumeBy(-1)
@@ -655,7 +708,7 @@ export class Desktop extends View
         -- A tablet's, pressed, turns the screen off, locked, and wakes it;
         -- held, asks whether to turn the tablet off or restart it, as an
         -- iPad's does (`Session.powerDown`).
-        if session.tablet() then
+        if session.tabletDevice() then
           session.powerDown()
           return true
         end
@@ -1043,7 +1096,7 @@ export class Desktop extends View
     -- off): faded out after it as well, a picture of the whole lock
     -- screen came back over the screen and faded.
     -- Built as the screen wakes, not while it is dark.
-    if session.tablet() then
+    if session.tabletDevice() then
       if session.locked and not session.screenOff then
         return TabletLock(session, key: "tabletLock")
       end
@@ -1151,7 +1204,7 @@ export class Desktop extends View
   -- The room round the windows at the screen's edges: the gap, or none
   -- where Settings says (none at all, or none round a window alone).
   static fn edgeGap(session: Session) -> float
-    if session.windowed then
+    if session.arrangedWindowed then
       return Palette.gap
     end
     if not Palette.outerGaps then

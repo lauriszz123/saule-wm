@@ -18,8 +18,9 @@ export class WmOptions
 
   -- How windows are arranged: tiled, each given its share of the screen,
   -- or (`windowed`) every one its own size, dragged about and
-  -- overlapping, as on a Mac. Switching moves the windows there are.
-  windowed: boolean = false
+  -- overlapping, as on a Mac, which is how it starts. Switching moves the
+  -- windows there are.
+  windowed: boolean = true
 
   -- How large everything is drawn, on Saule Linux's own screen: 1 a
   -- pixel to a point, 1.5 half as large again; 0 is what suits the

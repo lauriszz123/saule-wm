@@ -14,6 +14,16 @@ export class Client
 
   -- The smallest a floating window can be made, its app's part.
   static smallest: float = 120.0
+  -- The smallest an app's window is made, where the app does not say
+  -- (`WmApp.minimumSize`): below this no app is laid out as it should be.
+  static leastWide: float = 300.0
+  static leastHigh: float = 200.0
+  -- What each app said its windows need at least, by its process.
+  static wanted: table<integer, table<float>> = {}
+
+  -- The smallest this window is made, in points.
+  leastWidth: float
+  leastHeight: float
 
   -- The id `Compositor` knows the window by.
   id: integer
@@ -64,6 +74,9 @@ export class Client
   -- the keyboard as the app opens has the home bar's keyboard button.
   touchedAt: float = -100.0
   textTouched: boolean = false
+  -- Its game's pad put away with the pad's own key: not brought up
+  -- again by itself (`Session.padShown`).
+  padAway: boolean = false
 
   -- A floating window dragged to the left or right edge of the screen (or
   -- sent there with Ctrl + Mod + an arrow): "left" or "right", filling
@@ -179,6 +192,8 @@ export class Client
     self.floating = not resizable
     self.x = 0.0
     self.y = 0.0
+    self.leastWidth = Client.leastWide
+    self.leastHeight = Client.leastHigh
     self.width = Math.max(width, Client.smallest)
     self.height = Math.max(height, Client.smallest)
     self.placed = false
@@ -229,9 +244,40 @@ export class Client
     end
     local step = Client.resizeStep * (direction.step() as float)
     if direction.axis() == Split.Horizontal then
-      self.width = Math.max(self.width + step, Client.smallest)
+      self.width = Math.max(self.width + step, self.leastWidth)
     else
-      self.height = Math.max(self.height + step, Client.smallest)
+      self.height = Math.max(self.height + step, self.leastHeight)
+    end
+  end
+
+  -- The app of process `pid` said its windows need at least `width` by
+  -- `height` points: kept for those it opens later, and those it has now
+  -- among `clients` made as large.
+  static fn want(pid: integer, width: float, height: float, clients: table<Client>, pidOf: fn(integer) -> integer) -> nil
+    local w = Math.clamp(width, Client.smallest, 2000.0)
+    local h = Math.clamp(height, Client.smallest, 2000.0)
+    Client.wanted[pid] = {w, h}
+    for client in clients do
+      if pidOf(client.id) == pid then
+        client.least(w, h)
+      end
+    end
+  end
+
+  -- What the app of process `pid` said, for its window just opened.
+  fn wantedBy(pid: integer) -> nil
+    local wanted: table<float>? = Client.wanted[pid]
+    if wanted != nil and #wanted! == 2 then
+      self.least(wanted![1], wanted![2])
+    end
+  end
+
+  fn least(width: float, height: float) -> nil
+    self.leastWidth = width
+    self.leastHeight = height
+    if self.resizable then
+      self.width = Math.max(self.width, width)
+      self.height = Math.max(self.height, height)
     end
   end
 end

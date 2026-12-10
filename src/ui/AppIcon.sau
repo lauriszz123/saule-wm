@@ -87,6 +87,7 @@ export class AppIcon extends View
       case "disk utility" then Color(0.86, 0.87, 0.90)
       case "calendar" then Color(0.95, 0.95, 0.97)
       case "web" then Color(0.18, 0.47, 0.92)
+      case "app store" then Color(0.10, 0.55, 0.98)
       case "gamemaker" then Color(0.86, 0.34, 0.30)
       case _ then AppIcon.tint(name)
     end
@@ -189,6 +190,7 @@ export class AppIcon extends View
       case "disk utility" then AppIcon.diskUtility(left, top, s)
       case "calendar" then AppIcon.calendar(left, top, s)
       case "web" then AppIcon.web(left, top, s)
+      case "app store" then AppIcon.appStore(left, top, s)
       case _ then AppIcon.letter(name, left, top, s)
     end
   end
@@ -304,6 +306,21 @@ export class AppIcon extends View
     Graphics.ellipse("line", cx, cy, r * 0.45, r)
     Graphics.line(cx - r * 0.85, cy - r * 0.5, cx + r * 0.85, cy - r * 0.5)
     Graphics.line(cx - r * 0.85, cy + r * 0.5, cx + r * 0.85, cy + r * 0.5)
+    Graphics.setLineWidth(1.0)
+  end
+
+  -- An "A" of three strokes, rounded at their ends, as the iPad's.
+  static fn appStore(x: float, y: float, s: float) -> nil
+    local w = Math.max(s * 0.075, 1.6)
+    local stroke = fn(x1: float, y1: float, x2: float, y2: float)
+      Graphics.setLineWidth(w)
+      Graphics.line(x + s * x1, y + s * y1, x + s * x2, y + s * y2)
+      Graphics.circle("fill", x + s * x1, y + s * y1, w / 2.0)
+      Graphics.circle("fill", x + s * x2, y + s * y2, w / 2.0)
+    end
+    stroke(0.56, 0.24, 0.32, 0.66)
+    stroke(0.44, 0.24, 0.68, 0.66)
+    stroke(0.26, 0.56, 0.74, 0.56)
     Graphics.setLineWidth(1.0)
   end
 

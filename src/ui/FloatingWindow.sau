@@ -201,17 +201,17 @@ export class FloatingWindow extends View
         -- The far side stays where it is: moving the left or the top side
         -- moves the window as much as it shrinks or grows.
         if String.contains(sides, "r") then
-          client.width = Math.max(drag!.width + dx, Client.smallest)
+          client.width = Math.max(drag!.width + dx, client.leastWidth)
         end
         if String.contains(sides, "l") then
-          client.width = Math.max(drag!.width - dx, Client.smallest)
+          client.width = Math.max(drag!.width - dx, client.leastWidth)
           client.x = drag!.x + drag!.width - client.width
         end
         if String.contains(sides, "b") then
-          client.height = Math.max(drag!.height + dy, Client.smallest)
+          client.height = Math.max(drag!.height + dy, client.leastHeight)
         end
         if String.contains(sides, "t") then
-          client.height = Math.max(drag!.height - dy, Client.smallest)
+          client.height = Math.max(drag!.height - dy, client.leastHeight)
           client.y = drag!.y + drag!.height - client.height
         end
       else

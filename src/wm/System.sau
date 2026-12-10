@@ -41,14 +41,49 @@ end
 
 -- A sound card that can be played through.
 export class SoundCard
-  index: integer
+  -- As the system names it to choose it by: `card:N`, `bt:ADDRESS`.
+  id: string
   name: string
   chosen: boolean
+  -- "speaker", "headphones", "usb" or "bluetooth".
+  kind: string
 
-  fn init(index: integer, name: string, chosen: boolean)
-    self.index = index
+  fn init(id: string, name: string, chosen: boolean, kind: string)
+    self.id = id
     self.name = name
     self.chosen = chosen
+    self.kind = kind
+  end
+end
+
+-- An app installed from the App Store or a file: see saule-linux's
+-- `system/src/apps.rs`.
+export class LinuxApp
+  id: string
+  name: string
+  entry: string
+
+  fn init(id: string, name: string, entry: string)
+    self.id = id
+    self.name = name
+    self.entry = entry
+  end
+end
+
+-- A program installed with a newer version to download.
+export class OutdatedPackage
+  name: string
+  version: string
+  newVersion: string
+  bytes: integer
+  what: string
+
+  fn init(name: string, version: string, newVersion: string, bytes: integer, what: string)
+    self.name = name
+    self.version = version
+    self.newVersion = newVersion
+    self.bytes = bytes
+    self.what = what
   end
 end
 
@@ -87,6 +122,17 @@ export class System
   -- What the machine is used as: "tablet" (touched, its apps filling the
   -- screen) or "laptop".
   static form: string = "laptop"
+  -- What the machine itself is: "tablet" or "computer". A tablet with a
+  -- mouse plugged in is used as a laptop, its windows pointed at, and is
+  -- still a tablet: its buttons, its lock and its touch keyboard stay a
+  -- tablet's.
+  static device: string = "computer"
+  -- Whether there is a touchscreen, and a keyboard plugged in (not the
+  -- machine's own, nor a mouse's buttons): the touch keyboard is for a
+  -- touchscreen with no keyboard to type on. Taken as there until the
+  -- system says (an older saule-system said neither).
+  static touch: boolean = true
+  static pluggedKeyboard: boolean = false
   -- The form asked for as this started (`SAULE_FORM`), whatever the
   -- machine is; nil to follow it.
   static local askedForm: string? = Os.getenv("SAULE_FORM")
@@ -191,6 +237,16 @@ export class System
   -- found; and the digits to type on a keyboard being paired.
   static bluetooth: string = "none"
   static bluetoothScanning: boolean = false
+
+  -- A radio asked to turn on or off, until it says it has: where it is
+  -- going ("on" or "off", "" when it isn't), and when it was asked. Shown
+  -- meanwhile as going there ("Turning On…"); one that never gets there
+  -- is shown as it is again after `turnPatience` seconds.
+  static radioTurning: string = ""
+  static radioAskedAt: float = 0.0
+  static bluetoothTurning: string = ""
+  static bluetoothAskedAt: float = 0.0
+  static turnPatience: float = 20.0
   static near: table<NearDevice> = {}
   static passkeyFor: string = ""
   static passkey: string = ""
@@ -204,6 +260,27 @@ export class System
   static reportName: string = ""
   static updateState: string = "idle"
   static updateDetail: string = ""
+
+  -- The programs installed (pkg's packages), kept up to date: see
+  -- saule-linux's `system/src/packages.rs`.
+  static installedApps: table<LinuxApp> = {}
+  static appsState: string = "idle"
+  static appsDetail: string = ""
+  static appsStep: integer = 0
+  static appsSteps: integer = 0
+  static packagesState: string = "idle"
+  static packagesDetail: string = ""
+  static packagesChecked: integer = 0
+  static packageUpdates: table<OutdatedPackage> = {}
+  -- While installing: the stage ("preparing", "downloading",
+  -- "installing", "finishing"), which package of how many, its name, and
+  -- how far it and the whole are, in percent.
+  static packagesStage: string = ""
+  static packagesStep: integer = 0
+  static packagesSteps: integer = 0
+  static packagesNow: string = ""
+  static packagesPercent: integer = 0
+  static packagesAllPercent: integer = 0
 
   -- When the clock was last set from a time server (Unix seconds, 0 for
   -- never), and the drives plugged in.
@@ -285,6 +362,15 @@ export class System
       if System.form != "tablet" then
         System.form = "laptop"
       end
+      -- Older saule-system said no device: the form was it.
+      local device = System.value(form, "device")
+      System.touch = System.value(form, "touch") != "no"
+      System.pluggedKeyboard = System.value(form, "plugged-keyboard") == "yes"
+      if System.askedForm == "tablet" or System.form == "tablet" or device == "tablet" then
+        System.device = "tablet"
+      else
+        System.device = "computer"
+      end
       -- The apps it starts told which (uikit's `Form`: larger text,
       -- touch-sized rows and icons on a tablet). Its own sizes are its
       -- own: `Palette` has a tablet's.
@@ -316,10 +402,13 @@ export class System
       if System.updateState == "" then
         System.updateState = "idle"
       end
+      System.takePackages(System.read(folder .. "/packages"))
+      local apps = System.read(folder .. "/apps")
+      System.takeApps(apps)
       local synced = String.split(System.value(clockFile, "synced"), " ")[1] ?? ""
       System.clockSynced = Machine.whole(synced)
-      System.texts = power .. sound .. network .. display .. login .. bluetooth .. clockFile .. disks .. update .. form
-      System.textsRest = power .. network .. login .. bluetooth .. clockFile .. disks .. update .. form
+      System.texts = power .. sound .. network .. display .. login .. bluetooth .. clockFile .. disks .. update .. form .. apps
+      System.textsRest = power .. network .. login .. bluetooth .. clockFile .. disks .. update .. form .. apps
     end
     if clock - System.batteryAt >= System.batteryEvery then
       System.batteryAt = clock
@@ -450,14 +539,108 @@ export class System
     local outputs: table<SoundCard> = {}
     for line in String.split(text, "\n") do
       local fields = String.split(line, "\t")
-      if fields[1] == "output" and #fields >= 4 then
+      if fields[1] == "output" and #fields >= 5 then
         Table.insert(
           outputs,
-          SoundCard(Machine.whole(fields[2]), fields[4], fields[3] == "1")
+          SoundCard(fields[2], fields[4], fields[3] == "1", fields[5])
         )
       end
     end
     System.outputs = outputs
+  end
+
+  -- See saule-linux's `system/src/apps.rs`.
+  static local fn takeApps(text: string) -> nil
+    local state = System.value(text, "state")
+    local space = String.indexOf(state, " ")
+    System.appsState = state
+    System.appsDetail = ""
+    if space != nil then
+      System.appsState = String.sub(state, 1, space! - 1)
+      System.appsDetail = String.sub(state, space! + 1)
+    end
+    if System.appsState == "" then
+      System.appsState = "idle"
+    end
+    local doing = String.split(System.value(text, "doing"), " ")
+    System.appsStep = Machine.whole(doing[1] ?? "")
+    System.appsSteps = Machine.whole(doing[2] ?? "")
+    local apps: table<LinuxApp> = {}
+    for line in String.split(text, "\n") do
+      local fields = String.split(line, "\t")
+      if fields[1] == "app" and #fields >= 4 then
+        Table.insert(apps, LinuxApp(fields[2]!, fields[3]!, fields[4]!))
+      end
+    end
+    System.installedApps = apps
+  end
+
+  -- What a request may carry: one line, no tabs.
+  static local fn plain(text: string) -> boolean
+    return text != "" and not String.contains(text, "\n") and not String.contains(text, "\t")
+  end
+
+  static fn installApp(package: string) -> nil
+    if System.plain(package) and not String.contains(package, " ") then
+      System.appsState = "installing"
+      System.appsDetail = "deb:" .. package
+      System.ask("apps install " .. package)
+    end
+  end
+
+  static fn installAppFile(path: string, password: string) -> nil
+    if System.plain(path) and not String.contains(password, "\t") and not String.contains(password, "\n") then
+      System.appsState = "installing"
+      System.appsDetail = "file:" .. path
+      System.ask("apps file " .. password .. "\t" .. path)
+    end
+  end
+
+  static fn removeApp(id: string) -> nil
+    if System.plain(id) and not String.contains(id, " ") then
+      System.appsState = "removing"
+      System.appsDetail = id
+      System.ask("apps remove " .. id)
+    end
+  end
+
+  -- See saule-linux's `system/src/packages.rs`.
+  static local fn takePackages(text: string) -> nil
+    local state = System.value(text, "state")
+    local space = String.indexOf(state, " ")
+    System.packagesState = state
+    System.packagesDetail = ""
+    if space != nil then
+      System.packagesState = String.sub(state, 1, space! - 1)
+      System.packagesDetail = String.sub(state, space! + 1)
+    end
+    if System.packagesState == "" then
+      System.packagesState = "idle"
+    end
+    System.packagesChecked = Machine.whole(System.value(text, "checked"))
+    local doing = String.split(System.value(text, "doing"), " ")
+    System.packagesStage = doing[1] ?? ""
+    System.packagesStep = Machine.whole(doing[2] ?? "")
+    System.packagesSteps = Machine.whole(doing[3] ?? "")
+    System.packagesNow = doing[4] ?? ""
+    if System.packagesNow == "-" then
+      System.packagesNow = ""
+    end
+    System.packagesPercent = Machine.whole(doing[5] ?? "")
+    System.packagesAllPercent = Machine.whole(doing[6] ?? "")
+    local found: table<OutdatedPackage> = {}
+    for line in String.split(text, "\n") do
+      local fields = String.split(line, "\t")
+      if fields[1] == "update" and #fields >= 5 then
+        -- "-" for one not installed, that others need.
+        local version = fields[3]
+        if version == "-" then
+          version = ""
+        end
+        Table.insert(found, OutdatedPackage(fields[2], version, fields[4], Machine.whole(fields[5]), fields[6] ?? ""))
+      end
+    end
+    System.packageUpdates = found
   end
 
   -- See saule-linux's `system/src/bluetooth.rs`.
@@ -467,6 +650,9 @@ export class System
       radio = "none"
     end
     System.bluetooth = radio
+    if radio == System.bluetoothTurning or radio == "none" then
+      System.bluetoothTurning = ""
+    end
     System.bluetoothScanning = System.value(text, "scanning") == "1"
     System.passkeyFor = ""
     System.passkey = ""
@@ -548,6 +734,9 @@ export class System
         end
       elseif fields[1] == "wifi" and #fields >= 6 then
         System.radio = fields[2]
+        if System.radio == System.radioTurning or System.radio == "none" then
+          System.radioTurning = ""
+        end
         System.wifi = fields[3]
         System.wifiSignal = Machine.whole(fields[4])
         System.wifiAddress = System.address(fields[5])
@@ -776,8 +965,12 @@ export class System
     end
   end
 
-  static fn setOutput(card: integer) -> nil
-    System.ask("output " .. tostring(card))
+  -- Play to the output `id` (`SoundCard.id`) from now on: what is
+  -- playing goes on there.
+  static fn setOutput(id: string) -> nil
+    if String.find(id, "[^%w:]") == nil then
+      System.ask("output " .. id)
+    end
   end
 
   -- "on", "off", "scan", or with a device's address "pair", "connect",
@@ -785,6 +978,13 @@ export class System
   static fn askBluetooth(action: string, address: string) -> nil
     local alone = action == "on" or action == "off" or action == "scan"
     local withDevice = action == "pair" or action == "connect" or action == "disconnect" or action == "forget"
+    if action == "on" or action == "off" then
+      System.bluetoothTurning = action
+      System.bluetoothAskedAt = Os.clock()
+      if System.bluetooth == action then
+        System.bluetoothTurning = ""
+      end
+    end
     if alone then
       System.ask("bluetooth " .. action)
     elseif withDevice and String.len(address) == 17 and not String.contains(address, " ") then
@@ -809,6 +1009,27 @@ export class System
     end
   end
 
+  -- Look for newer versions of the programs installed.
+  static fn checkPackages() -> nil
+    System.packagesState = "checking"
+    System.ask("packages check")
+  end
+
+  -- Install the newer versions of `names` (pkg's packages' names; the
+  -- system takes only those it found out of date).
+  static fn upgradePackages(names: table<string>) -> nil
+    local asked = ""
+    for name in names do
+      if not String.contains(name, " ") and not String.contains(name, "\n") and name != "" then
+        asked = asked .. " " .. name
+      end
+    end
+    if asked != "" then
+      System.packagesState = "installing"
+      System.ask("packages upgrade" .. asked)
+    end
+  end
+
   static fn syncClock() -> nil
     System.ask("clock sync")
   end
@@ -823,7 +1044,15 @@ export class System
     end
   end
 
-  -- The screen's brightness, from 0 to 100; shown as asked at once.
+  -- How much of the chosen brightness the light has for now, from 1 to
+  -- 100: the window manager's dimming (`Session.syncLight`), which the
+  -- system never keeps as the brightness.
+  static fn setDim(percent: integer) -> nil
+    System.ask("dim " .. tostring(Math.clamp(percent, 1, 100)))
+  end
+
+  -- The screen's brightness, from 0 to 100, as chosen; shown as asked at
+  -- once.
   static fn setBrightness(percent: integer) -> nil
     local asked = Math.clamp(percent, 0, 100)
     System.brightness = asked
@@ -856,14 +1085,61 @@ export class System
     System.ask("person " .. String.trim(name))
   end
 
+  -- Wi-Fi on or off: shown as turning until the system says it is.
   static fn setRadio(on: boolean) -> nil
+    local going = "off"
     if on then
-      System.radio = "on"
-      System.ask("wifi on")
-    else
-      System.radio = "off"
-      System.ask("wifi off")
+      going = "on"
     end
+    System.radioTurning = going
+    System.radioAskedAt = Os.clock()
+    if System.radio == going then
+      System.radioTurning = ""
+    end
+    System.ask("wifi " .. going)
+  end
+
+  -- Where Wi-Fi is going ("on" or "off"), or "" when it is where it is
+  -- asked to be (or has been given up on).
+  static fn wifiTurning() -> string
+    if System.radioTurning != "" and Os.clock() - System.radioAskedAt > System.turnPatience then
+      System.radioTurning = ""
+    end
+    return System.radioTurning
+  end
+
+  static fn blueTurning() -> string
+    if System.bluetoothTurning != "" and Os.clock() - System.bluetoothAskedAt > System.turnPatience then
+      System.bluetoothTurning = ""
+    end
+    return System.bluetoothTurning
+  end
+
+  -- Whether Wi-Fi is on, or going on.
+  static fn wifiOn() -> boolean
+    local going = System.wifiTurning()
+    if going != "" then
+      return going == "on"
+    end
+    return System.radio == "on"
+  end
+
+  static fn blueOn() -> boolean
+    local going = System.blueTurning()
+    if going != "" then
+      return going == "on"
+    end
+    return System.bluetooth == "on"
+  end
+
+  -- What a radio going `going` says it is doing: "Turning On…", or "".
+  static fn turningSaid(going: string) -> string
+    if going == "on" then
+      return "Turning On…"
+    elseif going == "off" then
+      return "Turning Off…"
+    end
+    return ""
   end
 
   static fn scan() -> nil

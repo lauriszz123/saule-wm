@@ -8,7 +8,7 @@
 
 import shine
 from uikit import *
-from wm import Client, Session
+from wm import Client, Session, TouchInput
 from Palette import Palette
 from Pressable import Pressable
 from ClientWindow import ClientWindow
@@ -113,7 +113,7 @@ export class TabletApps extends View
     local w, h = Window.getSize()
     local high = (h as float) / Window.getScale()
     local room = high - Palette.barHeight
-    if session.showsKeyboard() and session.keyboardUp then
+    if TouchInput.showsKeyboard(session) and session.keyboardUp then
       room -= TouchKeyboard.height() + HomeBar.height
     end
     return room
@@ -144,7 +144,7 @@ export class TabletApps extends View
   static fn pane(session: Session, client: Client, top: boolean = false, foot: boolean = false) -> View
     local id = tostring(client.id)
     local below = 0.0
-    if foot and session.underBar(client) and not session.showsKeyboard() then
+    if foot and session.underBar(client) and not TouchInput.showsKeyboard(session) then
       -- Over it, the home bar's line, or the Dock kept in apps.
       below = Math.max(HomeBar.height, HomeBar.dockOver(session))
     end

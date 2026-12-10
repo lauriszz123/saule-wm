@@ -19,19 +19,20 @@
 -- A tap on it does nothing. At its right, with an app in front, a button
 -- brings the on-screen keyboard up where it does not come by itself
 -- (`Session.offersKeyboard`). On the home screen the strip has no
--- handle, and the swipe up brings the switcher at once.
+-- handle, and the swipe up brings the switcher at once; with no app
+-- open there is no switcher, and the swipe does nothing.
 --
 -- Going up, the app shrinks with the finger toward its card in the
 -- switcher (`Session.pullSwitcher`), as an iPad's does. In an app with
 -- its Dock down, the Dock comes up with the finger first (`AppDock`),
 -- and the app only starts to shrink `headroom` points after the Dock is
--- all the way up; let go before then, the Dock stays up, or goes back
--- down if it came only a little way, and a flick goes home, the app
--- zooming into its icon. A finger that speeds up past `dash` before
--- the app has started to shrink is going home or to the switcher: the
--- app shrinks with it from there on, the Dock staying where it got to.
--- How fast a finger sets off says nothing: on the Iconia a fast swipe
--- takes as long as a slow one over its first 20 points.
+-- all the way up; let go before then, however fast, the Dock stays up,
+-- or goes back down if it came only a little way or was going down.
+-- Which it is goes by how far the finger came, not how fast: on the
+-- Iconia a short swipe for the Dock was measured as fast as a flick
+-- home, and a speed that skipped the Dock turned it into the switcher.
+-- Past the Dock, as from an app without it: home if still going as it
+-- is let go of, else the switcher.
 --
 -- `GestureArea.onTapAt` says where the finger went down and `onDragTo`
 -- where it is: those, where it last rested and how fast it goes
@@ -42,7 +43,7 @@
 
 import shine
 from uikit import *
-from wm import Flight, Session
+from wm import Flight, Session, TouchInput
 from Palette import Palette
 from Pressable import Pressable
 from StatusGlyph import StatusGlyph
@@ -85,13 +86,11 @@ export class HomeBar extends View
   -- How quickly the line comes and goes.
   static fade: float = 12.0
   -- In an app with its Dock down: how far past the Dock all the way up
-  -- before the app starts to shrink, and how fast a finger is going home
-  -- or to the switcher instead (points a second).
+  -- before the app starts to shrink.
   static headroom: float = 60.0
   -- Slower than this (points a second) as it lets go of the Dock, the
   -- finger was not going either way.
   static settled: float = 120.0
-  static dash: float = 800.0
 
   fn init(session: Session, onHome: boolean = false, key: string? = nil)
     self.super(key)
@@ -183,12 +182,12 @@ export class HomeBar extends View
         .background(Palette.text.withAlpha(0.5), radius: 2.5), opacity: line)
         .centered()
       local layers: table<View> = {handle}
-      if session.offersKeyboard() then
+      if TouchInput.offersKeyboard(session) then
         local glyph = StatusGlyph("keyboard", 0, Palette.text.withAlpha(0.7)).frame(width: 22.0, height: 16.0)
         local keys = Pressable(
           glyph.centered().frame(width: 44.0, height: HomeBar.height),
           onTap: fn()
-            session.toggleKeyboard()
+            TouchInput.toggleKeyboard(session)
           end
         )
         Table.insert(layers, HStack(children: {Spacer().expanded(), keys, Spacer().frame(width: 6.0)}))
@@ -257,22 +256,16 @@ export class HomeBar extends View
           track.axis = axis
         end
         if axis == "y" then
+          if onHome and #session.windowsInUse() == 0 then
+            return
+          end
           local zone = (track.zone as float?) ?? 0.0
           local lift = -dy
           if (track.mode as string?) == "dock" and not ((track.pulled as boolean?) ?? false) then
-            local offset = (track.offset as float?) ?? 0.0
-            local _, vy = Fling.speed(track)
-            if vy < -HomeBar.dash and lift <= offset then
-              -- Going fast: home or the switcher, from here.
-              track.mode = "app"
-              track.offset = lift
-              Flight.note("gesture", String.format("home bar: %d points a second at %d points up → app", Math.floor(-vy), Math.floor(lift)))
-            else
-              -- The Dock with the finger; then room, then the switcher.
-              session.holdDock(lift / zone)
-              if lift <= offset then
-                return
-              end
+            -- The Dock with the finger; then room, then the switcher.
+            session.holdDock(lift / zone)
+            if lift <= ((track.offset as float?) ?? 0.0) then
+              return
             end
             track.pulled = true
           end
@@ -322,36 +315,30 @@ export class HomeBar extends View
             where, made
           ))
         end
-        -- A tap: nothing. Opened by a rest, the switcher has it.
+        -- A tap: nothing. Opened by a rest, the switcher has it. Up from
+        -- the home screen with no app open: nothing either.
+        if axis == "y" and onHome and #session.windowsInUse() == 0 then
+          told("no apps: nothing")
+          return
+        end
         if axis == "" or opened then
           if zone > 0.0 then
             session.showDock(false)
           end
           return
         end
-        -- The Dock's, not past its room: a flick goes home, the app
-        -- zooming into its icon; let go slowly, the Dock stays up if it
-        -- came a third of the way.
+        -- The Dock's, not past its room, however fast: up if still
+        -- going up, down if going down; else up if it came a fifth of
+        -- the way.
         if axis == "y" and zone > 0.0 and not pulled then
-          -- Only a fast flick: a quick one along the way is taken as
-          -- going home by `dash` before it gets here, and one let go of
-          -- at 500 points a second was meant for the Dock.
-          if vy < -HomeBar.fast then
-            told("flicked from the Dock: home")
-            session.showDock(false)
-            session.goHomeZooming()
-          else
-            -- Up if still going up, down if going down; else if it came
-            -- a fifth of the way.
-            local up = session.dockUp > 0.2
-            if vy < -HomeBar.settled then
-              up = true
-            elseif vy > HomeBar.settled then
-              up = false
-            end
-            told("the Dock " .. tostring(up))
-            session.showDock(up)
+          local up = session.dockUp > 0.2
+          if vy < -HomeBar.settled then
+            up = true
+          elseif vy > HomeBar.settled then
+            up = false
           end
+          told("the Dock " .. tostring(up))
+          session.showDock(up)
           return
         end
         if zone > 0.0 and axis != "y" then
@@ -380,9 +367,14 @@ export class HomeBar extends View
         -- going, home, however far it came, as an iPad's. Not up far enough (and not
         -- flicked), it springs back to the app. On the home screen there
         -- is no home to go to: up far enough, the switcher, however fast.
-        -- Up slowly through the Dock first, it is the switcher unless
-        -- flicked fast at the end.
-        local flicked = vy < -Fling.flick
+        -- Up through the Dock first, the same, once out of the app by
+        -- `rise`, however fast: just past the Dock's room, it is still
+        -- the Dock. (A swipe through the Dock was the switcher unless
+        -- faster than `fast` at the end; but how fast a finger seems to
+        -- go as it lets go falls with slow frames, and the same flick
+        -- measured 550 to 1960 points a second on a busy machine, so
+        -- that most flicks home were taken for the switcher.)
+        local flicked = vy < -Fling.flick and mode != "dock"
         if dy > -HomeBar.rise and not flicked then
           local front = session.frontClient()
           if onHome or front == nil then
@@ -390,12 +382,9 @@ export class HomeBar extends View
             session.closeSwitcherHome()
           else
             told("not far enough: back to the app")
-            -- Past the Dock and back: it stays up. Gone fast from
-            -- partway, it goes back down.
+            -- Past the Dock and back: it stays up.
             if mode == "dock" then
               session.showDock(true)
-            elseif mode == "app" then
-              session.showDock(false)
             end
             session.switchTo(front!)
           end
@@ -408,7 +397,7 @@ export class HomeBar extends View
           return
         end
         local slowly = vy > -HomeBar.slow or rested >= HomeBar.pause
-        local open = onHome or mode == "dock" or slowly
+        local open = onHome or slowly
         if open then
           told("switcher")
         else

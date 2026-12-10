@@ -3,7 +3,7 @@
 -- moment and lifts at a key or the pointer, faster.
 --
 -- The dark is the backlight's where there is one, which `Session` turns
--- down in step (`Session.dimBacklight`). Where there is none (a
+-- down in step (`Session.syncLight`). Where there is none (a
 -- desktop's monitor, a virtual machine's window) it is a shade drawn
 -- here, as dark as the backlight would have gone. The blur is uikit's
 -- (`Blur`), and is left out where the processor draws, which has none,
@@ -31,7 +31,7 @@ export class Dimmer extends View
   end
 
   fn blurs() -> boolean
-    return self.session.dimBlur and not self.session.tablet()
+    return self.session.dimBlur and not self.session.tabletDevice()
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size

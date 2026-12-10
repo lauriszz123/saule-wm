@@ -27,6 +27,10 @@ export from InputDevice import *
 export from WifiNetwork import *
 export from SoundOutput import *
 export from BluetoothDevice import *
+export from PackageUpdate import *
+export from InstalledApp import *
+export from TouchLayout import *
+export from TouchLayouts import *
 export from MachineInfo import *
 export from DeviceForm import *
 export from BarMenu import *

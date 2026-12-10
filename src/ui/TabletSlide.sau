@@ -23,6 +23,13 @@ export class TabletSlide extends View
   static gap: float = 24.0
   -- How quickly it goes on, or back, once let go of.
   static ease: float = 14.0
+  -- Gone on to: the app now in front, drawn as its picture where it
+  -- came to until the screen is built again with it in front. Without
+  -- it, the frame between had the app left behind back in its place.
+  static arriving: Client? = nil
+  static arrivingFor: float = 0.0
+  -- Longer than this, and it is not coming: the app in front as it is.
+  static patience: float = 0.5
 
   fn init(session: Session, front: Client, key: string? = nil)
     self.super(key)
@@ -53,7 +60,23 @@ export class TabletSlide extends View
         session.slide = 0.0
         if going != 0 then
           session.flip(going)
+          local now: Client? = nil
+          if session.flipAt >= 1 and session.flipAt <= #session.flipOrder then
+            now = session.flipOrder[session.flipAt]
+          end
+          if now != nil and now!.id != self.front.id then
+            TabletSlide.arriving = now
+            TabletSlide.arrivingFor = 0.0
+            el.markNeedsBuild()
+          end
         end
+      end
+    end
+    if TabletSlide.arriving != nil then
+      TabletSlide.arrivingFor = TabletSlide.arrivingFor + dt
+      if TabletSlide.arriving!.id == self.front.id or TabletSlide.arrivingFor > TabletSlide.patience then
+        TabletSlide.arriving = nil
+        el.markNeedsBuild()
       end
     end
     -- Which way it is going, or none: what is built. How far: only drawn
@@ -83,6 +106,14 @@ export class TabletSlide extends View
     -- The same element for the app whether it is moved or not: it is not
     -- made again for a swipe.
     local layers: table<View> = {}
+    local front = Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Motion(child: TabletApps(session, self.front, key: "tabletApps"), dx: along, key: "slideMotion"), key: "slideFront")
+    local arriving = TabletSlide.arriving
+    if arriving != nil and arriving!.id != self.front.id then
+      Table.insert(layers, front)
+      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Spacer().background(Color(0.0, 0.0, 0.0, 1.0)), key: "arrivingBack"))
+      Table.insert(layers, Positioned(left: 0.0, top: Palette.barHeight, right: 0.0, bottom: 0.0, child: WindowPicture(arriving!, radius: 0.0, key: "slideOther"), key: "arriving"))
+      return ZStack(children: layers)
+    end
     if step != 0 then
       Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Spacer().background(Color(0.0, 0.0, 0.0, 1.0))))
       local other = session.flipNext(step)
@@ -101,7 +132,7 @@ export class TabletSlide extends View
     end
     -- As wide as the screen by its layout, not by a width worked out when
     -- this was built: the app is told the size it is laid out at.
-    Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Motion(child: TabletApps(session, self.front, key: "tabletApps"), dx: along, key: "slideMotion"), key: "slideFront"))
+    Table.insert(layers, front)
     return ZStack(children: layers)
   end
 end

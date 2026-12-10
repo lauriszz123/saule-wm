@@ -15,7 +15,7 @@
 
 import shine
 from uikit import *
-from wm import Session
+from wm import Session, TouchInput
 from HomeBar import HomeBar
 from Palette import Palette
 from TouchKeyboard import TouchKeyboard
@@ -45,7 +45,7 @@ export class KeyboardSlide extends View
 
   fn tick(el: Element, dt: float) -> nil
     local session = self.session
-    local wanted = session.showsKeyboard()
+    local wanted = TouchInput.showsKeyboard(session)
     if not wanted and session.keyboardUp then
       -- Going down: the app has its room back already (`Desktop` gives
       -- it while the keyboard is not wanted).
@@ -106,14 +106,23 @@ export class KeyboardSlide extends View
       saturation: Palette.glassSaturation,
       tint: Palette.keyboardGlass
     )
-    local strip = ZStack(children: {
-      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: glass),
-      HomeBar(session, key: "keysHomeBar"),
-    })
+    -- The home bar is a tablet's used as one: with a mouse the Dock is
+    -- there instead, and the strip is only glass.
+    local strip: View = glass
+    if session.tablet() then
+      strip = ZStack(children: {
+        Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: glass),
+        HomeBar(session, key: "keysHomeBar"),
+      })
+    end
+    -- Over an app's blank, as an iPad's keyboard is over the app running
+    -- on under it: the app here stops at the keyboard, and the glass over
+    -- the wallpaper the keys and the strip under them would each show
+    -- differently.
     local keys = VStack(alignment: StackAlignment.Fill) do
       TouchKeyboard(session, key: "keyboard").frame(height: TouchKeyboard.height()).lazy()
       strip.frame(height: HomeBar.height)
-    end
+    end.background(Palette.windowBlank)
     local high = KeyboardSlide.height()
     return ZStack(children: {
       Placed(child: keys, place: fn() -> ZStackData

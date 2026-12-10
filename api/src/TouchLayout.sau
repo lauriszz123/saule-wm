@@ -1,0 +1,423 @@
+-- The on-screen keyboard's layouts: what keys there are, where, and what
+-- each does. The window manager draws and works the keyboard from one;
+-- Settings edits them, with a picture of each drawn from the same
+-- geometry (`TouchLayout.frames`).
+--
+-- Two kinds:
+--
+-- - "keys": rows of keys along the foot of the screen, as an iPad's, in
+--   pages (letters, numbers, symbols…); each key as wide as `width`
+--   letters.
+-- - "pad": keys placed anywhere over the app, see-through, for a game:
+--   each key held while a finger is on it, several at once.
+--
+-- What a key does, its `action`:
+--
+--   text:WORDS        types WORDS (a letter key's is its letter)
+--   key:NAME          the key NAME (Shine's: left, space, f5, lctrl…),
+--                     held while the key is
+--   keys:A+B+C        the keys together, the last pressed while the
+--                     others are held (lctrl+c, lctrl+lshift+t)
+--   macro:S, S, …     each step in turn: a text:, key: or keys: step,
+--                     or wait:MS; a comma in a step's text as \,
+--   dpad:U,D,L,R      a pad's round key: the keys for up, down, left and
+--                     right, one or two held by where the finger is on it
+--   shift             the next letter a capital; twice, all of them
+--   mod:ctrl          ctrl (or alt, or super) held for the next key
+--   page:NAME         the layout's page called NAME
+--   next              the next layout
+--   hide              the keyboard put away
+--
+-- Kept as text, one file a layout, in the settings folder's `keyboards`
+-- (`TouchLayouts`):
+--
+--   name    Standard
+--   kind    keys
+--   height  46
+--   page    letters
+--   row
+--   key     LABEL  ACTION  WIDTH  SHIFTED  MORE
+--   key     LABEL  ACTION  X  Y  SIZE  ROUND        (a pad's)
+--
+-- the fields of a `key` line between tabs. SHIFTED is what a shifted key
+-- types and shows ("" for the capital of its letter); MORE the letters a
+-- key held offers, between spaces (`é è ê`).
+
+export class TouchKey
+  label: string = ""
+  action: string = ""
+  -- In letters (a letter key is 1).
+  width: float = 1.0
+  shifted: string = ""
+  more: string = ""
+  -- A pad's: where its middle is, as shares of the screen's width and
+  -- height; how big it is, as a share of the screen's shorter side; and
+  -- whether it is round.
+  x: float = 0.5
+  y: float = 0.5
+  size: float = 0.12
+  round: boolean = true
+
+  fn init(label: string = "", action: string = "", width: float = 1.0)
+    self.label = label
+    self.action = action
+    self.width = width
+  end
+
+  fn copy() -> TouchKey
+    local out = TouchKey(self.label, self.action, self.width)
+    out.shifted = self.shifted
+    out.more = self.more
+    out.x = self.x
+    out.y = self.y
+    out.size = self.size
+    out.round = self.round
+    return out
+  end
+
+  -- What its action is ("text", "key", "keys", "macro", "dpad", "shift",
+  -- "mod", "page", "next", "hide"), and what follows the colon.
+  fn kind() -> string
+    local colon = String.indexOf(self.action, ":")
+    if colon == nil then
+      return self.action
+    end
+    return String.sub(self.action, 1, colon! - 1)
+  end
+
+  fn value() -> string
+    local colon = String.indexOf(self.action, ":")
+    if colon == nil then
+      return ""
+    end
+    return String.sub(self.action, colon! + 1)
+  end
+
+  -- What it types, shifted or not: its own text's capital where nothing
+  -- else is said.
+  fn typed(shift: boolean) -> string
+    local text = self.value()
+    if not shift then
+      return text
+    end
+    if self.shifted != "" then
+      return self.shifted
+    end
+    return String.upper(text)
+  end
+
+  -- What it shows, shifted or not.
+  fn shown(shift: boolean) -> string
+    if shift and self.kind() == "text" then
+      if self.shifted != "" then
+        return self.shifted
+      end
+      return String.upper(self.label)
+    end
+    return self.label
+  end
+
+  -- Whether it is one of the keyboard's own (shift, a page, the next
+  -- layout…), drawn darker, as an iPad's are.
+  fn special() -> boolean
+    local kind = self.kind()
+    return kind != "text" and kind != "dpad"
+  end
+end
+
+export class TouchRow
+  keys: table<TouchKey> = {}
+
+  fn init(keys: table<TouchKey> = {})
+    self.keys = keys
+  end
+
+  -- How wide it is, in letters.
+  fn letters() -> float
+    local sum = 0.0
+    for k in self.keys do
+      sum += k.width
+    end
+    return sum
+  end
+end
+
+export class TouchPage
+  name: string = "letters"
+  rows: table<TouchRow> = {}
+  -- A pad's keys.
+  keys: table<TouchKey> = {}
+
+  fn init(name: string = "letters")
+    self.name = name
+  end
+end
+
+-- Where a key is drawn: its page's row and place (or 0 and its place in
+-- a pad's keys), and its box.
+export class TouchFrame
+  row: integer = 0
+  index: integer = 0
+  key: TouchKey
+  left: float = 0.0
+  top: float = 0.0
+  width: float = 0.0
+  height: float = 0.0
+
+  fn init(row: integer, index: integer, key: TouchKey, left: float, top: float, width: float, height: float)
+    self.row = row
+    self.index = index
+    self.key = key
+    self.left = left
+    self.top = top
+    self.width = width
+    self.height = height
+  end
+
+  fn contains(x: float, y: float) -> boolean
+    if self.key.round and self.row == 0 then
+      local cx = self.left + self.width / 2.0
+      local cy = self.top + self.height / 2.0
+      local r = self.width / 2.0
+      return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r
+    end
+    return x >= self.left and x < self.left + self.width and y >= self.top and y < self.top + self.height
+  end
+end
+
+export class TouchLayout
+  name: string = "Standard"
+  kind: string = "keys"
+  -- A row's height (keys), in points.
+  height: float = 46.0
+  -- How much a pad's keys show (0 to 1): the game shows through.
+  opacity: float = 0.45
+  pages: table<TouchPage> = {}
+  -- One of the built-in ones, not a file: changed, it is kept as a file
+  -- of its own, over it.
+  builtIn: boolean = false
+
+  -- The gap between keys and the room round the keyboard, in points.
+  static gap: float = 6.0
+  static inset: float = 6.0
+
+  fn init(name: string = "Standard", kind: string = "keys")
+    self.name = name
+    self.kind = kind
+  end
+
+  fn pad() -> boolean
+    return self.kind == "pad"
+  end
+
+  fn page(name: string) -> TouchPage
+    for p in self.pages do
+      if p.name == name then
+        return p
+      end
+    end
+    if #self.pages == 0 then
+      Table.insert(self.pages, TouchPage(name))
+    end
+    return self.pages[1]!
+  end
+
+  -- How tall the keyboard is with its rows (the tallest page's), and the
+  -- room round them; a pad takes no room.
+  fn tall() -> float
+    if self.pad() then
+      return 0.0
+    end
+    local rows = 0
+    for p in self.pages do
+      rows = Math.max(rows, #p.rows)
+    end
+    local n = rows as float
+    return n * self.height + (n - 1.0) * TouchLayout.gap + 2.0 * TouchLayout.inset
+  end
+
+  -- Each key of `page` and its box, in a keyboard `wide` by `high`
+  -- points (a pad's: over the whole of that).
+  fn frames(page: TouchPage, wide: float, high: float) -> table<TouchFrame>
+    local out: table<TouchFrame> = {}
+    if self.pad() then
+      local short = Math.min(wide, high)
+      for i = 1, #page.keys do
+        local k = page.keys[i]!
+        local side = k.size * short
+        local w = side
+        if not k.round then
+          w = side * Math.max(k.width, 0.5)
+        end
+        Table.insert(out, TouchFrame(0, i, k, k.x * wide - w / 2.0, k.y * high - side / 2.0, w, side))
+      end
+      return out
+    end
+    local gap = TouchLayout.gap
+    local inner = wide - 2.0 * TouchLayout.inset
+    -- Every row as wide as the widest: a letter is as wide in each.
+    -- A letter is as wide as the fullest row lets it be: each row's
+    -- keys, the gaps between them, and the gaps a wide key spans.
+    local letter = 1.0e9
+    for row in page.rows do
+      local spans = 0.0
+      for k in row.keys do
+        spans += Math.max(k.width - 1.0, 0.0)
+      end
+      local letters = row.letters()
+      if letters > 0.0 then
+        local gaps = (((#row.keys) as float) - 1.0 + spans) * gap
+        letter = Math.min(letter, (inner - gaps) / letters)
+      end
+    end
+    if letter > 1.0e8 then
+      letter = 0.0
+    end
+    for r = 1, #page.rows do
+      local row = page.rows[r]!
+      local n = #row.keys
+      -- A row with fewer letters than the widest is centred, its keys a
+      -- letter wide each, as an iPad's middle row is; one that has the
+      -- same spreads its gaps.
+      local used = 0.0
+      for k in row.keys do
+        used += TouchLayout.keyWidth(k, letter)
+      end
+      used += ((n as float) - 1.0) * gap
+      local x = TouchLayout.inset + Math.max(0.0, (inner - used) / 2.0)
+      local y = TouchLayout.inset + ((r - 1) as float) * (self.height + gap)
+      for i = 1, n do
+        local k = row.keys[i]!
+        local w = TouchLayout.keyWidth(k, letter)
+        Table.insert(out, TouchFrame(r, i, k, x, y, w, self.height))
+        x += w + gap
+      end
+    end
+    return out
+  end
+
+  -- How wide `k` is, a letter being `letter` wide: a key two letters
+  -- wide spans the gap between them too.
+  static fn keyWidth(k: TouchKey, letter: float) -> float
+    if k.width < 1.0 then
+      return k.width * letter
+    end
+    return k.width * letter + (k.width - 1.0) * TouchLayout.gap
+  end
+
+  fn copy(name: string) -> TouchLayout
+    local out = TouchLayout(name, self.kind)
+    out.height = self.height
+    out.opacity = self.opacity
+    for p in self.pages do
+      local page = TouchPage(p.name)
+      for row in p.rows do
+        local keys: table<TouchKey> = {}
+        for k in row.keys do
+          Table.insert(keys, k.copy())
+        end
+        Table.insert(page.rows, TouchRow(keys))
+      end
+      for k in p.keys do
+        Table.insert(page.keys, k.copy())
+      end
+      Table.insert(out.pages, page)
+    end
+    return out
+  end
+
+  -- As kept in its file.
+  fn text() -> string
+    local lines: table<string> = {
+      "# A Saule on-screen keyboard layout, kept by Settings.",
+      "name\t" .. self.name,
+      "kind\t" .. self.kind,
+      "height\t" .. tostring(self.height),
+      "opacity\t" .. tostring(self.opacity),
+    }
+    for p in self.pages do
+      Table.insert(lines, "page\t" .. p.name)
+      if self.pad() then
+        for k in p.keys do
+          local round = "square"
+          if k.round then
+            round = "round"
+          end
+          Table.insert(lines, String.join("\t", {"key", k.label, k.action, tostring(k.x), tostring(k.y), tostring(k.size), round, tostring(k.width)}))
+        end
+      else
+        for row in p.rows do
+          Table.insert(lines, "row")
+          for k in row.keys do
+            Table.insert(lines, String.join("\t", {"key", k.label, k.action, tostring(k.width), k.shifted, k.more}))
+          end
+        end
+      end
+    end
+    return String.join("\n", lines) .. "\n"
+  end
+
+  -- A layout read from its file's text; nil when it is not one.
+  static fn parse(text: string) -> TouchLayout?
+    local layout = TouchLayout("", "keys")
+    local page: TouchPage? = nil
+    local row: TouchRow? = nil
+    for raw in String.split(text, "\n") do
+      local line = String.trim(raw)
+      if line == "" or String.starts(line, "#") then
+        continue
+      end
+      local fields = String.split(raw, "\t")
+      local word = String.trim(fields[1] ?? "")
+      local rest = String.trim(fields[2] ?? "")
+      match word
+        case "name" then layout.name = rest
+        case "kind" then
+          if rest == "pad" then
+            layout.kind = "pad"
+          end
+        case "height" then layout.height = Math.clamp((rest as float?) ?? 46.0, 24.0, 120.0)
+        case "opacity" then layout.opacity = Math.clamp((rest as float?) ?? 0.45, 0.1, 1.0)
+        case "page" then
+          page = TouchPage(rest)
+          row = nil
+          Table.insert(layout.pages, page!)
+        case "row" then
+          if page == nil then
+            page = TouchPage("letters")
+            Table.insert(layout.pages, page!)
+          end
+          row = TouchRow({})
+          Table.insert(page!.rows, row!)
+        case "key" then
+          if page == nil then
+            page = TouchPage("letters")
+            Table.insert(layout.pages, page!)
+          end
+          local k = TouchKey(fields[2] ?? "", fields[3] ?? "")
+          if layout.pad() then
+            k.x = Math.clamp((fields[4] as float?) ?? 0.5, 0.0, 1.0)
+            k.y = Math.clamp((fields[5] as float?) ?? 0.5, 0.0, 1.0)
+            k.size = Math.clamp((fields[6] as float?) ?? 0.12, 0.04, 0.6)
+            k.round = (fields[7] ?? "round") != "square"
+            k.width = Math.clamp((fields[8] as float?) ?? 1.0, 0.5, 6.0)
+            Table.insert(page!.keys, k)
+          else
+            k.width = Math.clamp((fields[4] as float?) ?? 1.0, 0.25, 12.0)
+            k.shifted = fields[5] ?? ""
+            k.more = fields[6] ?? ""
+            if row == nil then
+              row = TouchRow({})
+              Table.insert(page!.rows, row!)
+            end
+            Table.insert(row!.keys, k)
+          end
+        case _ then nil
+      end
+    end
+    if layout.name == "" or #layout.pages == 0 then
+      return nil
+    end
+    return layout
+  end
+end

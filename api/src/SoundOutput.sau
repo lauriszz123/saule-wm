@@ -1,9 +1,13 @@
--- A sound card that can be played through, as Settings lists them.
+-- Somewhere sound can be played to, as Settings lists them: the
+-- computer's speakers (or its headphones, plugged in), a sound card
+-- plugged in by USB, a Bluetooth speaker or headphones.
 
 export class SoundOutput
-  -- The card's number, as the system counts them.
-  index: integer = 0
+  -- What it is chosen by (`WmSettings.setOutput`).
+  id: string = ""
   name: string = ""
+  -- "speaker", "headphones", "usb" or "bluetooth".
+  kind: string = ""
   -- It is the one in use.
   chosen: boolean = false
 end

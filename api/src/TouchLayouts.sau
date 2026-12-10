@@ -1,0 +1,546 @@
+-- Where the on-screen keyboard's layouts are kept, the ones it comes
+-- with, and its settings: which layouts the 🌐 key goes through and in
+-- what order, the one for typing and the one for games, and the one each
+-- app was last used with.
+--
+-- In the settings folder's `keyboards` (`~/.config/saule/keyboards`): a
+-- file a layout (`NAME.layout`, `TouchLayout.text`); a built-in one
+-- changed is kept there under its name, over it, and deleting that file
+-- puts the built-in one back. `keyboard.conf` beside them is Settings',
+-- `apps.conf` the window manager's (each app's last layout).
+
+from TouchLayout import TouchLayout
+
+export class TouchSettings
+  -- The layouts the 🌐 key goes through, in order.
+  shown: table<string> = {}
+  -- The layout a field gets, and the one a game gets.
+  typing: string = "Standard"
+  games: string = "Gaming"
+  -- Whether a game brings its layout up as it comes to the front, with
+  -- no keyboard plugged in.
+  gamesPad: boolean = true
+end
+
+export class TouchLayouts
+  static fn folder() -> string
+    local config = Os.getenv("XDG_CONFIG_HOME") ?? ((Os.getenv("HOME") ?? "") .. "/.config")
+    return config .. "/saule/keyboards"
+  end
+
+  -- A layout's file: its name, with what a file's name cannot have left
+  -- out.
+  static fn fileOf(name: string) -> string
+    local safe = ""
+    for i = 1, String.len(name) do
+      local c = String.sub(name, i, i)
+      if c != "/" and c != "\\" and c != "\t" and c != "\n" and not (i == 1 and c == ".") then
+        safe ..= c
+      end
+    end
+    if safe == "" then
+      safe = "Layout"
+    end
+    return TouchLayouts.folder() .. "/" .. safe .. ".layout"
+  end
+
+  -- Every layout: the built-in ones (or the files kept over them), then
+  -- the others kept, by name.
+  static fn all() -> table<TouchLayout>
+    local kept: table<string, TouchLayout> = {}
+    local names: table<string> = {}
+    local files: table<string> = {}
+    try
+      files = Os.list(TouchLayouts.folder())
+    catch e: Error
+      files = {}
+    end
+    for file in files do
+      if String.ends(file, ".layout") then
+        local read = TouchLayouts.read(TouchLayouts.folder() .. "/" .. file)
+        if read != nil and kept[read!.name] == nil then
+          kept[read!.name] = read!
+          Table.insert(names, read!.name)
+        end
+      end
+    end
+    local out: table<TouchLayout> = {}
+    local builtIn: table<string, boolean> = {}
+    for layout in TouchLayouts.builtIns() do
+      builtIn[layout.name] = true
+      local over: TouchLayout? = kept[layout.name]
+      if over != nil then
+        over!.builtIn = true
+        Table.insert(out, over!)
+      else
+        Table.insert(out, layout)
+      end
+    end
+    Table.sort(names, fn(a: string, b: string) -> boolean
+      return String.lower(a) < String.lower(b)
+    end)
+    for name in names do
+      if builtIn[name] != true then
+        Table.insert(out, kept[name]!)
+      end
+    end
+    return out
+  end
+
+  static fn named(name: string) -> TouchLayout?
+    for layout in TouchLayouts.all() do
+      if layout.name == name then
+        return layout
+      end
+    end
+    return nil
+  end
+
+  static local fn read(path: string) -> TouchLayout?
+    local file = Io.open(path, IoMode.Read)
+    if file == nil then
+      return nil
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    return TouchLayout.parse(text)
+  end
+
+  -- Whether a built-in layout has a file kept over it (it was changed).
+  static fn changed(name: string) -> boolean
+    return Os.exists(TouchLayouts.fileOf(name))
+  end
+
+  static fn save(layout: TouchLayout) -> boolean
+    Os.mkdir(TouchLayouts.folder(), true)
+    return TouchLayouts.write(TouchLayouts.fileOf(layout.name), layout.text())
+  end
+
+  -- A layout's file deleted: a built-in one is as it came again.
+  static fn remove(name: string) -> nil
+    local path = TouchLayouts.fileOf(name)
+    if Os.exists(path) then
+      try
+        Os.remove(path)
+      catch e: Error
+        nil
+      end
+    end
+  end
+
+  static local fn write(path: string, text: string) -> boolean
+    local part = path .. ".part"
+    local file = Io.open(part, IoMode.Write)
+    if file == nil then
+      return false
+    end
+    file!.write(text)
+    file!.close()
+    Os.rename(part, path)
+    return true
+  end
+
+  -- Settings' choices.
+  static fn settings() -> TouchSettings
+    local out = TouchSettings()
+    local file = Io.open(TouchLayouts.folder() .. "/keyboard.conf", IoMode.Read)
+    if file == nil then
+      out.shown = {"Standard", "Full", "Numbers", "Gaming", "Gamepad"}
+      return out
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    for raw in String.split(text, "\n") do
+      local fields = String.split(raw, "\t")
+      local value = fields[2] ?? ""
+      match String.trim(fields[1] ?? "")
+        case "shown" then
+          out.shown = {}
+          for name in String.split(value, ",") do
+            if String.trim(name) != "" then
+              Table.insert(out.shown, String.trim(name))
+            end
+          end
+        case "typing" then out.typing = value
+        case "games" then out.games = value
+        case "gamesPad" then out.gamesPad = value != "no"
+        case _ then nil
+      end
+    end
+    return out
+  end
+
+  static fn saveSettings(settings: TouchSettings) -> boolean
+    Os.mkdir(TouchLayouts.folder(), true)
+    local yes = "yes"
+    if not settings.gamesPad then
+      yes = "no"
+    end
+    local lines: table<string> = {
+      "# The on-screen keyboard's settings, kept by Settings.",
+      "shown\t" .. String.join(",", settings.shown),
+      "typing\t" .. settings.typing,
+      "games\t" .. settings.games,
+      "gamesPad\t" .. yes,
+    }
+    return TouchLayouts.write(TouchLayouts.folder() .. "/keyboard.conf", String.join("\n", lines) .. "\n")
+  end
+
+  -- The layout each app was last used with, by the app's name.
+  static fn appLayouts() -> table<string, string>
+    local out: table<string, string> = {}
+    local file = Io.open(TouchLayouts.folder() .. "/apps.conf", IoMode.Read)
+    if file == nil then
+      return out
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    for raw in String.split(text, "\n") do
+      local fields = String.split(raw, "\t")
+      if #fields >= 2 and fields[1]! != "" then
+        out[fields[1]!] = fields[2]!
+      end
+    end
+    return out
+  end
+
+  static fn saveAppLayouts(apps: table<string, string>) -> nil
+    Os.mkdir(TouchLayouts.folder(), true)
+    local lines: table<string> = {}
+    for app, layout in apps do
+      if not String.contains(app, "\n") and not String.contains(app, "\t") then
+        Table.insert(lines, app .. "\t" .. layout)
+      end
+    end
+    Table.sort(lines, fn(a: string, b: string) -> boolean
+      return a < b
+    end)
+    TouchLayouts.write(TouchLayouts.folder() .. "/apps.conf", String.join("\n", lines) .. "\n")
+  end
+
+  -- ---- the built-in layouts ----------------------------------------
+  --
+  -- In the files' own words (`TouchLayout.parse`), as the editor keeps
+  -- them; written by a script, each key's accents beside it.
+  --
+  -- Standard is an iPad's: letters, then numbers and symbols, a letter
+  -- held for its accents (Lithuanian's among them). Full is a computer's:
+  -- Esc, Tab, Ctrl, Alt, the arrows, a row of numbers, and the function
+  -- keys on a page of their own. Numbers is a number pad. Gaming is a
+  -- game's: a pad to move with and four buttons (Space, Ctrl, Z and X,
+  -- what most games on a computer jump and act with), Esc and Enter.
+  -- Gamepad is a console's, as NES emulators take it by default (FCEUX: A
+  -- is F, B is D, Select is S, Start is Enter).
+
+  static fn builtIns() -> table<TouchLayout>
+    local out: table<TouchLayout> = {}
+    for text in {TouchLayouts.standardText, TouchLayouts.fullText, TouchLayouts.numbersText, TouchLayouts.gamingText, TouchLayouts.gamepadText} do
+      local layout = TouchLayout.parse(text)
+      if layout != nil then
+        layout!.builtIn = true
+        Table.insert(out, layout!)
+      end
+    end
+    return out
+  end
+
+  static local standardText: string = "
+    name\tStandard
+    kind\tkeys
+    height\t46
+    page\tletters
+    row
+    key\tq\ttext:q\t1\t\t
+    key\tw\ttext:w\t1\t\t
+    key\te\ttext:e\t1\t\tè é ê ë ē ė ę
+    key\tr\ttext:r\t1\t\t
+    key\tt\ttext:t\t1\t\t
+    key\ty\ttext:y\t1\t\tÿ
+    key\tu\ttext:u\t1\t\tû ü ù ú ū ų
+    key\ti\ttext:i\t1\t\tî ï í ī į ì
+    key\to\ttext:o\t1\t\tô ö ò ó œ ø ō õ
+    key\tp\ttext:p\t1\t\t
+    key\t⌫\tkey:backspace\t1.4\t\t
+    row
+    key\ta\ttext:a\t1\t\tà á â ä æ ã å ā ą
+    key\ts\ttext:s\t1\t\tß ś š
+    key\td\ttext:d\t1\t\t
+    key\tf\ttext:f\t1\t\t
+    key\tg\ttext:g\t1\t\t
+    key\th\ttext:h\t1\t\t
+    key\tj\ttext:j\t1\t\t
+    key\tk\ttext:k\t1\t\t
+    key\tl\ttext:l\t1\t\tł
+    key\treturn\tkey:return\t1.9\t\t
+    row
+    key\t⇧\tshift\t1.2\t\t
+    key\tz\ttext:z\t1\t\tž ź ż
+    key\tx\ttext:x\t1\t\t
+    key\tc\ttext:c\t1\t\tç ć č
+    key\tv\ttext:v\t1\t\t
+    key\tb\ttext:b\t1\t\t
+    key\tn\ttext:n\t1\t\tñ ń
+    key\tm\ttext:m\t1\t\t
+    key\t,\ttext:,\t1\t!\t
+    key\t.\ttext:.\t1\t?\t
+    key\t⇧\tshift\t1.2\t\t
+    row
+    key\t🌐\tnext\t1.3\t\t
+    key\t123\tpage:numbers\t1.3\t\t
+    key\t\ttext: \t6.2\t\t
+    key\t123\tpage:numbers\t1.3\t\t
+    key\t⌨↓\thide\t1.3\t\t
+    page\tnumbers
+    row
+    key\t1\ttext:1\t1\t\t
+    key\t2\ttext:2\t1\t\t
+    key\t3\ttext:3\t1\t\t
+    key\t4\ttext:4\t1\t\t
+    key\t5\ttext:5\t1\t\t
+    key\t6\ttext:6\t1\t\t
+    key\t7\ttext:7\t1\t\t
+    key\t8\ttext:8\t1\t\t
+    key\t9\ttext:9\t1\t\t
+    key\t0\ttext:0\t1\t\t
+    key\t⌫\tkey:backspace\t1.4\t\t
+    row
+    key\t-\ttext:-\t1\t\t
+    key\t/\ttext:/\t1\t\t
+    key\t:\ttext::\t1\t\t
+    key\t;\ttext:;\t1\t\t
+    key\t(\ttext:(\t1\t\t
+    key\t)\ttext:)\t1\t\t
+    key\t€\ttext:€\t1\t\t
+    key\t&\ttext:&\t1\t\t
+    key\t@\ttext:@\t1\t\t
+    key\treturn\tkey:return\t1.9\t\t
+    row
+    key\t#+=\tpage:symbols\t1.4\t\t
+    key\t.\ttext:.\t1\t\t
+    key\t,\ttext:,\t1\t\t
+    key\t?\ttext:?\t1\t\t
+    key\t!\ttext:!\t1\t\t
+    key\t'\ttext:'\t1\t\t
+    key\t\"\ttext:\"\t1\t\t
+    key\t#+=\tpage:symbols\t1.4\t\t
+    row
+    key\t🌐\tnext\t1.3\t\t
+    key\tABC\tpage:letters\t1.3\t\t
+    key\t\ttext: \t6.2\t\t
+    key\tABC\tpage:letters\t1.3\t\t
+    key\t⌨↓\thide\t1.3\t\t
+    page\tsymbols
+    row
+    key\t[\ttext:[\t1\t\t
+    key\t]\ttext:]\t1\t\t
+    key\t{\ttext:{\t1\t\t
+    key\t}\ttext:}\t1\t\t
+    key\t#\ttext:#\t1\t\t
+    key\t%\ttext:%\t1\t\t
+    key\t^\ttext:^\t1\t\t
+    key\t*\ttext:*\t1\t\t
+    key\t+\ttext:+\t1\t\t
+    key\t=\ttext:=\t1\t\t
+    key\t⌫\tkey:backspace\t1.4\t\t
+    row
+    key\t_\ttext:_\t1\t\t
+    key\t\\\ttext:\\\t1\t\t
+    key\t|\ttext:|\t1\t\t
+    key\t~\ttext:~\t1\t\t
+    key\t<\ttext:<\t1\t\t
+    key\t>\ttext:>\t1\t\t
+    key\t$\ttext:$\t1\t\t
+    key\t£\ttext:£\t1\t\t
+    key\t¥\ttext:¥\t1\t\t
+    key\t•\ttext:•\t1\t\t
+    key\treturn\tkey:return\t1.9\t\t
+    row
+    key\t123\tpage:numbers\t1.4\t\t
+    key\t.\ttext:.\t1\t\t
+    key\t,\ttext:,\t1\t\t
+    key\t?\ttext:?\t1\t\t
+    key\t!\ttext:!\t1\t\t
+    key\t'\ttext:'\t1\t\t
+    key\t\"\ttext:\"\t1\t\t
+    key\t123\tpage:numbers\t1.4\t\t
+    row
+    key\t🌐\tnext\t1.3\t\t
+    key\tABC\tpage:letters\t1.3\t\t
+    key\t\ttext: \t6.2\t\t
+    key\tABC\tpage:letters\t1.3\t\t
+    key\t⌨↓\thide\t1.3\t\t
+  "
+
+  static local fullText: string = "
+    name\tFull
+    kind\tkeys
+    height\t40
+    page\tletters
+    row
+    key\tesc\tkey:escape\t1.3\t\t
+    key\t`\ttext:`\t1\t~\t
+    key\t1\ttext:1\t1\t!\t
+    key\t2\ttext:2\t1\t@\t
+    key\t3\ttext:3\t1\t#\t
+    key\t4\ttext:4\t1\t$\t
+    key\t5\ttext:5\t1\t%\t
+    key\t6\ttext:6\t1\t^\t
+    key\t7\ttext:7\t1\t&\t
+    key\t8\ttext:8\t1\t*\t
+    key\t9\ttext:9\t1\t(\t
+    key\t0\ttext:0\t1\t)\t
+    key\t-\ttext:-\t1\t_\t
+    key\t=\ttext:=\t1\t+\t
+    key\t⌫\tkey:backspace\t1.7\t\t
+    row
+    key\ttab\tkey:tab\t1.6\t\t
+    key\tq\ttext:q\t1\t\t
+    key\tw\ttext:w\t1\t\t
+    key\te\ttext:e\t1\t\tè é ê ë ē ė ę
+    key\tr\ttext:r\t1\t\t
+    key\tt\ttext:t\t1\t\t
+    key\ty\ttext:y\t1\t\tÿ
+    key\tu\ttext:u\t1\t\tû ü ù ú ū ų
+    key\ti\ttext:i\t1\t\tî ï í ī į ì
+    key\to\ttext:o\t1\t\tô ö ò ó œ ø ō õ
+    key\tp\ttext:p\t1\t\t
+    key\t[\ttext:[\t1\t{\t
+    key\t]\ttext:]\t1\t}\t
+    key\t\\\ttext:\\\t1\t|\t
+    key\tdel\tkey:delete\t1.4\t\t
+    row
+    key\tctrl\tmod:ctrl\t1.9\t\t
+    key\ta\ttext:a\t1\t\tà á â ä æ ã å ā ą
+    key\ts\ttext:s\t1\t\tß ś š
+    key\td\ttext:d\t1\t\t
+    key\tf\ttext:f\t1\t\t
+    key\tg\ttext:g\t1\t\t
+    key\th\ttext:h\t1\t\t
+    key\tj\ttext:j\t1\t\t
+    key\tk\ttext:k\t1\t\t
+    key\tl\ttext:l\t1\t\tł
+    key\t;\ttext:;\t1\t:\t
+    key\t'\ttext:'\t1\t\"\t
+    key\treturn\tkey:return\t2.1\t\t
+    row
+    key\t⇧\tshift\t2.4\t\t
+    key\tz\ttext:z\t1\t\tž ź ż
+    key\tx\ttext:x\t1\t\t
+    key\tc\ttext:c\t1\t\tç ć č
+    key\tv\ttext:v\t1\t\t
+    key\tb\ttext:b\t1\t\t
+    key\tn\ttext:n\t1\t\tñ ń
+    key\tm\ttext:m\t1\t\t
+    key\t,\ttext:,\t1\t<\t
+    key\t.\ttext:.\t1\t>\t
+    key\t/\ttext:/\t1\t?\t
+    key\t↑\tkey:up\t1\t\t
+    key\t⇧\tshift\t1.6\t\t
+    row
+    key\tfn\tpage:functions\t1.2\t\t
+    key\talt\tmod:alt\t1.2\t\t
+    key\t🌐\tnext\t1.2\t\t
+    key\t\ttext: \t6.4\t\t
+    key\t←\tkey:left\t1\t\t
+    key\t↓\tkey:down\t1\t\t
+    key\t→\tkey:right\t1\t\t
+    key\t⌨↓\thide\t1.4\t\t
+    page\tfunctions
+    row
+    key\tesc\tkey:escape\t1.3\t\t
+    key\tF1\tkey:f1\t1\t\t
+    key\tF2\tkey:f2\t1\t\t
+    key\tF3\tkey:f3\t1\t\t
+    key\tF4\tkey:f4\t1\t\t
+    key\tF5\tkey:f5\t1\t\t
+    key\tF6\tkey:f6\t1\t\t
+    key\tF7\tkey:f7\t1\t\t
+    key\tF8\tkey:f8\t1\t\t
+    key\tF9\tkey:f9\t1\t\t
+    key\tF10\tkey:f10\t1\t\t
+    key\tF11\tkey:f11\t1\t\t
+    key\tF12\tkey:f12\t1\t\t
+    row
+    key\tins\tkey:insert\t1\t\t
+    key\thome\tkey:home\t1\t\t
+    key\tpg up\tkey:pageup\t1\t\t
+    key\tdel\tkey:delete\t1\t\t
+    key\tend\tkey:end\t1\t\t
+    key\tpg dn\tkey:pagedown\t1\t\t
+    row
+    key\tctrl\tmod:ctrl\t1.5\t\t
+    key\talt\tmod:alt\t1.5\t\t
+    key\tsuper\tmod:super\t1.5\t\t
+    key\ttab\tkey:tab\t1.5\t\t
+    key\t↑\tkey:up\t1\t\t
+    row
+    key\tundo\tkeys:lctrl+z\t1.5\t\t
+    key\tcopy\tkeys:lctrl+c\t1.5\t\t
+    key\tpaste\tkeys:lctrl+v\t1.5\t\t
+    key\t←\tkey:left\t1\t\t
+    key\t↓\tkey:down\t1\t\t
+    key\t→\tkey:right\t1\t\t
+    row
+    key\tabc\tpage:letters\t1.4\t\t
+    key\t🌐\tnext\t1.2\t\t
+    key\t\ttext: \t5\t\t
+    key\t⌨↓\thide\t1.4\t\t
+  "
+
+  static local numbersText: string = "
+    name\tNumbers
+    kind\tkeys
+    height\t52
+    page\tnumbers
+    row
+    key\t7\ttext:7\t1\t\t
+    key\t8\ttext:8\t1\t\t
+    key\t9\ttext:9\t1\t\t
+    key\t⌫\tkey:backspace\t1\t\t
+    row
+    key\t4\ttext:4\t1\t\t
+    key\t5\ttext:5\t1\t\t
+    key\t6\ttext:6\t1\t\t
+    key\t-\ttext:-\t1\t\t
+    row
+    key\t1\ttext:1\t1\t\t
+    key\t2\ttext:2\t1\t\t
+    key\t3\ttext:3\t1\t\t
+    key\treturn\tkey:return\t1\t\t
+    row
+    key\t🌐\tnext\t1\t\t
+    key\t0\ttext:0\t1\t\t
+    key\t.\ttext:.\t1\t\t
+    key\t⌨↓\thide\t1\t\t
+  "
+
+  static local gamingText: string = "
+    name\tGaming
+    kind\tpad
+    opacity\t0.45
+    page\tpad
+    key\t\tdpad:up,down,left,right\t0.2\t0.78\t0.36\tround\t1
+    key\tA\tkey:space\t0.9\t0.78\t0.13\tround\t1
+    key\tB\tkey:lctrl\t0.78\t0.86\t0.13\tround\t1
+    key\tX\tkey:z\t0.78\t0.7\t0.13\tround\t1
+    key\tY\tkey:x\t0.66\t0.78\t0.13\tround\t1
+    key\tesc\tkey:escape\t0.35\t0.62\t0.07\tsquare\t1.5
+    key\t🌐\tnext\t0.45\t0.62\t0.07\tsquare\t1.1
+    key\t⌨↓\thide\t0.55\t0.62\t0.07\tsquare\t1.1
+    key\tenter\tkey:return\t0.65\t0.62\t0.07\tsquare\t1.5
+  "
+
+  static local gamepadText: string = "
+    name\tGamepad
+    kind\tpad
+    opacity\t0.45
+    page\tpad
+    key\t\tdpad:up,down,left,right\t0.2\t0.78\t0.36\tround\t1
+    key\tA\tkey:f\t0.9\t0.76\t0.15\tround\t1
+    key\tB\tkey:d\t0.74\t0.8\t0.15\tround\t1
+    key\tselect\tkey:s\t0.42\t0.92\t0.07\tsquare\t1.8
+    key\tstart\tkey:return\t0.58\t0.92\t0.07\tsquare\t1.8
+    key\t🌐\tnext\t0.45\t0.62\t0.07\tsquare\t1.1
+    key\t⌨↓\thide\t0.55\t0.62\t0.07\tsquare\t1.1
+  "
+end

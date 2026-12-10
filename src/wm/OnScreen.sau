@@ -1,0 +1,191 @@
+-- The on-screen keyboard's layouts and where it is in one: which layout
+-- each app has (the one it was last used with, or the one for typing, or
+-- for a game, as Settings chose), the page shown, and Shift, Caps Lock
+-- and the held Ctrl, Alt and Super. The layouts are Settings'
+-- (`TouchLayouts`, read again when they may have changed); what a key
+-- does is the keyboard's (`TouchKeyboard.act`).
+
+import shine
+from "wmapi" import TouchLayout, TouchLayouts, TouchSettings
+
+export class OnScreen
+  static layouts: table<TouchLayout> = {}
+  static settings: TouchSettings = TouchSettings()
+  -- Each app's last layout, by its name.
+  static apps: table<string, string> = {}
+
+  -- The page shown, and the layout it is a page of; whether the next
+  -- letter is a capital, or all are; the modifiers held for the next key.
+  -- The layout of keys shown last (not a pad): how tall the keyboard is.
+  static shown: TouchLayout? = nil
+
+  static page: string = ""
+  static pageOf: string = ""
+  static shift: boolean = false
+  static caps: boolean = false
+  static ctrl: boolean = false
+  static alt: boolean = false
+  static win: boolean = false
+
+  -- When the layouts were last read, and how often they are looked at
+  -- again (Settings may have changed them).
+  static local readAt: float = -100.0
+  static local every: float = 2.0
+  -- Whether each desktop entry is a game's (its Categories say Game).
+  static local gameEntries: table<string, boolean> = {}
+  static local appsRead: boolean = false
+
+  -- The layouts and settings, read again if they may have changed.
+  static fn load() -> nil
+    local now = Os.clock()
+    if now - OnScreen.readAt < OnScreen.every and #OnScreen.layouts > 0 then
+      return
+    end
+    OnScreen.readAt = now
+    OnScreen.layouts = TouchLayouts.all()
+    OnScreen.settings = TouchLayouts.settings()
+    if not OnScreen.appsRead then
+      OnScreen.appsRead = true
+      OnScreen.apps = TouchLayouts.appLayouts()
+    end
+  end
+
+  static fn named(name: string) -> TouchLayout?
+    OnScreen.load()
+    for layout in OnScreen.layouts do
+      if layout.name == name then
+        return layout
+      end
+    end
+    return nil
+  end
+
+  -- Whether the Linux app with desktop entry `entry` is a game.
+  static fn isGame(entry: string) -> boolean
+    if entry == "" then
+      return false
+    end
+    local known: boolean? = OnScreen.gameEntries[entry]
+    if known != nil then
+      return known!
+    end
+    local game = false
+    local home = Os.getenv("HOME") ?? ""
+    for folder in {home .. "/.local/share/applications", "/usr/share/applications", "/usr/local/share/applications"} do
+      local file = Io.open(folder .. "/" .. entry .. ".desktop", IoMode.Read)
+      if file != nil then
+        local text = file!.read("a") ?? ""
+        file!.close()
+        for line in String.split(text, "\n") do
+          if String.starts(line, "Categories=") then
+            game = String.contains(";" .. String.sub(line, 12), ";Game;")
+            break
+          end
+        end
+        break
+      end
+    end
+    OnScreen.gameEntries[entry] = game
+    return game
+  end
+
+  -- The layout the app called `app` (a Linux app's desktop entry
+  -- `entry`, or "") has: the one it was last used with, else a game's or
+  -- the one for typing.
+  static fn layoutFor(app: string, entry: string) -> TouchLayout
+    OnScreen.load()
+    local name: string? = OnScreen.apps[app]
+    if name == nil then
+      if OnScreen.isGame(entry) then
+        name = OnScreen.settings.games
+      else
+        name = OnScreen.settings.typing
+      end
+    end
+    return OnScreen.named(name!) ?? OnScreen.named(OnScreen.settings.typing) ?? OnScreen.layouts[1] ?? TouchLayouts.builtIns()[1]!
+  end
+
+  -- The layout after `name` among those the 🌐 key goes through.
+  static fn after(name: string) -> string
+    OnScreen.load()
+    local shown: table<string> = {}
+    for wanted in OnScreen.settings.shown do
+      if OnScreen.named(wanted) != nil then
+        Table.insert(shown, wanted)
+      end
+    end
+    if #shown == 0 then
+      return name
+    end
+    for i = 1, #shown do
+      if shown[i]! == name then
+        return shown[(i % #shown) + 1]!
+      end
+    end
+    return shown[1]!
+  end
+
+  -- The app called `app` has the layout called `name` from now on.
+  static fn remember(app: string, name: string) -> nil
+    if app == "" or OnScreen.apps[app] == name then
+      return
+    end
+    OnScreen.apps[app] = name
+    TouchLayouts.saveAppLayouts(OnScreen.apps)
+  end
+
+  -- The page of `layout` shown: its first, unless another of its own was
+  -- turned to.
+  static fn pageIn(layout: TouchLayout) -> string
+    if OnScreen.pageOf != layout.name or OnScreen.page == "" then
+      OnScreen.pageOf = layout.name
+      OnScreen.page = "letters"
+      if #layout.pages > 0 then
+        OnScreen.page = layout.pages[1]!.name
+      end
+      OnScreen.shift = false
+      OnScreen.caps = false
+    end
+    return OnScreen.page
+  end
+
+  static fn turnTo(layout: TouchLayout, page: string) -> nil
+    OnScreen.pageOf = layout.name
+    OnScreen.page = page
+    OnScreen.shift = false
+  end
+
+  -- Whether a modifier is held for the next key.
+  static fn modded() -> boolean
+    return OnScreen.ctrl or OnScreen.alt or OnScreen.win
+  end
+
+  -- When the touch keyboard last sent a key of its own (into the window
+  -- manager's own fields, which hear it as a key), and when a keyboard's
+  -- key was last typed: typing on one puts the touch keyboard away, and
+  -- it does not come up by itself for `keysKeep` seconds after.
+  static sentAt: float = -100.0
+  static keysAt: float = -1000.0
+  static keysKeep: float = 60.0
+
+  -- A key that came to the window manager: a keyboard's, unless the
+  -- touch keyboard just sent it. Whether it was a keyboard's.
+  static fn heard(key: string) -> boolean
+    local now = Os.clock()
+    if now - OnScreen.sentAt < 0.3 then
+      return false
+    end
+    OnScreen.keysAt = now
+    return true
+  end
+
+  static fn typingOnKeys() -> boolean
+    return Os.clock() - OnScreen.keysAt < OnScreen.keysKeep
+  end
+
+  static fn letGoOfModifiers() -> nil
+    OnScreen.ctrl = false
+    OnScreen.alt = false
+    OnScreen.win = false
+  end
+end

@@ -28,11 +28,9 @@ export class Power
   static powerButton: string = "ask"
 
   -- What was last seen and done: whether the computer was on the
-  -- battery (nil before the battery has been read), whether the screen
-  -- was dimmed for it, whether the system was asked to hold the speed
-  -- down, and the lid.
+  -- battery (nil before the battery has been read), whether the system
+  -- was asked to hold the speed down, and the lid.
   static local onBattery: boolean? = nil
-  static local dimmed: boolean = false
   static local held: boolean? = nil
   static local lid: string = ""
   -- Whether the system was told the screen is locked; nil before it was
@@ -61,9 +59,6 @@ export class Power
     Power.toldLidAt = -10.0
     Power.held = nil
     Power.toldLocked = nil
-    if not Power.dimOnBattery then
-      Power.undim()
-    end
   end
 
   -- Every frame: the screen, the processor and the lid, as the battery
@@ -73,16 +68,12 @@ export class Power
 
     -- On the battery the screen is a little dimmer, from the moment that
     -- is known (started on it, unplugged, or the setting turned on);
-    -- plugged in, or the setting off, it is as bright as it was.
-    if System.there and System.backlight and System.batteryRead then
-      local want = battery and Power.dimOnBattery
-      if want and not Power.dimmed then
-        Power.dimmed = true
-        local dim = Math.floor((System.brightness as float) * Power.batteryShare + 0.5)
-        System.setBrightness(Math.max(dim, 5))
-      elseif not want and Power.dimmed then
-        Power.undim()
-      end
+    -- plugged in, or the setting off, it is as bright as chosen. A share
+    -- of the chosen brightness (`Session.syncLight`), never a brightness
+    -- of its own: unplugged and plugged in again, it is as it was.
+    session.batteryLight = 1.0
+    if System.batteryRead and battery and Power.dimOnBattery then
+      session.batteryLight = Power.batteryShare
     end
     Power.onBattery = battery
 
@@ -135,17 +126,6 @@ export class Power
       end
       Power.lid = System.lid
     end
-  end
-
-  -- The brightness from before the battery dimmed it, as near as the
-  -- brightness now allows (it may have been changed meanwhile).
-  static local fn undim() -> nil
-    if not Power.dimmed then
-      return
-    end
-    Power.dimmed = false
-    local back = Math.floor((System.brightness as float) / Power.batteryShare + 0.5)
-    System.setBrightness(Math.min(back, 100))
   end
 
   static local fn oneOf(value: string, choices: table<string>, otherwise: string) -> string

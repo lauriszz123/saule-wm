@@ -137,6 +137,8 @@ export class Palette
   static keyboardGlass: Color = Color(0.08, 0.08, 0.10, 0.55)
   static keyLetter: Color = Color(1.0, 1.0, 1.0, 0.24)
   static keyOther: Color = Color(1.0, 1.0, 1.0, 0.11)
+  -- The key pressed shown bigger over it, and a letter's accents: solid.
+  static keyBubble: Color = Color(0.36, 0.36, 0.39)
   static launcherWidth: float = 600.0
   static launcherTop: float = 120.0
   static launcherRadius: float = 26.0
@@ -251,6 +253,7 @@ export class Palette
       Palette.keyboardGlass = Color(0.08, 0.08, 0.10, 0.55)
       Palette.keyLetter = Color(1.0, 1.0, 1.0, 0.24)
       Palette.keyOther = Color(1.0, 1.0, 1.0, 0.11)
+      Palette.keyBubble = Color(0.36, 0.36, 0.39)
     else
       Palette.text = Color(0.08, 0.08, 0.10)
       Palette.dimText = Color(0.0, 0.0, 0.0, 0.62)
@@ -267,6 +270,7 @@ export class Palette
       Palette.keyboardGlass = Color(0.86, 0.86, 0.89, 0.60)
       Palette.keyLetter = Color(1.0, 1.0, 1.0, 0.92)
       Palette.keyOther = Color(0.0, 0.0, 0.0, 0.12)
+      Palette.keyBubble = Color(1.0, 1.0, 1.0)
       Palette.confirmCancel = Color(0.0, 0.0, 0.0, 0.08)
     end
 

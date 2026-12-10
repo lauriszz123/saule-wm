@@ -16,7 +16,7 @@
 
 import shine
 from uikit import *
-from wm import SearchHit, Session
+from wm import SearchHit, Session, TouchInput
 from Palette import Palette
 from LauncherRow import LauncherRow
 from LauncherView import LauncherView
@@ -146,7 +146,7 @@ export class TabletSearch extends View
   -- goes, unless it was put away.
   static fn keysShown(session: Session) -> boolean
     local closing = not session.searching and not session.searchHeld
-    return session.showsKeyboard() or (closing and not session.keyboardAway)
+    return TouchInput.showsKeyboard(session) or (closing and not session.keyboardAway)
   end
 
   -- The field, which shows what the keyboard has typed (a tap on it

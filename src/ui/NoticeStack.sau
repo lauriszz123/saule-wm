@@ -227,7 +227,10 @@ end
 --    ╰┬────────┬╯          ╰────────────╯
 --     ╰────────╯           ╭────────────╮
 --                          │ older      │ …
-class Fan extends View
+--
+-- The lock screen's notifications open out of their stack the same way
+-- (`TabletLock`).
+export class Fan extends View
   head: View
   cards: table<View>
   -- How far open it is, read as it is laid out.

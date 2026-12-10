@@ -16,6 +16,14 @@ from log import Logger
 from Storage import Storage
 
 export class Preferences
+  -- How the windows are arranged, as kept: "windowed" or "tiled".
+  static fn windowsWord(windowed: boolean) -> string
+    if windowed then
+      return "windowed"
+    end
+    return "tiled"
+  end
+
   static local log: Logger = Logger("wm.preferences")
 
   -- How long the settings must stay as they are before they are saved,
@@ -93,7 +101,7 @@ export class Preferences
       "grab = " .. tostring(options.grab),
       "resizeStep = " .. tostring(options.resizeStep),
       "newWindows = " .. options.newWindows,
-      "windowed = " .. tostring(options.windowed),
+      "windows = " .. Preferences.windowsWord(options.windowed),
       "dock = " .. tostring(options.dock),
       "scale = " .. tostring(options.scale),
       "accent = " .. options.accent,
@@ -199,8 +207,11 @@ export class Preferences
         options.resizeStep = (value as integer?) ?? options.resizeStep
       case "newWindows" then
         options.newWindows = value
-      case "windowed" then
-        options.windowed = value == "true"
+      -- Kept as `windows` since windowed became how it starts: every file
+      -- written before had `windowed = false` in it, chosen or not, so
+      -- that one is not read.
+      case "windows" then
+        options.windowed = value != "tiled"
       case "dock" then
         options.dock = value == "true"
       case "scale" then

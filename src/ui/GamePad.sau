@@ -1,0 +1,324 @@
+-- A game's pad on the touchscreen (`Session.padShown`): its layout's
+-- keys, seen through, over the game, which keeps the whole screen. Each
+-- finger on a key holds that key down in the game until it lifts, as a
+-- keyboard's would, so a game hears a direction held and a button
+-- pressed with it; the pad's cross holds one direction or two (a
+-- diagonal) by where the finger is from its middle.
+--
+-- The fingers are read one by one each frame (`Mouse.finger`): the
+-- pointer Shine gives views is one finger only. Where it is not told of
+-- them (in a window), the pointer is the one finger. A touch on a key
+-- is the pad's; anywhere else it is the game's.
+
+import shine
+from uikit import *
+from wm import Session, OnScreen, TouchInput
+from "wmapi" import TouchLayout, TouchKey, TouchFrame
+from Palette import Palette
+from TouchKeyboard import TouchKeyboard, TouchKeys
+
+export class GamePad extends View
+  session: Session
+
+  -- How far from the cross's middle a finger is before it is a
+  -- direction, and how far across a direction a diagonal is, as parts of
+  -- its radius and of the distance.
+  static still: float = 0.18
+  static aslant: float = 0.38
+
+  -- The keys held down in the game; the key each finger is on, by the
+  -- finger's number; the keys lit, and the cross's ways held. There is
+  -- one pad.
+  static local held: table<string, boolean> = {}
+  static local owned: table<string, integer> = {}
+  static local lit: table<integer, boolean> = {}
+  static local dirs: table<string, boolean> = {}
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  -- The keys' boxes, for the layout shown and this size; none while
+  -- no pad is shown.
+  local fn frames(el: Element) -> table<TouchFrame>
+    local scratch = el.data.scratch
+    if not TouchInput.padShown(self.session) then
+      scratch.stamp = nil
+      return {}
+    end
+    local layout = TouchInput.touchLayout(self.session)
+    if #layout.pages == 0 then
+      return {}
+    end
+    local page = layout.pages[1]!
+    local stamp = layout.name .. "|" .. tostring(el.size.width) .. "x" .. tostring(el.size.height) .. "|" .. tostring(#page.keys)
+    if (scratch.stamp as string?) != stamp then
+      scratch.stamp = stamp
+      scratch.frames = layout.frames(page, el.size.width, el.size.height)
+      scratch.opacity = layout.opacity
+      el.markNeedsPaint()
+    end
+    return (scratch.frames as table<TouchFrame>?) ?? {}
+  end
+
+  -- The key at (x, y), if any.
+  static fn at(frames: table<TouchFrame>, x: float, y: float) -> integer?
+    for i = 1, #frames do
+      if frames[i]!.contains(x, y) then
+        return i
+      end
+    end
+    return nil
+  end
+
+  -- The keys a finger at (x, y) on `key` (its box `f`) holds down.
+  static fn holds(f: TouchFrame, x: float, y: float) -> table<string>
+    local key = f.key
+    local value = key.value()
+    match key.kind()
+      case "key" then return {TouchKeyboard.keyName(value)}
+      case "keys" then
+        local out: table<string> = {}
+        for name in String.split(value, "+") do
+          Table.insert(out, TouchKeyboard.keyName(String.trim(name)))
+        end
+        return out
+      case "dpad" then
+        local names = String.split(value, ",")
+        local up = TouchKeyboard.keyName(String.trim(names[1] ?? "up"))
+        local down = TouchKeyboard.keyName(String.trim(names[2] ?? "down"))
+        local left = TouchKeyboard.keyName(String.trim(names[3] ?? "left"))
+        local right = TouchKeyboard.keyName(String.trim(names[4] ?? "right"))
+        local radius = f.width / 2.0
+        local dx = x - (f.left + radius)
+        local dy = y - (f.top + f.height / 2.0)
+        local far = Math.sqrt(dx * dx + dy * dy)
+        local out: table<string> = {}
+        if far < radius * GamePad.still then
+          return out
+        end
+        if dy < -far * GamePad.aslant then
+          Table.insert(out, up)
+        elseif dy > far * GamePad.aslant then
+          Table.insert(out, down)
+        end
+        if dx < -far * GamePad.aslant then
+          Table.insert(out, left)
+        elseif dx > far * GamePad.aslant then
+          Table.insert(out, right)
+        end
+        return out
+      case _ then return {}
+    end
+  end
+
+  -- The fingers on the screen: each one's number and place, in the
+  -- screen's points; the pointer, held, where Shine has no fingers.
+  local fn fingers(el: Element) -> table<table<float>>
+    local out: table<table<float>> = {}
+    local n = Mouse.fingers()
+    if n > 0 then
+      local scale = Display.scale()
+      for i = 1, n do
+        local id, fx, fy = Mouse.finger(i)
+        if id >= 0.0 then
+          Table.insert(out, {id, fx / scale, fy / scale})
+        end
+      end
+      return out
+    end
+    local scratch = el.data.scratch
+    if (scratch.mouseDown as boolean?) ?? false then
+      Table.insert(out, {-1.0, (scratch.mouseX as float?) ?? 0.0, (scratch.mouseY as float?) ?? 0.0})
+    end
+    return out
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local scratch = el.data.scratch
+    local frames = self.frames(el)
+    local held = GamePad.held
+    -- Each finger is the key's it first touched, till it lifts: one that
+    -- slides off the cross still steers.
+    local owned = GamePad.owned
+    local seen: table<string, boolean> = {}
+    local wanted: table<string, boolean> = {}
+    local lit: table<integer, boolean> = {}
+    local layout: TouchLayout? = nil
+    for finger in self.fingers(el) do
+      local id = tostring(finger[1]!)
+      local fx = finger[2]!
+      local fy = finger[3]!
+      seen[id] = true
+      local i: integer? = owned[id]
+      if i == nil then
+        -- A finger new on the screen.
+        i = GamePad.at(frames, fx, fy)
+        owned[id] = i ?? 0
+        if i != nil and i! <= #frames then
+          local key = frames[i!]!.key
+          local kind = key.kind()
+          if kind != "key" and kind != "keys" and kind != "dpad" then
+            if layout == nil then
+              layout = TouchInput.touchLayout(self.session)
+            end
+            TouchKeyboard.act(self.session, key, layout!)
+          end
+        end
+      end
+      if i != nil and i! >= 1 and i! <= #frames then
+        lit[i!] = true
+        for name in GamePad.holds(frames[i!]!, fx, fy) do
+          wanted[name] = true
+        end
+      end
+    end
+    for id, _ in owned do
+      if seen[id] != true then
+        owned[id] = nil
+      end
+    end
+    -- What changed, to the game: keys let go of, then keys pressed.
+    local changed = false
+    for name, _ in held do
+      if wanted[name] != true then
+        TouchKeyboard.keyTo(self.session, name, false)
+        changed = true
+      end
+    end
+    for name, _ in wanted do
+      if held[name] != true then
+        TouchKeyboard.keyTo(self.session, name, true)
+        changed = true
+      end
+    end
+    GamePad.held = wanted
+    GamePad.owned = owned
+    local look = ""
+    for i, _ in lit do
+      look ..= tostring(i) .. ","
+    end
+    for name, _ in wanted do
+      look ..= name .. ","
+    end
+    if changed or (scratch.look as string?) != look then
+      scratch.look = look
+      GamePad.lit = lit
+      GamePad.dirs = wanted
+      el.markNeedsPaint()
+    end
+  end
+
+  -- A touch on a key is the pad's; the game has the rest.
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local scratch = el.data.scratch
+    local frames = self.frames(el)
+    if #frames == 0 then
+      scratch.mouseDown = false
+      return false
+    end
+    match event.kind
+      case PointerKind.Down then
+        if GamePad.at(frames, x, y) == nil then
+          return false
+        end
+        scratch.mouseDown = true
+        scratch.mouseX = x
+        scratch.mouseY = y
+        return true
+      case PointerKind.Move then
+        if (scratch.mouseDown as boolean?) ?? false then
+          scratch.mouseX = x
+          scratch.mouseY = y
+          return true
+        end
+        return GamePad.at(frames, x, y) != nil
+      case PointerKind.Up then
+        if (scratch.mouseDown as boolean?) ?? false then
+          scratch.mouseDown = false
+          return true
+        end
+        return GamePad.at(frames, x, y) != nil
+      case _ then return GamePad.at(frames, x, y) != nil
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local scratch = el.data.scratch
+    local frames = (scratch.frames as table<TouchFrame>?) ?? {}
+    if scratch.stamp == nil or #frames == 0 then
+      return
+    end
+    local opacity = (scratch.opacity as float?) ?? 0.45
+    local lit = GamePad.lit
+    local dirs = GamePad.dirs
+    for i = 1, #frames do
+      local f = frames[i]!
+      local key = f.key
+      local on = lit[i] == true
+      local shade = opacity
+      if on then
+        shade = Math.min(opacity + 0.3, 1.0)
+      end
+      local left = x + f.left
+      local top = y + f.top
+      local cx = left + f.width / 2.0
+      local cy = top + f.height / 2.0
+      Graphics.setColor(0.0, 0.0, 0.0, shade * 0.7)
+      if key.round then
+        Graphics.circle("fill", cx, cy, f.width / 2.0)
+      else
+        Graphics.rectangle("fill", left, top, f.width, f.height, Math.min(f.height / 2.0, 12.0))
+      end
+      Graphics.setColor(1.0, 1.0, 1.0, shade)
+      Graphics.setLineWidth(2.0)
+      if key.round then
+        Graphics.circle("line", cx, cy, f.width / 2.0)
+      else
+        Graphics.rectangle("line", left, top, f.width, f.height, Math.min(f.height / 2.0, 12.0))
+      end
+      if key.kind() == "dpad" then
+        GamePad.cross(key, cx, cy, f.width / 2.0, opacity, dirs)
+      else
+        local size = Math.clamp(f.height * 0.36, 12.0, 30.0)
+        TouchKeys.label(key.label, cx, cy, size, Color(1.0, 1.0, 1.0, Math.min(shade + 0.35, 1.0)))
+      end
+    end
+  end
+
+  -- The cross: an arrow each way, the ones held lit.
+  static fn cross(key: TouchKey, cx: float, cy: float, r: float, opacity: float, dirs: table<string, boolean>) -> nil
+    local names = String.split(key.value(), ",")
+    local ways: table<table<float>> = {{0.0, -1.0}, {0.0, 1.0}, {-1.0, 0.0}, {1.0, 0.0}}
+    for i = 1, 4 do
+      local name = TouchKeyboard.keyName(String.trim(names[i] ?? ""))
+      local way = ways[i]!
+      local dx = way[1]!
+      local dy = way[2]!
+      local a = Math.min(opacity + 0.25, 1.0)
+      if dirs[name] == true then
+        a = 1.0
+      end
+      Graphics.setColor(1.0, 1.0, 1.0, a)
+      -- An arrow: its tip out from the middle, its base towards it.
+      local tip = r * 0.82
+      local base = r * 0.5
+      local half = r * 0.2
+      Graphics.polygon("fill", {
+        cx + dx * tip, cy + dy * tip,
+        cx + dx * base - dy * half, cy + dy * base + dx * half,
+        cx + dx * base + dy * half, cy + dy * base - dx * half,
+      })
+    end
+  end
+end
+

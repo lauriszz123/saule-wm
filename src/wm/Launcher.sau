@@ -53,6 +53,16 @@ export class Launcher
   -- toolbar) ends a tablet's zoom out of its icon at once.
   static local endings: table<string> = {}
 
+  -- The size the window of an app about to start will be given, and how
+  -- much of it is under the bars, in pixels ("width height", "top right
+  -- bottom left"), told to it as `SHINE_WINDOW_SIZE` and
+  -- `SHINE_WINDOW_INSETS`: it lays itself out once at that size, not at
+  -- its own first and then again. Nothing (`{}`) where that is not known
+  -- before the window comes (one placed among others).
+  static opening: fn() -> table<string> = fn() -> table<string>
+    return {}
+  end
+
   -- Where init is asked to start apps: `SAULE_LAUNCHER`, on Saule Linux.
   -- Nil anywhere else, where they are started from here.
   static local asking: string? = Os.getenv("SAULE_LAUNCHER")
@@ -159,6 +169,22 @@ export class Launcher
   -- Start `program`, with `arguments` for it when another app asked for
   -- it to open something. False when it could not be started.
   static fn start(program: Program, arguments: table<string> = {}) -> boolean
+    local first: table<string> = Launcher.opening()
+    local size: string = ""
+    local insets: string = ""
+    if #first == 2 then
+      size = first[1]
+      insets = first[2]
+    end
+    Os.setenv("SHINE_WINDOW_SIZE", size)
+    Os.setenv("SHINE_WINDOW_INSETS", insets)
+    local started = Launcher.begin(program, arguments)
+    Os.setenv("SHINE_WINDOW_SIZE", "")
+    Os.setenv("SHINE_WINDOW_INSETS", "")
+    return started
+  end
+
+  static fn begin(program: Program, arguments: table<string>) -> boolean
     -- A Linux app (`Program.linux`): opened by the Wayland bridge.
     if String.starts(program.path, Program.linuxPrefix) then
       Launcher.openLinux(String.sub(program.path, String.len(Program.linuxPrefix) + 1))
@@ -219,6 +245,8 @@ export class Launcher
       "SAULE_FIRST_WEEKDAY",
       "SAULE_LOOK",
       "SAULE_FORM",
+      "SHINE_WINDOW_SIZE",
+      "SHINE_WINDOW_INSETS",
     }
     for name in names do
       local value = Os.getenv(name)
