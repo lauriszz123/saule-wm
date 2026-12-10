@@ -23,6 +23,7 @@ from "systemui" import Hairline
 from Dock import Dock
 from DockApp import DockApp
 from SystemMenu import SystemMenu
+from SystemMenuItem import menuNumbered
 
 export class DockMenu extends View
   session: Session
@@ -46,8 +47,8 @@ export class DockMenu extends View
     if program != nil then
       local app = program!
       -- Its windows in the order they were opened, the first at the
-      -- top; those with the same title numbered, so that they can be
-      -- told apart.
+      -- top, numbered where there are more than one, so that windows
+      -- with the same title can be told apart.
       local windows = session.windowsOf(app.name)
       Table.sort(windows, fn(a: Client, b: Client) -> boolean
         return a.openedAt < b.openedAt
@@ -58,23 +59,16 @@ export class DockMenu extends View
         end
         return client.title
       end
-      local same: table<string, integer> = {}
-      for client in windows do
-        local title = titled(client)
-        same[title] = (same[title] ?? 0) + 1
-      end
-      local counted: table<string, integer> = {}
-      for client in windows do
-        local title = titled(client)
-        if (same[title] ?? 0) > 1 then
-          local n = (counted[title] ?? 0) + 1
-          counted[title] = n
-          title = title .. " " .. tostring(n)
+      for i = 1, #windows do
+        local client = windows[i]
+        local number = ""
+        if #windows > 1 then
+          number = tostring(i)
         end
-        Table.insert(items, DockMenu.item(session, title, {}, true, fn()
+        Table.insert(items, DockMenu.item(session, titled(client), {}, true, fn()
           session.closeDockMenu()
           session.reveal(client)
-        end))
+        end, number: number))
       end
       if #windows > 0 then
         Table.insert(items, DockMenu.separator(session))
@@ -189,9 +183,16 @@ export class DockMenu extends View
   static tabletRow: float = 44.0
 
   -- One of its items: the system menu's, or on a tablet a large row.
-  static fn item(session: Session, label: string, keys: table<string>, enabled: boolean, chosen: Action) -> View
+  static fn item(
+    session: Session,
+    label: string,
+    keys: table<string>,
+    enabled: boolean,
+    chosen: Action,
+    number: string = ""
+  ) -> View
     if not session.tablet() then
-      return SystemMenu.item(label, keys, enabled, chosen)
+      return SystemMenu.item(label, keys, enabled, chosen, number: number)
     end
     local colour = Palette.text
     if label == "Quit" then
@@ -199,7 +200,10 @@ export class DockMenu extends View
     end
     local text = Text(label).font(17.0).foregroundStyle(colour).lineLimit(1)
     local inset = EdgeInsets.symmetric(horizontal: 14.0)
-    local row = HStack(alignment: StackAlignment.Center, children: {text.expanded()})
+    local row: View = HStack(alignment: StackAlignment.Center, children: {text.expanded()})
+    if number != "" then
+      row = menuNumbered(number, Palette.dimText, row, 17.0)
+    end
     return GestureArea(child: row.padding(insets: inset).frame(height: DockMenu.tabletRow), onTap: chosen)
   end
 
