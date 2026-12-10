@@ -51,6 +51,13 @@ export class Dock extends View
     return Os.clock() - Dock.firstBuilt > 1.0
   end
 
+  -- Shown again after hiding: what opened or closed while it was out of
+  -- sight is there, or gone, as it comes, not opening or closing then;
+  -- what opens once it is in place (a third of a second) opens as ever.
+  static fn cameBack() -> nil
+    Dock.firstBuilt = Os.clock() - 0.7
+  end
+
   -- The apps open but not kept here as the Dock was last built, and
   -- where; and those gone since, their slots closing where they were.
   static local lastOpen: table<Program> = {}
@@ -70,7 +77,9 @@ export class Dock extends View
     end
     for i = 1, #Dock.lastOpen do
       local program = Dock.lastOpen[i]
-      if now[program.path] != true and not session.inDock(String.lower(program.name)) then
+      if now[program.path] != true and not session.inDock(String.lower(program.name)) and not Dock.ready() then
+        Dock.slotsSeen[program.path] = nil
+      elseif now[program.path] != true and not session.inDock(String.lower(program.name)) then
         local already = false
         for left in still do
           already = already or left.program.path == program.path
@@ -515,13 +524,16 @@ export class DockReveal extends View
   end
 
   -- Where the pointer is says whether it is wanted: at the very foot of
-  -- the screen to come, anywhere over it to stay. Then it moves towards
-  -- that a step a frame, a thirtieth of a second at most.
+  -- the screen to come, anywhere over it to stay, and while one of its
+  -- apps' menus is open. Then it moves towards that a step a frame, a
+  -- thirtieth of a second at most.
   fn tick(el: Element, dt: float) -> nil
     local rawX, rawY = Mouse.getPos()
     local y = Display.toLogical(rawY)
     local foot = el.size.height
-    local wanted = y >= foot - 2.0 or (DockReveal.revealed and y >= foot - Dock.height - 6.0)
+    local wanted = y >= foot - 2.0
+      or (DockReveal.revealed and y >= foot - Dock.height - 6.0)
+      or (DockReveal.at > 0.0 and self.session.dockMenu != "")
     DockReveal.revealed = wanted
     local to = 0.0
     if wanted and Dock.shown(self.session) then
@@ -549,6 +561,9 @@ export class DockReveal extends View
     -- Built when it starts to come and once it has gone; in between it
     -- only moves.
     if was == 0.0 or at == 0.0 then
+      if was == 0.0 then
+        Dock.cameBack()
+      end
       el.markNeedsBuild()
     end
     local m = Element.paintMargin
