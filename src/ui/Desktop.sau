@@ -42,6 +42,7 @@ from TabletLock import TabletLock
 from ScreenOff import ScreenOff
 from GamePad import GamePad
 from Turning import Turning
+from Filling import Filling
 from AppZoom import AppZoom
 from SpaceSlide import SpaceSlide
 from DockBounce import DockBounce
@@ -167,6 +168,10 @@ export class Desktop extends View
         Flight.note("sensor", "turned to " .. tostring(Rotation.turns) .. " reading " .. Rotation.said)
         el.markNeedsBuild()
       end
+    end
+    -- A window coming to fill the screen or leaving it (`Filling`).
+    if Filling.step(self.session, dt) then
+      el.markNeedsBuild()
     end
     Desktop.opening(self.session)
     -- Left alone, the screen dims and then locks (uikit's `Activity`
@@ -510,6 +515,11 @@ export class Desktop extends View
     if session.tabletDevice() then
       Table.insert(layers, Desktop.cover(ScreenOff(session, key: "screenOff"), "screenOff"))
     end
+    -- Over all of it, a window coming to fill the screen or leaving it.
+    Session.fills = fn(client: Client, on: boolean) -> boolean
+      return Filling.begin(client, on)
+    end
+    Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Filling(session, key: "filling"), key: "filling"))
     if session.tablet() then
       -- Over all of it, the screen turning (`Turning`).
       Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Turning(session, key: "turning"), key: "turning"))

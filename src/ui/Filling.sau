@@ -1,0 +1,179 @@
+-- A window coming to fill the screen, or going back to being a window (a
+-- video played full screen and back), shown as a fade rather than the
+-- screen jumping from one to the other: the screen as it was is kept as
+-- a picture (`Graphics.capture`), the window is given the screen or its
+-- place again under it, and once its app has drawn itself at its new
+-- size (or `patience` has run out) the picture fades over `fadeTime`,
+-- growing a little as the window comes to fill the screen and shrinking
+-- a little as it goes back.
+--
+--   capture   the next frame is drawn whole, and its picture taken last
+--   captured  the window's new state taken on (`step`)
+--   waiting   the picture over it all until the app has drawn
+--   fading    the picture fading
+--
+-- While it runs, presses go nowhere. With motion reduced, the window
+-- fills the screen or leaves it at once.
+
+import shine
+from uikit import *
+from wm import Client, Session
+from "systemui" import Pace
+
+export class Filling extends View
+  session: Session
+
+  static fadeTime: float = 0.3
+  static patience: float = 0.6
+  -- How much the picture grows (or shrinks) as it fades.
+  static zoom: float = 0.04
+
+  static local phase: string = ""
+  static local client: Client? = nil
+  static local on: boolean = false
+  static local at: float = 0.0
+  static local waited: float = 0.0
+  -- The app's picture's width as the screen was captured: one of another
+  -- width is the app drawn at its new size.
+  static local drawnWidth: float = -1.0
+  -- The screen as it was, and its size then (points).
+  static local picture: Canvas? = nil
+  static local wide: float = 0.0
+  static local high: float = 0.0
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  static fn busy() -> boolean
+    return Filling.phase != ""
+  end
+
+  -- `client` asks to fill the screen (`on`), or no longer to: true where
+  -- it is to be done at once (motion reduced, or already in the middle
+  -- of one), false where it is done once the screen has been captured.
+  static fn begin(client: Client, on: boolean) -> boolean
+    if Pace.reduced() or Filling.busy() then
+      return true
+    end
+    Filling.phase = "capture"
+    Filling.client = client
+    Filling.on = on
+    Filling.at = 0.0
+    Filling.waited = 0.0
+    Repaint.request()
+    return false
+  end
+
+  -- A frame's step: true when the windows are to be built again.
+  static fn step(session: Session, dt: float) -> boolean
+    local phase = Filling.phase
+    if phase == "" or phase == "capture" then
+      return false
+    end
+    Repaint.request()
+    if phase == "captured" then
+      local client = Filling.client
+      Filling.phase = "waiting"
+      if client != nil then
+        client!.fullscreen = Filling.on
+        session.refresh()
+      end
+      return true
+    end
+    if phase == "waiting" then
+      Filling.waited += Math.min(dt, 1.0 / 30.0)
+      if Filling.drawn() or Filling.waited >= Filling.patience then
+        Filling.phase = "fading"
+      end
+      return false
+    end
+    Filling.at = Math.min(1.0, Filling.at + Math.min(dt, 1.0 / 30.0) / Pace.of(Filling.fadeTime))
+    if Filling.at >= 1.0 then
+      Filling.phase = ""
+      Filling.client = nil
+    end
+    return false
+  end
+
+  -- Whether the app has drawn itself at its new size.
+  static local fn drawn() -> boolean
+    local client = Filling.client
+    if client == nil then
+      return true
+    end
+    local image = Compositor.image(client!.id)
+    if image == nil then
+      return false
+    end
+    return Math.abs((image!.getWidth() as float) - Filling.drawnWidth) > 2.0
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local phase = Filling.phase
+    if phase == "" then
+      return
+    end
+    local w = el.size.width
+    local h = el.size.height
+    local density = Display.scale()
+    if phase == "capture" then
+      -- Drawn last over a frame drawn whole (all of it next frame, where
+      -- this one is only part): the screen as it is.
+      if Repaint.partial then
+        Repaint.request()
+        return
+      end
+      local pw = Math.floor(w * density + 0.5)
+      local ph = Math.floor(h * density + 0.5)
+      local kept = Filling.picture
+      if kept == nil or kept!.getWidth() != pw or kept!.getHeight() != ph then
+        kept = Graphics.newCanvas(pw, ph)
+        Filling.picture = kept
+      end
+      Graphics.capture(kept!, x, y, w, h)
+      Filling.wide = w
+      Filling.high = h
+      Filling.drawnWidth = -1.0
+      local client = Filling.client
+      if client != nil then
+        local image = Compositor.image(client!.id)
+        if image != nil then
+          Filling.drawnWidth = image!.getWidth() as float
+        end
+      end
+      Filling.phase = "captured"
+      Repaint.request()
+      return
+    end
+    local picture = Filling.picture
+    if picture == nil then
+      return
+    end
+    -- Slowing as it goes.
+    local t = Filling.at
+    local left = 1.0 - t
+    local e = 1.0 - left * left * left
+    local alpha = 1.0 - e
+    local grow = Filling.zoom
+    if not Filling.on then
+      grow = -grow
+    end
+    local size = 1.0 + grow * e
+    local pw = picture!.getWidth() as float
+    local ph = picture!.getHeight() as float
+    local k = Filling.wide / pw
+    Graphics.setColor(1.0, 1.0, 1.0, alpha)
+    Graphics.draw(picture!, x + w / 2.0, y + h / 2.0, 0.0, size * k, size * Filling.high / ph, pw / 2.0, ph / 2.0)
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    return Filling.busy()
+  end
+end

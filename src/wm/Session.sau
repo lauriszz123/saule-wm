@@ -4136,6 +4136,11 @@ export class Session
     self.sync()
   end
 
+  -- What shows a window coming to fill the screen or leaving it (the
+  -- desktop's `Filling`): told the window and which, it says whether to
+  -- take it on at once, or leaves that to itself.
+  static fills: (fn(Client, boolean) -> boolean)? = nil
+
   -- A computer's workspaces slide, as a Mac's Spaces do: the one left
   -- goes off one side as the one shown comes in from the other (drawn by
   -- `SpaceSlide`, which moves `slideAt` from 0 to 1). `slideWay` is 1
@@ -4365,11 +4370,21 @@ export class Session
           local client = self.find(ev.id)
           if client != nil and client!.fullscreen != ev.fullscreen then
             Session.log.info("fullscreen", {id: ev.id, on: ev.fullscreen})
-            client!.fullscreen = ev.fullscreen
             -- What fills the screen has the keyboard: Escape and the
             -- app's own keys reach it.
             if ev.fullscreen then
               self.focus(client)
+            end
+            -- Taken on once the screen as it is has been kept, to fade
+            -- from (`Session.fills`), or at once.
+            local now = true
+            local fills = Session.fills
+            if fills != nil then
+              local fill: fn(Client, boolean) -> boolean = fills!
+              now = fill(client!, ev.fullscreen)
+            end
+            if now then
+              client!.fullscreen = ev.fullscreen
             end
             changed = Changed.Windows
           end
