@@ -115,10 +115,12 @@ export class DockApp extends View
       end
       return
     end
-    -- On its way from the place it had.
+    -- On its way from where it was drawn last, across the screen: moved
+    -- along the Dock, or the Dock grown or shrunk round it.
     if self.place > 0 then
-      local a, _ = Glide.at("dock:" .. self.program.path, 0, self.place as float, 0.0, true)
-      x += (a - (self.place as float)) * (self.size + 8.0)
+      local across = el.inWindow().dx
+      local a, _ = Glide.at("dock:" .. self.program.path, 0, across, 0.0, true)
+      x += a - across
     end
     if not self.editing() or Pace.reduced() then
       el.paintChildren(x, y)
@@ -269,8 +271,8 @@ export class DockApp extends View
     local sliding = self.place > 0 and Glide.moving(key)
     if sliding or ((scratch.sliding as boolean?) ?? false) then
       scratch.sliding = sliding
-      local slot = self.size + 8.0
-      local began = (Glide.startedAt(key, self.place as float) - (self.place as float)) * slot
+      local across = el.inWindow().dx
+      local began = Glide.startedAt(key, across) - across
       if sliding then
         scratch.slidFrom = began
       else

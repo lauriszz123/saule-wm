@@ -37,6 +37,32 @@ export class Dock extends View
   static autohide: boolean = false
   static intoApp: boolean = true
 
+  -- The apps open but not kept here as the Dock was last built, by path,
+  -- and those that have just gone from it, fading where they were
+  -- (`DockBounce` draws them).
+  static local lastOpen: table<string, string> = {}
+  static leaving: table<DockLeft> = {}
+  static leave: float = 0.25
+
+  -- An app open but not kept here gone since the Dock was last built
+  -- (its windows closed, not kept in the Dock instead): its icon fades
+  -- where it was, as the others close up.
+  static fn noteLeaving(session: Session, open: table<Program>) -> nil
+    local now: table<string, string> = {}
+    for program in open do
+      now[program.path] = program.name
+    end
+    for path, name in Dock.lastOpen do
+      if now[path] == nil and not session.inDock(String.lower(name)) then
+        local place = AppIcon.at("dock:" .. String.lower(name))
+        if place != nil then
+          Table.insert(Dock.leaving, DockLeft(name, place![1], place![2], place![3], Os.clock()))
+        end
+      end
+    end
+    Dock.lastOpen = now
+  end
+
   -- When it was last set to hide or to stay (`autohide` changed), which
   -- it slides down out of sight or up into its place for (`DockSlide`);
   -- not as the window manager starts, already set.
@@ -220,6 +246,7 @@ export class Dock extends View
     -- twice, its dot says it is open.
     local open = Dock.recents(session)
     local size = Dock.iconNow(session)
+    Dock.noteLeaving(session, open)
     local place = 0
     -- Room opening for an icon carried over it from the home screen
     -- (`Session.dockOffer`): before the app kept at `dockGapAt`, or after
@@ -279,7 +306,9 @@ export class Dock extends View
       -- With room round it for the crosses' shadows (`RemoveCross`).
       -- Not while the icons move: each is a picture of its own then
       -- (`DockApp`), and this one would be drawn again every frame.
-      Dock.kept(row.padding(insets: inset), not session.homeEditing),
+      -- In the middle of the glass, as wide as it is on its way to
+      -- (`DockWidth`).
+      Align(Alignment.center(), child: Dock.kept(row.padding(insets: inset), not session.homeEditing)),
     })
     local glass = Backdrop(
       child: content,
@@ -288,7 +317,7 @@ export class Dock extends View
       tint: Palette.dock,
       radius: corner
     )
-    local pill = glass.background(nil, corner, border: Palette.launcherOutline)
+    local pill = DockWidth(glass.background(nil, corner, border: Palette.launcherOutline))
     return VStack(alignment: StackAlignment.Center) do
       Spacer()
       show(pill)
@@ -497,5 +526,82 @@ export class DockGap extends SingleChildView
     end
     child!.offset = Offset(left, 0.0)
     return constraints.constrain(Size(inner.width + room, inner.height))
+  end
+end
+
+
+-- An app's icon gone from the Dock, fading and shrinking where it was.
+export class DockLeft
+  name: string
+  left: float
+  top: float
+  size: float
+  at: float
+
+  fn init(name: string, left: float, top: float, size: float, at: float)
+    self.name = name
+    self.left = left
+    self.top = top
+    self.size = size
+    self.at = at
+  end
+end
+
+-- The Dock's glass as wide as its icons, easing to a new width as icons
+-- come and go rather than jumping to it; the icons in its middle, each
+-- sliding to its new place (`DockApp`).
+export class DockWidth extends SingleChildView
+  static ease: float = 12.0
+
+  fn init(child: View, key: string? = nil)
+    self.super(child, key)
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local state = el.data.scratch
+    local wanted = (state.wanted as float?) ?? 0.0
+    local now = (state.width as float?) ?? wanted
+    if now == wanted then
+      return
+    end
+    local step = Math.min(1.0, Math.min(dt, 1.0 / 30.0) * DockWidth.ease)
+    if Pace.reduced() then
+      step = 1.0
+    end
+    local next = now + (wanted - now) * step
+    if Math.abs(next - wanted) < 0.5 then
+      next = wanted
+    end
+    state.width = next
+    -- Drawn again over all it covered and will: centred, it moves half
+    -- of what it changes by at each end.
+    local m = Math.abs(next - now) + Element.paintMargin
+    el.markMovedWithin(-m, -Element.paintMargin, el.size.width + m, el.size.height + Element.paintMargin, false)
+    el.markNeedsLayout()
+    Repaint.request()
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local child: Element? = el.childAt(1)
+    if child == nil then
+      return constraints.smallest()
+    end
+    -- As wide as it would be, unbounded across; then laid out as wide
+    -- as it is on its way to that.
+    local free = Constraints(0.0, 100000.0, constraints.minHeight, constraints.maxHeight)
+    local natural = child!.layout(free)
+    local state = el.data.scratch
+    state.wanted = natural.width
+    local width = (state.width as float?) ?? natural.width
+    if state.width == nil then
+      state.width = width
+    end
+    local size = child!.layout(Constraints.tightFor(width: width, height: natural.height))
+    child!.offset = Offset(0.0, 0.0)
+    return size
   end
 end
