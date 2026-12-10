@@ -120,10 +120,9 @@ export class SystemMenu extends View
     shortcut: table<string>,
     enabled: boolean,
     pick: Action,
-    number: string = "",
-    aligned: boolean = false
+    number: string = ""
   ) -> View
-    return SystemMenuItem(title, shortcut, enabled, pick, number: number, aligned: aligned)
+    return SystemMenuItem(title, shortcut, enabled, pick, number: number)
   end
 
   -- A hairline between groups of items.

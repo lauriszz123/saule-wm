@@ -29,10 +29,6 @@ export class DockMenu extends View
   session: Session
   width: float = 220.0
 
-  -- While a menu is built: whether its windows are numbered, so that its
-  -- other items are lined up with their titles (`item`).
-  static numbering: boolean = false
-
   fn init(session: Session, key: string? = nil)
     self.super(key)
     self.session = session
@@ -48,14 +44,12 @@ export class DockMenu extends View
       end
     end
     local items: table<View> = {}
-    DockMenu.numbering = false
     if program != nil then
       local app = program!
       -- Its windows in the order they were opened, the first at the
       -- top, numbered where there are more than one, so that windows
       -- with the same title can be told apart.
       local windows = session.windowsOf(app.name)
-      DockMenu.numbering = #windows > 1
       Table.sort(windows, fn(a: Client, b: Client) -> boolean
         return a.openedAt < b.openedAt
       end)
@@ -197,10 +191,8 @@ export class DockMenu extends View
     chosen: Action,
     number: string = ""
   ) -> View
-    -- The rest lined up with the windows' titles where those are numbered.
-    local aligned = number == "" and DockMenu.numbering
     if not session.tablet() then
-      return SystemMenu.item(label, keys, enabled, chosen, number: number, aligned: aligned)
+      return SystemMenu.item(label, keys, enabled, chosen, number: number)
     end
     local colour = Palette.text
     if label == "Quit" then
@@ -209,7 +201,7 @@ export class DockMenu extends View
     local text = Text(label).font(17.0).foregroundStyle(colour).lineLimit(1)
     local inset = EdgeInsets.symmetric(horizontal: 14.0)
     local row: View = HStack(alignment: StackAlignment.Center, children: {text.expanded()})
-    if number != "" or aligned then
+    if number != "" then
       row = menuNumbered(number, Palette.dimText, row, 17.0)
     end
     return GestureArea(child: row.padding(insets: inset).frame(height: DockMenu.tabletRow), onTap: chosen)

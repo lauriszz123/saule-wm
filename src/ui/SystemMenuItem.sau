@@ -23,10 +23,8 @@ export class SystemMenuItem extends View
   room: boolean
 
   -- A number before it, set off by a line: a window's place among its
-  -- app's, in the order they were opened. None for most items; those of
-  -- a menu with numbered ones are `aligned` with their titles.
+  -- app's, in the order they were opened. None for most items.
   number: string
-  aligned: boolean
 
   fn init(
     title: string,
@@ -36,12 +34,10 @@ export class SystemMenuItem extends View
     checked: boolean = false,
     room: boolean = false,
     number: string = "",
-    aligned: boolean = false,
     key: string? = nil
   )
     self.super(key)
     self.number = number
-    self.aligned = aligned
     self.title = title
     self.shortcut = shortcut
     self.enabled = enabled
@@ -87,7 +83,7 @@ export class SystemMenuItem extends View
         show(row.expanded())
       end
     end
-    if self.number != "" or self.aligned then
+    if self.number != "" then
       row = SystemMenuItem.numbered(self.number, hint, row)
     end
     local inset = EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0)
@@ -105,19 +101,13 @@ export class SystemMenuItem extends View
   end
 end
 
--- `row` with `number` before it in `colour`, right-aligned in a column
--- wide enough for two figures, and a thin upright line between them.
--- With no number, the room they take and nothing in it: the row lined up
--- with numbered ones.
+-- `row` with `number` before it in `colour`, where the row's text would
+-- start, and a thin upright line between them.
 export fn menuNumbered(number: string, colour: Color, row: View, size: float) -> View
   local figure = Text(number).font(size).foregroundStyle(colour).lineLimit(1)
-  local shade = 0.45
-  if number == "" then
-    shade = 0.0
-  end
-  local line = Spacer().frame(width: 1.0, height: size + 2.0).background(colour.withAlpha(shade))
-  return HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-    Align(Alignment.centerRight(), child: figure).frame(width: size * 1.3)
+  local line = Spacer().frame(width: 1.0, height: size + 2.0).background(colour.withAlpha(0.45))
+  return HStack(alignment: StackAlignment.Center, spacing: 6.0) do
+    show(figure)
     show(line)
     show(row.expanded())
   end
