@@ -101,7 +101,9 @@ export class DockApp extends View
     if session.dockDragging != "" or self.editing() then
       named = ""
     end
-    return Tooltip(child: kept, message: named, delay: 0.15, above: true)
+    -- Clear of the Dock, as a Mac's names are: past its inset over the
+    -- icons, and as far again.
+    return Tooltip(child: kept, message: named, delay: 0.15, above: true, gap: 16.0)
   end
 
   -- Where its icon's top left corner is, in it: the cross's (`RemoveCross`).
