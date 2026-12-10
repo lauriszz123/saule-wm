@@ -120,7 +120,17 @@ export class TitleBar extends View
   ) -> View
     local size = Palette.buttonSize
     local button = WindowButton(colour, mark, lit, enabled, press)
-    return button.frame(width: size, height: size)
+    -- What it does, said once the pointer rests on it.
+    local said = ""
+    if enabled then
+      match mark
+        case "close" then said = "Close"
+        case "minimise" then said = "Minimise"
+        case "zoom" then said = "Zoom"
+        case _ then said = ""
+      end
+    end
+    return Tooltip(child: button.frame(width: size, height: size), message: said, delay: 0.6)
   end
 end
 

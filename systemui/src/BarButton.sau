@@ -15,6 +15,8 @@
 from uikit import *
 from "wmapi" import SystemLook
 from Pace import Pace
+from Pressable import PressFace
+from FocusRing import FocusRing
 
 export class BarButton extends View
   label: string
@@ -78,12 +80,12 @@ export class BarButton extends View
 
   -- The three motions, each aimed at its flag, at the pace now chosen.
   static fn motions(bag: table, hovered: boolean, pressed: boolean, on: boolean) -> table<AnimationController>
-    local hover = motionOn(bag, "hover", hovered, Pace.of(Pace.touch))
-    local press = motionOn(bag, "press", pressed, Pace.of(Pace.touch * 0.6))
-    local lit = motionOn(bag, "lit", on, Pace.of(Pace.change), Pace.move)
-    hover.duration = Pace.of(Pace.touch)
-    press.duration = Pace.of(Pace.touch * 0.6)
-    lit.duration = Pace.of(Pace.change)
+    local hover = motionOn(bag, "hover", hovered, Pace.touch)
+    local press = motionOn(bag, "press", pressed, Pace.touch * 0.6)
+    local lit = motionOn(bag, "lit", on, Pace.change, Pace.move)
+    hover.duration = Pace.touch
+    press.duration = Pace.touch * 0.6
+    lit.duration = Pace.change
     return {hover, press, lit}
   end
 
@@ -129,15 +131,20 @@ export class BarButton extends View
     if not self.enabled then
       return pill
     end
+    -- Held, it sinks a little, and springs back as it is let go: a
+    -- finger hides the colour change, not the movement.
+    local sinking = PressFace(pill, data.scratch, Touch.pick(0.94, 0.9), nil, flag: "sunk")
     local pressed: View = GestureArea(
-      child: pill,
+      child: sinking,
       onTap: self.onPressed,
       onTapDown: fn()
         data.pressed = true
+        data.scratch.sunk = true
         context.markNeedsBuild()
       end,
       onTapUp: fn()
         data.pressed = false
+        data.scratch.sunk = false
         context.markNeedsBuild()
       end,
       onHover: fn(inside: boolean)
@@ -145,9 +152,11 @@ export class BarButton extends View
         context.markNeedsBuild()
       end
     )
+    -- Reached with Tab too, and pressed with Return or Space.
+    local reached = FocusRing(pressed, onActivate: self.onPressed, radius: SystemLook.corner(6.0))
     if self.icon != nil and self.label != "" then
-      return pressed.help(self.label)
+      return reached.help(self.label)
     end
-    return pressed
+    return reached
   end
 end

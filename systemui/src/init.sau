@@ -4,8 +4,9 @@
 -- `SystemLook`): the bar across its top and its buttons, a sidebar's
 -- rows, groups of rows on a card (`Group`, `Row`), the segmented
 -- control, the search field, sheets and alerts, what is said where
--- there is nothing, what comes and goes (`Appear`, `Presence`) and what
--- a finger presses.
+-- there is nothing, what comes and goes (`Appear`, `Presence`), what a
+-- finger presses and Tab reaches (`FocusRing`), a right-click's menu
+-- (`ContextMenu`) and a word on what was just done (`Toast`).
 --
 -- What only one app has stays in that app; what two have is the
 -- system's, and comes here.
@@ -15,6 +16,9 @@ export from Metrics import *
 export from Hairline import *
 export from Appear import *
 export from Pressable import *
+export from FocusRing import *
+export from ContextMenu import *
+export from Toast import *
 export from BarButton import *
 export from AppBar import *
 export from Segmented import *

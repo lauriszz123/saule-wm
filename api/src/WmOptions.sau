@@ -121,6 +121,10 @@ export class WmOptions
   shadowSize: string = "medium"
   animationSpeed: string = "normal"
 
+  -- How large text is, in the window manager and every app: "smaller",
+  -- "default", "larger" or "largest" (wmapi's `SystemLook.textScaleOf`).
+  textSize: string = "default"
+
   -- The bar's clock: 24-hour ("14:05") or 12-hour ("2:05 PM").
   clock24: boolean = true
 

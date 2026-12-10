@@ -16,7 +16,7 @@ from uikit import *
 from wm import Program, Session
 from Palette import Palette
 from AppIcon import AppIcon
-from "systemui" import Pace, PressFace
+from "systemui" import Pace, PressFace, Toast
 from Glide import Glide
 from RemoveCross import RemoveCross
 
@@ -91,10 +91,17 @@ export class DockApp extends View
     end
     local face = PressFace(icon, context.data().scratch, shrink, self.size * 0.23, flag: "down")
     -- Kept as a picture: jiggling, it is the picture turned each frame.
-    return VStack(alignment: StackAlignment.Center, spacing: 3.0) do
+    local kept = VStack(alignment: StackAlignment.Center, spacing: 3.0) do
       show(face)
       Spacer().frame(width: 4.0, height: 4.0).background(dot, 2.0)
     end.lazy(bleed: 2.0)
+    -- Its name over it while the pointer is on it, as a Mac's Dock shows
+    -- it; not while it is carried, or the icons move.
+    local named = self.program.name
+    if session.dockDragging != "" or self.editing() then
+      named = ""
+    end
+    return Tooltip(child: kept, message: named, delay: 0.15, above: true)
   end
 
   -- Where its icon's top left corner is, in it: the cross's (`RemoveCross`).
@@ -157,6 +164,25 @@ export class DockApp extends View
     DockApp.jumpFrom[name] = Os.clock()
     DockApp.jumpOnce[name] = true
     DockApp.jumpPhase[name] = nil
+  end
+
+  -- The app called `name` (lower case) taken off the Dock, and said,
+  -- with an Undo that puts it back where it was.
+  static fn takeOff(session: Session, name: string, context: BuildContext) -> nil
+    local at = session.dockIndex(name)
+    local shown = name
+    for program in session.dockPrograms() do
+      if String.lower(program.name) == name then
+        shown = program.name
+      end
+    end
+    session.keepInDock(name, false)
+    Toast.show(context, "Removed “" .. shown .. "” from the Dock", undo: fn()
+      session.keepInDock(name, true)
+      if at > 0 then
+        session.moveInDock(name, at)
+      end
+    end)
   end
 
   -- `name`'s jump over: it is back in its place.
@@ -264,7 +290,7 @@ export class DockApp extends View
         end
         -- Its cross, while the icons are moving: taken off the Dock.
         if self.crossed() and RemoveCross.hit(self.iconLeft(el.size.width), 0.0, x, y) then
-          session.keepInDock(name, false)
+          DockApp.takeOff(session, name, BuildContext(el))
           return true
         end
         session.closeDockMenu()
@@ -352,7 +378,7 @@ export class DockApp extends View
         local lifted = session.dockLifted
         session.dragInDock("", false)
         if lifted then
-          session.keepInDock(name, false)
+          DockApp.takeOff(session, name, BuildContext(el))
         end
         return true
 

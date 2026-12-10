@@ -159,6 +159,17 @@ export extern interface WmSettings
   -- they should, in points: the window manager makes none smaller.
   fn setMinimumSize(width: float, height: float)
 
+  -- Files dragged out of the app's window, while the button that began
+  -- the drag is held: the window manager draws them by the pointer, said
+  -- as `label`, and gives them to what they are let go over: a window
+  -- whose app takes drops (`takeDrops`, `WmAppEvents.dropped`), or an
+  -- app's icon in the Dock, which opens them.
+  fn startDrag(paths: table<string>, label: string)
+
+  -- The app that calls it takes files dropped on its windows
+  -- (`WmAppEvents.dropped`), once it has said where to tell it (`listen`).
+  fn takeDrops()
+
   -- The search agent offering itself (`SearchAgent`): taken from the
   -- process the system started for it, and from no other.
   fn offerSearch(agent: SearchAgent)

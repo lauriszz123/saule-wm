@@ -2,13 +2,14 @@
 -- the window manager and every app, so that a sheet, a switch, a pane
 -- and a window arrive at the same pace and slow into place the same way.
 --
---   motionIn(scratch, "shown", Pace.of(Pace.arrive), Pace.enter)
+--   motionIn(scratch, "shown", Pace.arrive, Pace.enter)
 --
--- Every length is read through `Pace.of`, which applies Settings'
--- "Reduce motion" (over at once) and its animation speed (a share of
--- the length). Both come with the look (wmapi's `SystemLook`), which the
--- window manager writes and every app reads, so an app follows them as
--- it follows the accent.
+-- Settings' "Reduce motion" (over at once) and its animation speed (a
+-- share of every length) come with the look (wmapi's `SystemLook`),
+-- which the window manager writes and every app reads. uikit's
+-- controllers apply both themselves (`MotionPrefs`), so a length given
+-- to one is given as it is; a motion that times itself reads its
+-- length through `Pace.of`.
 
 from uikit import EasingTypes
 from "wmapi" import SystemLook

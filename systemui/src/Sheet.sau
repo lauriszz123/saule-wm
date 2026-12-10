@@ -60,7 +60,7 @@ export class Sheet extends View
   -- Coming in: the window dims, and the card fades in moving a little
   -- (`shown`). Started the first time it is drawn.
   fn tick(el: Element, dt: float) -> nil
-    local shown = motionIn(el.data.scratch, "shown", Pace.of(Pace.arrive), Pace.enter)
+    local shown = motionIn(el.data.scratch, "shown", Pace.arrive, Pace.enter)
     if el.data.scratch.begun != true then
       el.data.scratch.begun = true
       shown.forward()

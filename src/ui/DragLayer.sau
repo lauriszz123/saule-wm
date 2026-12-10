@@ -1,0 +1,246 @@
+-- Files dragged out of one app's window to another's, or to an app in
+-- the Dock (`WmSettings.startDrag`): the app they come from only says
+-- what it is dragging; this follows the pointer, draws what is carried
+-- beside it, rings where it would land, and gives it there when the
+-- press ends. Over the windows and the Dock; it takes no event from
+-- them, only hears the moves and the release every layer hears.
+
+import shine
+from uikit import *
+from wm import Client, Program, Session
+from Palette import Palette
+from AppIcon import AppIcon
+from ShotOverlay import ShotOverlay
+from "wmapi" import WmAppEvents
+
+export class DragLayer extends View
+  session: Session
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    local scratch = el.data.scratch
+    local carrying = #session.carried > 0
+    local was = (scratch.carrying as boolean?) ?? false
+    if carrying != was then
+      scratch.carrying = carrying
+      el.markNeedsPaint()
+    end
+    if not carrying then
+      scratch.loose = 0.0
+      return
+    end
+    -- The press it began with ended before the app said it was dragging
+    -- (a flick): nothing will let it go, so it is put down here.
+    if Mouse.isDown(1) then
+      scratch.loose = 0.0
+    else
+      local loose = ((scratch.loose as float?) ?? 0.0) + dt
+      scratch.loose = loose
+      if loose > 0.3 then
+        DragLayer.endDrag(session)
+        el.markNeedsPaint()
+      end
+    end
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  -- The app in the Dock whose icon is under (`x`, `y`), if any.
+  static fn dockAppAt(session: Session, x: float, y: float) -> Program?
+    if not session.dock then
+      return nil
+    end
+    for program in session.dockPrograms() do
+      local place = AppIcon.at("dock:" .. String.lower(program.name))
+      if place != nil then
+        local left = place![1]
+        local top = place![2]
+        local s = place![3]
+        if x >= left and y >= top and x < left + s and y < top + s then
+          return program
+        end
+      end
+    end
+    return nil
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local session = self.session
+    if #session.carried == 0 then
+      return false
+    end
+    local scratch = el.data.scratch
+    if event.kind == PointerKind.Move then
+      scratch.px = x
+      scratch.py = y
+      el.markNeedsPaint()
+    elseif event.kind == PointerKind.Up then
+      local program = DragLayer.dockAppAt(session, x, y)
+      if program != nil then
+        DragLayer.dropOnApp(session, program!)
+      else
+        local target = DragLayer.targetOf(session, ShotOverlay.windowAt(session, x, y))
+        if target != nil then
+          DragLayer.dropOn(session, target!, x, y)
+        end
+      end
+      DragLayer.endDrag(session)
+      el.markNeedsPaint()
+    end
+    -- Heard, never taken: the window the drag began in still hears the
+    -- release, so its press ends.
+    return false
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local session = self.session
+    if #session.carried == 0 then
+      return
+    end
+    local scratch = el.data.scratch
+    local px = scratch.px as float?
+    local py = scratch.py as float?
+    if px == nil or py == nil then
+      return
+    end
+    local a = Palette.accent
+
+    -- Where it would land, ringed: an app's icon, or a window.
+    local landing = false
+    local program = DragLayer.dockAppAt(session, px!, py!)
+    if program != nil then
+      local place = AppIcon.at("dock:" .. String.lower(program!.name))
+      if place != nil then
+        landing = true
+        Graphics.setColor(a.r, a.g, a.b, 0.9)
+        Graphics.setLineWidth(2.5)
+        local s = place![3]
+        Graphics.rectangle("line", place![1] - 3.0, place![2] - 3.0, s + 6.0, s + 6.0, s * 0.26)
+      end
+    else
+      local target = DragLayer.targetOf(session, ShotOverlay.windowAt(session, px!, py!))
+      if target != nil then
+        landing = true
+        local c = target!
+        Graphics.setColor(a.r, a.g, a.b, 0.14)
+        Graphics.rectangle("fill", c.drawnX, c.drawnY, c.drawnW, c.drawnH, 10.0)
+        Graphics.setColor(a.r, a.g, a.b, 0.9)
+        Graphics.setLineWidth(3.0)
+        Graphics.rectangle("line", c.drawnX + 1.5, c.drawnY + 1.5, c.drawnW - 3.0, c.drawnH - 3.0, 10.0)
+      end
+    end
+
+    -- What is carried, below and right of the pointer: a page, and its
+    -- name (or how many).
+    local label = session.carriedLabel
+    local style = TextStyle(Palette.text, 13.0)
+    local measured = style.measure(label)
+    local left = px! + 14.0
+    local top = py! + 12.0
+    local w = 22.0 + 8.0 + measured.width + 20.0
+    local h = 32.0
+    Palette.black(0.72).apply()
+    Graphics.rectangle("fill", left, top, w, h, 9.0)
+    Palette.white(0.18).apply()
+    Graphics.setLineWidth(1.0)
+    Graphics.rectangle("line", left + 0.5, top + 0.5, w - 1.0, h - 1.0, 9.0)
+    DragLayer.page(left + 10.0, top + 6.0, 16.0, 20.0)
+    style.apply()
+    local scale = Display.scale()
+    Graphics.push()
+    Graphics.scale(1.0 / scale, 1.0 / scale)
+    Graphics.print(label, (left + 34.0) * scale, (top + (h - measured.height) / 2.0) * scale)
+    Graphics.pop()
+
+    -- Over somewhere it can land: a plus, as a Mac's copy badge.
+    if landing then
+      local cx = left + 2.0
+      local cy = top + 2.0
+      Palette.green.apply()
+      Graphics.circle("fill", cx, cy, 8.0)
+      Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+      Graphics.setLineWidth(2.0)
+      Graphics.line(cx - 4.0, cy, cx + 4.0, cy)
+      Graphics.line(cx, cy - 4.0, cx, cy + 4.0)
+    end
+  end
+
+  static fn endDrag(session: Session) -> nil
+    session.carried = {}
+    session.carriedLabel = ""
+    session.carriedFrom = 0
+  end
+
+  -- `client`, where its app takes drops and it is not the window the
+  -- drag came from; nil where what is carried cannot be let go there.
+  static fn targetOf(session: Session, client: Client?) -> Client?
+    if client == nil then
+      return nil
+    end
+    local pid = Compositor.pid(client!.id)
+    if pid == nil or pid! == session.carriedFrom or session.dropsIn[pid!] != true then
+      return nil
+    end
+    return client
+  end
+
+  -- What is carried let go over `client` at (`x`, `y`) on the screen:
+  -- given to its app, and the window brought to the front.
+  static fn dropOn(session: Session, client: Client, x: float, y: float) -> nil
+    local pid = Compositor.pid(client.id)
+    if pid == nil then
+      return
+    end
+    local paths = session.carried
+    local lx = x - client.drawnX
+    local ly = y - client.drawnY
+    session.tell(pid!, fn(events: WmAppEvents)
+      events.dropped(paths, lx, ly)
+    end)
+    session.reveal(client)
+  end
+
+  -- What is carried let go over the Dock's icon for `program`: given to
+  -- the app where it runs and takes drops, else opened by it, as a file
+  -- given to it at its start.
+  static fn dropOnApp(session: Session, program: Program) -> nil
+    for client in session.windowsOf(program.name) do
+      local target = DragLayer.targetOf(session, client)
+      if target != nil then
+        DragLayer.dropOn(session, target!, target!.drawnX + target!.drawnW / 2.0, target!.drawnY + target!.drawnH / 2.0)
+        return
+      end
+    end
+    session.openNamed(program.name, session.carried)
+  end
+
+  -- A sheet of paper, its corner folded, `w` by `h` at `left`, `top`.
+  static fn page(left: float, top: float, w: float, h: float) -> nil
+    local fold = w * 0.32
+    Graphics.setColor(1.0, 1.0, 1.0, 0.95)
+    Graphics.polygon("fill", {
+      left, top,
+      left + w - fold, top,
+      left + w, top + fold,
+      left + w, top + h,
+      left, top + h,
+    })
+    Graphics.setColor(0.0, 0.0, 0.0, 0.18)
+    Graphics.polygon("fill", {
+      left + w - fold, top,
+      left + w, top + fold,
+      left + w - fold, top + fold,
+    })
+  end
+end

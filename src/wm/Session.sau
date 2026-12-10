@@ -139,6 +139,15 @@ export class Session
   -- The apps that open what they are asked to while they run
   -- (`WmAppEvents.opened`), by process number.
   opensIn: table<integer, boolean>
+  -- The apps that take files dropped on their windows
+  -- (`WmAppEvents.dropped`), by process number.
+  dropsIn: table<integer, boolean>
+  -- Files dragged out of an app's window (`WmSettings.startDrag`), while
+  -- its press lasts: their paths, what they are called by the pointer,
+  -- and the process they came from. None while nothing is carried.
+  carried: table<string>
+  carriedLabel: string
+  carriedFrom: integer
   -- Which of the app's menus is open: 0 for the one under its name, else
   -- the place of one it gave (`appMenus`), while `appMenuOpen`.
   appMenuIndex: integer
@@ -496,6 +505,10 @@ export class Session
     self.appEvents = {}
     self.appMenus = {}
     self.opensIn = {}
+    self.dropsIn = {}
+    self.carried = {}
+    self.carriedLabel = ""
+    self.carriedFrom = 0
     self.appMenuIndex = 0
     self.replying = 0
     self.replyText = ""
@@ -2315,6 +2328,7 @@ export class Session
     self.appEvents[pid] = events
     -- Said again after it: see `takeOpens`.
     self.opensIn[pid] = nil
+    self.dropsIn[pid] = nil
   end
 
   -- The app `pid` opens what it is asked to while it runs.

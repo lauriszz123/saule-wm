@@ -212,7 +212,7 @@ class Phase extends View
     if self.animate then
       start = 0.0
     end
-    local made = motionIn(bag, "shown", Pace.of(Pace.arrive), Pace.enter, start)
+    local made = motionIn(bag, "shown", Pace.arrive, Pace.enter, start)
     if not self.animate then
       -- What a `Sheet` in it reads to know how far it has gone.
       bag.presence = made
@@ -231,7 +231,7 @@ class Phase extends View
     end
     if self.leaving and bag.left != true then
       bag.left = true
-      shown.duration = Pace.of(Pace.leave)
+      shown.duration = Pace.leave
       shown.setEasing(Pace.exit)
       shown.reverse()
     end

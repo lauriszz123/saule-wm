@@ -20,4 +20,8 @@ export extern interface WmAppEvents
   -- app runs once, and what is opened from elsewhere is opened in it.
   -- Said only to an app that takes them (`WmSettings.takeOpens`).
   async fn opened(arguments: table<string>)
+  -- Files dragged from another app (`WmSettings.startDrag`) let go over
+  -- one of this app's windows, at (`x`, `y`) in its points. Said only to
+  -- an app that takes them (`WmSettings.takeDrops`).
+  async fn dropped(paths: table<string>, x: float, y: float)
 end

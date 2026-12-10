@@ -17,6 +17,7 @@ import shine
 from uikit import *
 from "wmapi" import SystemLook
 from Pace import Pace
+from FocusRing import FocusRing
 
 export class Segmented extends View
   -- What each choice is, what it is called, and the one in force.
@@ -67,10 +68,34 @@ export class Segmented extends View
       children: parts
     )
     local track = SegmentThumb(row, at)
-    return track.padding(2.0).background(
+    local shown = track.padding(2.0).background(
       SystemLook.button,
       SystemLook.corner(7.0)
     )
+    -- Reached with Tab: ← and → choose the segment before or after.
+    local values = self.values
+    local chosen = self.chosen
+    local choose = self.onChosen
+    local keys = fn(e: KeyEvent) -> boolean
+      local step = 0
+      if e.key == "left" then
+        step = -1
+      elseif e.key == "right" then
+        step = 1
+      else
+        return false
+      end
+      for i = 1, #values do
+        if values[i] == chosen then
+          local next = Math.clamp(i + step, 1, #values)
+          if next != i then
+            choose(values[next]!)
+          end
+        end
+      end
+      return true
+    end
+    return FocusRing(shown, onKey: keys, radius: SystemLook.corner(7.0))
   end
 
   -- The thumb: in dark, a lighter grey than the track; in light, white
@@ -113,7 +138,7 @@ class SegmentLabel extends View
       el.data.scratch,
       "hover",
       el.data.hovered == true,
-      Pace.of(Pace.touch)
+      Pace.touch
     )
     if hover.step(dt) then
       el.markNeedsBuild()
@@ -126,7 +151,7 @@ class SegmentLabel extends View
       data.scratch,
       "hover",
       data.hovered == true,
-      Pace.of(Pace.touch)
+      Pace.touch
     ).value
     local ink = SystemLook.dimText.lerp(SystemLook.text, 0.6 * hoverAt)
     if self.chosen then

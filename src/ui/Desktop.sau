@@ -51,6 +51,7 @@ from Notices import Notices
 from AppMenu import AppMenu
 from DockMenu import DockMenu
 from ShotOverlay import ShotOverlay
+from DragLayer import DragLayer
 from ShotTools import ShotTools
 from ShotThumbnail import ShotThumbnail
 from ShotCard import ShotCard
@@ -488,6 +489,9 @@ export class Desktop extends View
     Table.insert(layers, Desktop.cover(KeyboardLayer(session), "keyboard"))
     -- Over everything, the lock screen too: the volume keys work there.
     Table.insert(layers, Desktop.cover(Desktop.hud(session), "hud"))
+    -- Files dragged from one app to another, over everything they may
+    -- be let go on.
+    Table.insert(layers, Desktop.cover(DragLayer(session, key: "drag"), "dragLayer"))
     -- And the shade of a screen left alone, over that.
     Table.insert(layers, Dimmer(session, key: "dimmer"))
     -- A tablet's screen turned off by its power button: black over all,

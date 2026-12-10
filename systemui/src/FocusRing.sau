@@ -1,0 +1,110 @@
+-- A control the keyboard can reach: Tab comes to it, a ring in the
+-- accent shows round it while it has the keyboard (as a Mac draws one),
+-- and Return or Space does what a click does.
+--
+--   FocusRing(button, onActivate: pressed, radius: Metrics.controlCorner())
+--
+-- A control answering other keys (a segmented control's arrows) is given
+-- them as `onKey`, which is asked first.
+--
+-- A click does not take the keyboard to it, as on a Mac: the ring is for
+-- someone moving through a window with Tab, where it says where they are,
+-- not for every click, where it would only be in the way.
+
+import shine
+from uikit import *
+from "wmapi" import SystemLook
+from Pace import Pace
+
+export class FocusRing extends View
+  child: View
+  onActivate: Action?
+  onKey: KeyHandler?
+  radius: float
+  enabled: boolean
+  -- Whether it has the keyboard as it first appears: a sheet's default
+  -- button, a window's first field.
+  autofocus: boolean
+
+  -- How thick the ring is, and how far outside the control it stands.
+  static width: float = 3.0
+  static gap: float = 1.0
+
+  fn init(
+    child: View,
+    onActivate: Action? = nil,
+    onKey: KeyHandler? = nil,
+    radius: float = 6.0,
+    enabled: boolean = true,
+    autofocus: boolean = false,
+    key: string? = nil
+  )
+    self.super(key)
+    self.child = claimed(child) ?? child
+    self.onActivate = onActivate
+    self.onKey = onKey
+    self.radius = radius
+    self.enabled = enabled
+    self.autofocus = autofocus
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local ring = motionOn(bag, "ring", bag.focused == true, Pace.touch)
+    if ring.step(dt) then
+      el.markNeedsPaint()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local data: ElementData = context.data()
+    local bag: table = data.scratch
+    local activate = self.onActivate
+    local onKey = self.onKey
+    return Focus(
+      child: self.child,
+      node: nodeFor(data),
+      enabled: self.enabled,
+      autofocus: self.autofocus,
+      onKeyDown: fn(e: KeyEvent) -> boolean
+        if onKey != nil and onKey!(e) then
+          return true
+        end
+        if activate != nil and (e.key == "return" or e.key == "space") then
+          activate!()
+          return true
+        end
+        return false
+      end,
+      onFocusChange: fn(gained: boolean)
+        -- The ring fades in or out from the next tick.
+        bag.focused = gained
+        Repaint.request()
+      end
+    )
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    el.paintChildren(x, y)
+    local motion = el.data.scratch.ring as AnimationController?
+    if motion == nil or motion!.value <= 0.0 then
+      return
+    end
+    local at = motion!.value
+    local out = FocusRing.gap + FocusRing.width / 2.0
+    SystemLook.accent.withAlpha(0.6 * at).apply()
+    Graphics.setLineWidth(FocusRing.width)
+    Graphics.rectangle(
+      "line",
+      x - out,
+      y - out,
+      el.size.width + 2.0 * out,
+      el.size.height + 2.0 * out,
+      self.radius + out
+    )
+  end
+end

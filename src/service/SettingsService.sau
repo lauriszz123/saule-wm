@@ -138,6 +138,7 @@ export class SettingsService implements WmSettings
     end
     options.corners = Palette.cornersChosen
     options.font = SystemLook.font
+    options.textSize = SystemLook.textSizeNamed(SystemLook.textSize)
     options.linuxApps = SettingsService.linuxApps
     options.wallpaper = Palette.wallpaperName
     options.pointerSpeed = Pointer.speed
@@ -283,14 +284,15 @@ export class SettingsService implements WmSettings
     -- How things move and whether glass is solid: the window manager's
     -- own motions and every app's read these (systemui's `Pace`), so they
     -- are told with the look.
-    SystemLook.reduceMotion = options.reduceMotion
     SystemLook.reduceTransparency = options.reduceTransparency
-    SystemLook.motionPace = 1.0
+    local pace = 1.0
     if options.animationSpeed == "slower" then
-      SystemLook.motionPace = 1.6
+      pace = 1.6
     elseif options.animationSpeed == "faster" then
-      SystemLook.motionPace = 0.6
+      pace = 0.6
     end
+    SystemLook.useMotion(options.reduceMotion, pace)
+    SystemLook.useTextSize(SystemLook.textScaleOf(options.textSize))
     SettingsService.tellLook(Palette.theme, Palette.dark, Palette.cornersChosen, accent.r, accent.g, accent.b)
     Palette.useWallpaper(options.wallpaper)
     Keymap.configure(options.modKey, options.shortcuts)
@@ -403,6 +405,7 @@ export class SettingsService implements WmSettings
       transparency = "reduced"
     end
     text = text .. "motion " .. motion .. "\npace " .. tostring(SystemLook.motionPace) .. "\ntransparency " .. transparency .. "\n"
+    text = text .. "text " .. tostring(SystemLook.textSize) .. "\n"
     if SystemLook.font != "" then
       text = text .. "font " .. SystemLook.font .. "\n"
     end
@@ -892,6 +895,31 @@ export class SettingsService implements WmSettings
     if pid != 0 then
       self.session.takeOpens(pid)
     end
+  end
+
+  fn takeDrops()
+    local pid, app = self.caller()
+    if pid != 0 then
+      self.session.dropsIn[pid] = true
+    end
+  end
+
+  -- At most a few hundred files, each path cut to a sensible length.
+  fn startDrag(paths: table<string>, label: string)
+    local pid, app = self.caller()
+    if pid == 0 or #paths == 0 then
+      return
+    end
+    local kept: table<string> = {}
+    for path in paths do
+      if #kept < 500 and String.len(path) <= 4096 then
+        Table.insert(kept, path)
+      end
+    end
+    -- Carried until the press that began it ends (`DragLayer`).
+    self.session.carried = kept
+    self.session.carriedLabel = String.sub(label, 1, 120)
+    self.session.carriedFrom = pid
   end
 
   -- Menus from another process, kept to a sensible size: a dozen menus,

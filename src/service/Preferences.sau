@@ -142,6 +142,7 @@ export class Preferences
       "windowShadows = " .. tostring(options.windowShadows),
       "shadowSize = " .. options.shadowSize,
       "animationSpeed = " .. options.animationSpeed,
+      "textSize = " .. options.textSize,
       "clock24 = " .. tostring(options.clock24),
       "keyRepeatDelay = " .. tostring(options.keyRepeatDelay),
       "keyRepeatInterval = " .. tostring(options.keyRepeatInterval),
@@ -288,6 +289,8 @@ export class Preferences
         options.shadowSize = value
       case "animationSpeed" then
         options.animationSpeed = value
+      case "textSize" then
+        options.textSize = value
       case "clock24" then
         options.clock24 = value == "true"
       case "keyRepeatDelay" then

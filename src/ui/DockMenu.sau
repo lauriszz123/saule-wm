@@ -21,6 +21,7 @@ from wm import Launcher, Program, Session
 from Palette import Palette
 from "systemui" import Hairline
 from Dock import Dock
+from DockApp import DockApp
 from SystemMenu import SystemMenu
 
 export class DockMenu extends View
@@ -72,7 +73,7 @@ export class DockMenu extends View
       end
       if session.inDock(name) then
         Table.insert(items, DockMenu.item(session, "Remove from Dock", {}, true, fn()
-          session.keepInDock(name, false)
+          DockApp.takeOff(session, name, context)
         end))
       else
         Table.insert(items, DockMenu.item(session, "Keep in Dock", {}, true, fn()

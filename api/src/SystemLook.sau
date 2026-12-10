@@ -42,7 +42,7 @@
 --   warning, danger, link
 
 import shine
-from uikit import AppLoop, Color, Colors, TextStyle
+from uikit import AppLoop, Color, Colors, MotionPrefs, TextStyle, Touch
 from Fonts import Fonts
 
 export class SystemLook
@@ -61,11 +61,50 @@ export class SystemLook
 
   -- Settings' "Reduce motion": things appear and go without moving
   -- there. And how long every motion takes, as a share of its own
-  -- length (Settings' animation speed: 1.6 slower, 0.6 faster). Every
-  -- length a motion is given is read through systemui's `Pace`, which
-  -- applies both.
+  -- length (Settings' animation speed: 1.6 slower, 0.6 faster). Set
+  -- with `useMotion`, which tells uikit too (`MotionPrefs`), so its own
+  -- controls follow; what times itself reads both through systemui's
+  -- `Pace`.
   static reduceMotion: boolean = false
   static motionPace: float = 1.0
+
+  -- Settings' Text Size: every size of text (uikit's `Touch.text`) as a
+  -- share of its own, by name: "smaller", "default", "larger" or
+  -- "largest". Set with `useTextSize`.
+  static textSize: float = 1.0
+
+  static fn textScaleOf(name: string) -> float
+    match name
+      case "smaller" then return 0.9
+      case "larger" then return 1.15
+      case "largest" then return 1.3
+      case _ then return 1.0
+    end
+  end
+
+  -- The name of the text size `scale` is: the nearest one.
+  static fn textSizeNamed(scale: float) -> string
+    local best = "default"
+    for name in {"smaller", "default", "larger", "largest"} do
+      if Math.abs(SystemLook.textScaleOf(name) - scale) < Math.abs(SystemLook.textScaleOf(best) - scale) then
+        best = name
+      end
+    end
+    return best
+  end
+
+  static fn useTextSize(scale: float) -> nil
+    local kept = Math.clamp(scale, 0.8, 1.5)
+    SystemLook.textSize = kept
+    Touch.chosenText = kept
+  end
+
+  static fn useMotion(reduced: boolean, pace: float) -> nil
+    SystemLook.reduceMotion = reduced
+    SystemLook.motionPace = pace
+    MotionPrefs.reduced = reduced
+    MotionPrefs.pace = pace
+  end
 
   -- Settings' "Reduce transparency": panels solid, not frosted glass.
   static reduceTransparency: boolean = false
@@ -221,6 +260,7 @@ export class SystemLook
     local still: boolean = false
     local pace: float = 1.0
     local solid: boolean = false
+    local size: float = 1.0
 
     for line: string in String.split(text, "\n") do
       local words: table<string> = String.split(String.trim(line), " ")
@@ -237,6 +277,8 @@ export class SystemLook
         still = words[2]! == "reduced"
       elseif words[1] == "pace" and #words >= 2 then
         pace = Math.clamp((words[2]! as float?) ?? 1.0, 0.25, 4.0)
+      elseif words[1] == "text" and #words >= 2 then
+        size = (words[2]! as float?) ?? 1.0
       elseif words[1] == "transparency" and #words >= 2 then
         solid = words[2]! == "reduced"
       elseif words[1] == "accent" and #words >= 4 then
@@ -253,8 +295,8 @@ export class SystemLook
     SystemLook.use(theme, dark, accent ?? Color(0.25, 0.48, 0.90))
     SystemLook.useCorners(corners)
     SystemLook.useFont(font)
-    SystemLook.reduceMotion = still
-    SystemLook.motionPace = pace
+    SystemLook.useMotion(still, pace)
+    SystemLook.useTextSize(size)
     SystemLook.reduceTransparency = solid
   end
 

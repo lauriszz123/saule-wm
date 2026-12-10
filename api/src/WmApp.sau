@@ -56,6 +56,9 @@ export class WmApp
         if WmApp.events!.opens != nil then
           wm!.takeOpens()
         end
+        if WmApp.events!.drops != nil then
+          wm!.takeDrops()
+        end
         WmApp.told = true
       catch e: Error
         WmApp.wm = nil
@@ -109,6 +112,34 @@ export class WmApp
     -- Said again, now with the opens taken.
     WmApp.told = false
     WmApp.listening()
+  end
+
+  -- What to do with files dragged from another app and let go over one
+  -- of this app's windows (`WmAppEvents.dropped`): their paths, and
+  -- where, in the window's points.
+  static fn onDrop(dropped: fn(table<string>, float, float) -> nil) -> nil
+    WmApp.listening()
+    WmApp.events!.drops = dropped
+    -- Said again, now with the drops taken.
+    WmApp.told = false
+    WmApp.listening()
+  end
+
+  -- Files dragged out of the app's window, the button still held
+  -- (`WmSettings.startDrag`): carried by the window manager to another
+  -- app's window, or an app in the Dock. False where there is none.
+  static fn drag(paths: table<string>, label: string) -> boolean
+    local wm = WmApp.connected()
+    if wm == nil then
+      return false
+    end
+    try
+      wm!.startDrag(paths, label)
+      return true
+    catch e: Error
+      WmApp.wm = nil
+      return false
+    end
   end
 
   -- Start the app called `name`, as the launcher would, with
@@ -235,6 +266,7 @@ class AppEvents implements WmAppEvents
   chosen: fn(string) -> nil
   answers: table<integer, fn(string, string) -> nil>
   opens: (fn(table<string>) -> nil)? = nil
+  drops: (fn(table<string>, float, float) -> nil)? = nil
 
   fn init()
     self.chosen = fn(id: string)
@@ -258,6 +290,13 @@ class AppEvents implements WmAppEvents
     local opens = self.opens
     if opens != nil then
       opens!(arguments)
+    end
+  end
+
+  fn dropped(paths: table<string>, x: float, y: float)
+    local drops = self.drops
+    if drops != nil then
+      drops!(paths, x, y)
     end
   end
 end

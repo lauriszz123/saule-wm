@@ -93,10 +93,11 @@ export class StatusItems extends View
     local next = fn()
       session.nextLayout()
     end
-    return GestureArea(
+    local area = GestureArea(
       child: badge.background(nil, 4.0, border: Palette.outline),
       onTap: next
     )
+    return Tooltip(child: area, message: "Input source: click for the next", delay: 0.6)
   end
 
   -- The network's picture: a cable when one carries it, else Wi-Fi with
@@ -177,9 +178,29 @@ export class StatusItems extends View
     local open = fn()
       session.togglePanel(panel)
     end
-    return GestureArea(
+    local area = GestureArea(
       child: row.padding(insets: inset).background(fill, 5.0),
       onTap: open
     )
+    return Tooltip(child: area, message: StatusItems.tip(kind, level), delay: 0.6)
+  end
+
+  -- What one says when the pointer rests on it.
+  static fn tip(kind: string, level: integer) -> string
+    match kind
+      case "moon" then return "Do Not Disturb is on"
+      case "wired" then return "Ethernet: connected"
+      case "wifi-off" then return "Wi-Fi: off"
+      case "wifi" then
+        if System.wifiName != "" then
+          return "Wi-Fi: " .. System.wifiName
+        end
+        return "Wi-Fi"
+      case "muted" then return "Sound: muted"
+      case "sound" then return "Sound: " .. tostring(System.volume) .. "%"
+      case "charging" then return "Battery: " .. tostring(level) .. "%, charging"
+      case "battery" then return "Battery: " .. tostring(level) .. "%"
+      case _ then return ""
+    end
   end
 end
