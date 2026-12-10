@@ -1,5 +1,5 @@
 -- One app in the Dock: its icon, and a dot under it for each window it
--- has open, up to three. Clicked, it brings the app's window forward or starts it
+-- has open, up to five, those toward the ends fainter. Clicked, it brings the app's window forward or starts it
 -- (`Session.dockOpen`); right-clicked, or held a moment without moving
 -- (as on a Mac, and a finger on a tablet), its menu opens over it
 -- (`DockMenu`); dragged along the Dock, it moves there, the others making
@@ -62,7 +62,7 @@ export class DockApp extends View
   fn body(context: BuildContext) -> View
     local session = self.session
     local name = String.lower(self.program.name)
-    local open = Math.min(#session.windowsOf(self.program.name), DockApp.mostDots)
+    local open = #session.windowsOf(self.program.name)
     -- Dragged, it is faint where it is; pulled off, fainter still.
     local seen = 1.0
     if session.dockDragging == name then
@@ -158,18 +158,33 @@ export class DockApp extends View
   -- Dock built again mid-jump (or hidden, and shown again) lands it.
   static jumpFrom: table<string, float> = {}
 
-  -- The most dots under an icon: more windows than this show as many.
-  static mostDots: integer = 3
+  -- The most dots under an icon: more windows than this show as many,
+  -- their ends fading almost to nothing, as if the row went on.
+  static mostDots: integer = 5
 
-  -- A dot for each of `count` windows, side by side; with none, the room
-  -- one takes, so that the icons stay level.
-  static fn dots(count: integer) -> View
-    if count == 0 then
+  -- A dot for each of `windows`, side by side; with none, the room one
+  -- takes, so that the icons stay level. Three or fewer are all as
+  -- strong; more fade toward the ends.
+  static fn dots(windows: integer) -> View
+    if windows == 0 then
       return Spacer().frame(width: 4.0, height: 4.0)
     end
+    local count = Math.min(windows, DockApp.mostDots)
+    local fade = 0.0
+    if count > 3 then
+      fade = 0.8
+    end
+    if windows > DockApp.mostDots then
+      fade = 1.45
+    end
+    local middle = ((count + 1) as float) / 2.0
+    local half = (count as float) / 2.0
     local row: table<View> = {}
     for i = 1, count do
-      Table.insert(row, Spacer().frame(width: 4.0, height: 4.0).background(Palette.text, 2.0))
+      local off = Math.abs((i as float) - middle) / half
+      local strength = 1.0 - fade * off * off
+      local dot = Palette.text.withAlpha(Palette.text.a * strength)
+      Table.insert(row, Spacer().frame(width: 4.0, height: 4.0).background(dot, 2.0))
     end
     return HStack(alignment: StackAlignment.Center, spacing: 3.0, children: row)
   end
