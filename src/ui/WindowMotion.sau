@@ -97,6 +97,31 @@ export class WindowMotion extends View
     return Palette.motion(WindowMotion.leave) * Session.dockTrip
   end
 
+  -- How long a window opened out of its Dock icon takes to grow to its
+  -- place: longer than one brought back, so that it is seen to leave the
+  -- icon while the app is still starting, as a Mac's is.
+  static outOfIcon: float = 0.5
+
+  -- How long `client`'s way up out of the Dock takes.
+  static fn tripOf(client: Client) -> float
+    if client.outOfIcon then
+      return Palette.motion(WindowMotion.outOfIcon)
+    end
+    return WindowMotion.backTrip()
+  end
+
+  -- Gathering speed and slowing into place: 0 to 1 for a share of the
+  -- time gone, 0 to 1. A window opened out of its icon leaves it gently
+  -- rather than leaping out.
+  static fn smoothed(share: float) -> float
+    local s = Math.clamp(share, 0.0, 1.0)
+    if s < 0.5 then
+      return 4.0 * s * s * s
+    end
+    local f = 2.0 - 2.0 * s
+    return 1.0 - f * f * f / 2.0
+  end
+
   fn init(client: Client, tiled: boolean, content: fn() -> View, key: string? = nil)
     self.super(key)
     WindowMotion.pace()
@@ -134,7 +159,7 @@ export class WindowMotion extends View
     local coming = now - shown! < Palette.motion(WindowMotion.appear)
     local gliding = now - client.glideAt < Palette.motion(WindowMotion.glide)
     local going = client.leaving or client.minimising
-    local back = now - client.restoredAt < WindowMotion.backTrip()
+    local back = now - client.restoredAt < WindowMotion.tripOf(client)
     if coming or gliding or back or (going and client.snapshot == nil) then
       Repaint.request()
     end
@@ -216,11 +241,17 @@ export class WindowMotion extends View
     if t <= 0.0 then
       return
     end
-    local back = (now - client.restoredAt) / WindowMotion.backTrip()
+    local back = (now - client.restoredAt) / WindowMotion.tripOf(client)
     if back < 1.0 and not client.leaving and not client.minimising then
-      WindowMotion.fromDock(el, x, y, w, h, WindowMotion.eased(back), sized, app: client.dockApp, anyway: client.outOfIcon)
+      local p = WindowMotion.eased(back)
+      if client.outOfIcon then
+        p = WindowMotion.smoothed(back)
+      end
+      WindowMotion.fromDock(el, x, y, w, h, p, sized, app: client.dockApp, anyway: client.outOfIcon)
       return
     end
+    -- Out of its icon once: minimised later, it comes back as any does.
+    client.outOfIcon = false
     if t >= 1.0 then
       if not gliding then
         el.paintChildren(x, y)
