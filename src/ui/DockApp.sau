@@ -94,7 +94,7 @@ export class DockApp extends View
     local kept = VStack(alignment: StackAlignment.Center, spacing: 3.0) do
       show(face)
       Spacer().frame(width: 4.0, height: 4.0).background(dot, 2.0)
-    end.lazy(bleed: 2.0)
+    end.lazy(bleed: 8.0)
     -- Its name over it while the pointer is on it, as a Mac's Dock shows
     -- it; not while it is carried, or the icons move.
     local named = self.program.name

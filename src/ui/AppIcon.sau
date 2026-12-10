@@ -7,6 +7,7 @@
 import shine
 from uikit import *
 from wm import Search, System
+from Shadow import Shadow
 
 export class AppIcon extends View
   name: string
@@ -163,8 +164,18 @@ export class AppIcon extends View
       AppIcon.note(self.place .. ":" .. String.lower(self.name), el)
     end
     if self.visible then
+      if self.place == "dock" then
+        AppIcon.shadow(left, top, s)
+      end
       AppIcon.draw(self.name, left, top, s)
     end
+  end
+
+  -- A slight shadow under an icon `s` square at `left`, `top`, a little
+  -- below it, as a Mac's Dock icons have: lifting them off the glass.
+  static fn shadow(left: float, top: float, s: float) -> nil
+    local spread = Math.max(2, Math.floor(s * 0.09))
+    Shadow.draw(0.16, spread, s * 0.23, s * 0.035, left, top, s, s)
   end
 
   -- The icon of the app called `name`, `s` square at `left`, `top`.

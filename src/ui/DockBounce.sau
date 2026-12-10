@@ -43,6 +43,7 @@ export class DockBounce extends View
       local up: float? = DockApp.bouncing[name]
       local place: table<float>? = AppIcon.at("dock:" .. String.lower(name))
       if up != nil and place != nil then
+        AppIcon.shadow(place![1], place![2] - up!, place![3])
         AppIcon.draw(name, place![1], place![2] - up!, place![3])
       end
     end

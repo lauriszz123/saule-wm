@@ -157,7 +157,11 @@ export class Palette
   -- the app, blurred, with its colour lifted (`glassSaturation`): a
   -- menu's tint there laid a sheet of milk (light) or grey (dark) over
   -- it.
-  static dock: Color = Color(0.11, 0.11, 0.14, 0.30)
+  static dock: Color = Color(0.11, 0.11, 0.14, 0.22)
+  -- Blurred less than a panel's glass, so that what is behind it can be
+  -- made out through it, as through an iPad's Dock: a third of
+  -- `glassBlur`.
+  static dockBlur: float = 10.0
 
   -- How blurred the lock screen is as it starts to come and as it goes.
   static lockBlur: float = 48.0
@@ -403,6 +407,7 @@ export class Palette
       Palette.barBlur = 0.0
       Palette.barTint = Palette.solidBar
       Palette.launcherBlur = 0.0
+      Palette.dockBlur = 0.0
       Palette.launcher = Palette.solidPanel
       Palette.dock = Palette.solidPanel
       Palette.confirmScreenBlur = 0.0
@@ -442,10 +447,12 @@ export class Palette
     Palette.barTint = Color(bar.r, bar.g, bar.b, share * 0.76)
     Palette.launcherBlur = Palette.glassBlur
     Palette.launcher = Color(panel.r, panel.g, panel.b, share)
-    -- The slider's 0.55: 30% dark, 28% light.
-    local thin = Palette.glassTint * 0.55
+    -- The slider's 0.55: 22% dark, 20% light; thin enough to see
+    -- through, with `dockBlur`.
+    Palette.dockBlur = Palette.glassBlur / 3.0
+    local thin = Palette.glassTint * 0.40
     if not Palette.dark then
-      thin = 0.12 + Palette.glassTint * 0.30
+      thin = 0.08 + Palette.glassTint * 0.22
     end
     Palette.dock = Color(panel.r, panel.g, panel.b, thin)
     Palette.confirmScreenBlur = 8.0

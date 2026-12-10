@@ -254,7 +254,7 @@ export class Dock extends View
     })
     local glass = Backdrop(
       child: content,
-      blur: Palette.launcherBlur,
+      blur: Palette.dockBlur,
       saturation: Palette.glassSaturation,
       tint: Palette.dock,
       radius: corner
