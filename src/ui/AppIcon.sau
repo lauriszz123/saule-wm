@@ -21,10 +21,15 @@ export class AppIcon extends View
   -- kept as a picture and slid across is not drawn again where it goes.
   static local shown: table<string, table<Element>> = {}
 
-  fn init(name: string, place: string = "", key: string? = nil)
+  -- Whether it is drawn. Unseen, it still notes where it stands, for
+  -- what draws it elsewhere (`DockBounce`, as it jumps).
+  visible: boolean
+
+  fn init(name: string, place: string = "", visible: boolean = true, key: string? = nil)
     self.super(key ?? name)
     self.name = name
     self.place = place
+    self.visible = visible
   end
 
   -- Where the icon of the app called `name` was last drawn: on the home
@@ -157,7 +162,9 @@ export class AppIcon extends View
     if self.place != "" then
       AppIcon.note(self.place .. ":" .. String.lower(self.name), el)
     end
-    AppIcon.draw(self.name, left, top, s)
+    if self.visible then
+      AppIcon.draw(self.name, left, top, s)
+    end
   end
 
   -- The icon of the app called `name`, `s` square at `left`, `top`.

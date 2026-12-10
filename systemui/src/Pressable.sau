@@ -1,14 +1,17 @@
 -- Something to tap that answers the finger as Apple's do: held, it sinks
 -- a little (smaller, and dimmed where `radius` says its shape), and let
 -- go it springs back up, a touch past its size and home again. A
--- `GestureArea` with the same callbacks, which it is built on.
+-- `GestureArea` with the same callbacks, which it is built on. The
+-- window manager's home screen, Dock and Control Centre are made of
+-- these, and an app's tiles and cards can be: on a tablet everything a
+-- finger presses should answer it the same way.
 --
 --   Pressable(icon, onTap: open)
 --   Pressable(module, onTap: toggle, shrink: 0.94, radius: 20.0)
 
 import shine
 from uikit import *
-from Palette import Palette
+from Pace import Pace
 
 export class Pressable extends View
   child: View
@@ -117,8 +120,8 @@ export class PressFace extends View
   -- How quickly it sinks, and the spring it comes back on: how stiff,
   -- and how much each swing is damped.
   static sink: float = 30.0
-  static stiffness: float = 520.0
-  static damping: float = 26.0
+  static stiffness: float = Pace.stiffness
+  static damping: float = Pace.damping
 
   fn init(
     child: View,
@@ -163,7 +166,7 @@ export class PressFace extends View
         return
       end
     end
-    if Palette.reduceMotion then
+    if Pace.reduced() then
       local next = 0.0
       if down then
         next = 1.0

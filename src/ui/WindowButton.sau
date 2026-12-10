@@ -117,7 +117,7 @@ export class WindowButton extends View
     local r = s / 2.0
     local c = self.colour
     if not (self.enabled and (self.lit or hovered)) then
-      c = Color(0.70, 0.71, 0.74)
+      c = Palette.gelIdle
     end
     local dark = Color(c.r * 0.55, c.g * 0.55, c.b * 0.55)
     Graphics.setColor(1.0, 1.0, 1.0, 1.0)

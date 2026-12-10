@@ -1,0 +1,75 @@
+-- One row of a `Group`: what it is on the left, and on the right its
+-- control (a switch, a slider, a segmented control) or its value. Where
+-- the two don't fit side by side, the control goes under the words, so
+-- a narrow window still shows all of it.
+--
+--   Row("Show Previews", Segmented(…))
+--   Row.value("Processor", "Intel Atom Z3735G")
+
+from uikit import *
+from "wmapi" import SystemLook
+from Metrics import Metrics
+
+export class Row extends View
+  children: table<View>
+
+  -- How far in from the card's sides it starts and ends, and the least
+  -- room between its words and its control.
+  static inset: float = 14.0
+  static gap: float = 12.0
+
+  fn init(label: string, control: View, key: string? = nil)
+    self.super(key)
+    local text = Text(label).font(Metrics.body).foregroundStyle(SystemLook.text)
+    self.children = claimedAll({text, control})
+  end
+
+  -- A fact and its value, the value dim at the right, on two lines at
+  -- most; a dash where there is none.
+  static fn value(label: string, value: string, key: string? = nil) -> Row
+    local said = value
+    if said == "" then
+      said = "—"
+    end
+    local words = Text(said)
+      .font(Metrics.body)
+      .foregroundStyle(SystemLook.dimText)
+      .lineLimit(2)
+      .multilineTextAlignment(TextAlign.Right)
+    return Row(label, words, key: key)
+  end
+
+  fn childViews() -> table<View>
+    return self.children
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local width = constraints.maxWidth
+    local inset = Row.inset
+    local room = Math.max(width - 2.0 * inset, 0.0)
+    local label = el.childAt(1)!
+    local control = el.childAt(2)!
+
+    local loose = Constraints.loose(Size(room, Constraints.infinity()))
+    label.layout(loose)
+    control.layout(loose)
+    local lw = label.size.width
+    local lh = label.size.height
+    local cw = control.size.width
+    local ch = control.size.height
+
+    -- Side by side, both in the middle of the row's height.
+    if lw + Row.gap + cw <= room then
+      local height = Math.max(Metrics.formRowHeight, Math.max(lh, ch) + 8.0)
+      label.offset = Offset(inset, (height - lh) / 2.0)
+      control.offset = Offset(width - inset - cw, (height - ch) / 2.0)
+      return Size(width, height)
+    end
+
+    -- Too narrow: the control under the words.
+    local top = 10.0
+    label.offset = Offset(inset, top)
+    control.offset = Offset(inset, top + lh + 6.0)
+    return Size(width, top + lh + 6.0 + ch + top)
+  end
+end

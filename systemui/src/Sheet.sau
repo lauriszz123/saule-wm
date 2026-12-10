@@ -5,11 +5,17 @@
 --
 --   Sheet(form, onCancel, width: 360.0)
 --
--- `Alert` is the sheet that asks a question with buttons.
+-- `Alert` is the sheet that asks a question with buttons. Held in a
+-- `Presence`, it goes as it came once it is answered, rather than
+-- vanishing:
+--
+--   Presence(sheetOrNil)
 
 from uikit import *
-from SystemLook import SystemLook
-from DeviceForm import DeviceForm
+from "wmapi" import DeviceForm, SystemLook
+from Metrics import Metrics
+from Pace import Pace
+from Appear import Presence
 
 export class Sheet extends View
   content: View
@@ -54,7 +60,7 @@ export class Sheet extends View
   -- Coming in: the window dims, and the card fades in moving a little
   -- (`shown`). Started the first time it is drawn.
   fn tick(el: Element, dt: float) -> nil
-    local shown = motionIn(el.data.scratch, "shown", 0.22, EasingTypes.OutCubic)
+    local shown = motionIn(el.data.scratch, "shown", Pace.of(Pace.arrive), Pace.enter)
     if el.data.scratch.begun != true then
       el.data.scratch.begun = true
       shown.forward()
@@ -66,12 +72,15 @@ export class Sheet extends View
 
   fn body(context: BuildContext) -> View
     local bag: table = context.element().data.scratch
+    -- How far it has come, and (in a `Presence`, once answered) how far
+    -- it has gone again: it leaves the way it came.
+    local away = Presence.leaving(context)
     local shown = fn() -> float
       local motion = bag.shown as AnimationController?
       if motion == nil then
         return 0.0
       end
-      return motion!.value
+      return motion!.value * away()
     end
     -- From a little above on a computer, as a Mac's sheet comes down; up
     -- from a little below on a tablet, as an iPad's alert rises.
@@ -84,7 +93,7 @@ export class Sheet extends View
     local holdKeys = self.holdKeys
     local card = self.content.padding(18.0).background(
       SystemLook.sheet,
-      SystemLook.corner(12.0),
+      Metrics.sheetCorner(),
       border: SystemLook.edge
     )
     local nothing = fn()
@@ -99,6 +108,10 @@ export class Sheet extends View
       Positioned(child: moving, left: 0.0, top: 0.0, right: 0.0, bottom: 0.0),
     })
     local keys = fn(e: KeyEvent) -> boolean
+      -- Answered and going: nothing more is asked of it.
+      if away() < 1.0 then
+        return true
+      end
       if e.key == "escape" then
         onCancel()
         return true

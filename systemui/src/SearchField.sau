@@ -1,0 +1,53 @@
+-- The search field of an app's bar: what is typed narrows what the
+-- window shows. The same in every app: its size, its well, its outline
+-- in the accent while it has the keyboard.
+--
+--   SearchField(listing.query, fn(text: string) listing.query = text end,
+--     node: TaskBar.node)
+
+from uikit import *
+from "wmapi" import SystemLook
+from Metrics import Metrics
+
+export class SearchField extends View
+  value: string
+  onChanged: ValueChanged<string>
+  node: FocusNode?
+  width: float
+  placeholder: string
+
+  fn init(
+    value: string,
+    onChanged: ValueChanged<string>,
+    node: FocusNode? = nil,
+    width: float = 160.0,
+    placeholder: string = "Search",
+    key: string? = nil
+  )
+    self.super(key)
+    self.value = value
+    self.onChanged = onChanged
+    self.node = node
+    self.width = width
+    self.placeholder = placeholder
+  end
+
+  fn body(context: BuildContext) -> View
+    -- As high as a bar's buttons, whatever room it is given.
+    local field = TextField(
+      value: self.value,
+      placeholder: self.placeholder,
+      style: TextStyle(SystemLook.text, Metrics.detail),
+      placeholderStyle: TextStyle(SystemLook.dimText, Metrics.detail),
+      background: SystemLook.well,
+      border: SystemLook.edge,
+      focusBorder: SystemLook.accent,
+      padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
+      radius: Metrics.controlCorner(),
+      width: self.width,
+      node: self.node,
+      onChanged: self.onChanged
+    )
+    return field.frame(width: self.width, height: Metrics.controlHeight + 2.0)
+  end
+end

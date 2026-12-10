@@ -18,6 +18,7 @@ import shine
 from uikit import *
 from wm import SearchHit, Session, TouchInput
 from Palette import Palette
+from "systemui" import Hairline, Metrics
 from LauncherRow import LauncherRow
 from LauncherView import LauncherView
 from SearchGlyph import SearchGlyph
@@ -192,7 +193,7 @@ export class TabletSearch extends View
   end
 
   static fn heading(title: string) -> View
-    local text = Text(title).font(15.0).foregroundStyle(Palette.dimText)
+    local text = Text(title).font(Metrics.heading).foregroundStyle(Palette.dimText)
     return text.padding(insets: EdgeInsets.symmetric(horizontal: 4.0))
   end
 
@@ -222,7 +223,7 @@ export class TabletSearch extends View
     local rows: table<View> = {}
     for i = 1, Math.min(#hits, TabletSearch.rows) do
       if i > 1 then
-        Table.insert(rows, Spacer().frame(height: 1.0).background(Palette.launcherOutline).padding(insets: EdgeInsets.only(left: 60.0)))
+        Table.insert(rows, Hairline(indent: 60.0, colour: Palette.rule()))
       end
       Table.insert(rows, TabletSearch.row(session, hits[i]))
     end

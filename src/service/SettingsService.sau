@@ -19,6 +19,7 @@ from GraphicsCard import GraphicsCard
 from HostInfo import HostInfo
 from Preferences import Preferences
 from Storage import Storage
+from "systemui" import Pace
 
 export class SettingsService implements WmSettings
   static local log: Logger = Logger("wm.settings")
@@ -164,7 +165,7 @@ export class SettingsService implements WmSettings
     options.powerSaving = Power.saving
     options.lidAction = Power.lidAction
     options.powerButton = Power.powerButton
-    options.reduceMotion = Palette.reduceMotion
+    options.reduceMotion = SystemLook.reduceMotion
     options.reduceTransparency = Palette.reduceTransparency
     options.glassBlur = Palette.glassBlur
     options.glassTint = Palette.glassTint
@@ -177,9 +178,9 @@ export class SettingsService implements WmSettings
       options.shadowSize = "large"
     end
     options.animationSpeed = "normal"
-    if Palette.motionPace > 1.1 then
+    if Pace.pace() > 1.1 then
       options.animationSpeed = "slower"
-    elseif Palette.motionPace < 0.9 then
+    elseif Pace.pace() < 0.9 then
       options.animationSpeed = "faster"
     end
     options.clock24 = Clock.twentyFour
@@ -279,6 +280,17 @@ export class SettingsService implements WmSettings
     SystemLook.useFont(font)
     SettingsService.linuxApps = options.linuxApps
     Launcher.linuxApps(options.linuxApps)
+    -- How things move and whether glass is solid: the window manager's
+    -- own motions and every app's read these (systemui's `Pace`), so they
+    -- are told with the look.
+    SystemLook.reduceMotion = options.reduceMotion
+    SystemLook.reduceTransparency = options.reduceTransparency
+    SystemLook.motionPace = 1.0
+    if options.animationSpeed == "slower" then
+      SystemLook.motionPace = 1.6
+    elseif options.animationSpeed == "faster" then
+      SystemLook.motionPace = 0.6
+    end
     SettingsService.tellLook(Palette.theme, Palette.dark, Palette.cornersChosen, accent.r, accent.g, accent.b)
     Palette.useWallpaper(options.wallpaper)
     Keymap.configure(options.modKey, options.shortcuts)
@@ -304,7 +316,6 @@ export class SettingsService implements WmSettings
     self.session.dimTo = Math.clamp(options.dimTo, 5, 100)
     self.session.dimBlur = options.dimBlur
     Power.configure(options.dimOnBattery, options.powerSaving, options.lidAction, options.powerButton)
-    Palette.reduceMotion = options.reduceMotion
     Palette.useLook(options.reduceTransparency, options.glassBlur, options.glassTint, options.lockBlur)
     Palette.shadows = options.windowShadows
     Palette.shadowReach = 1.0
@@ -313,14 +324,8 @@ export class SettingsService implements WmSettings
     elseif options.shadowSize == "large" then
       Palette.shadowReach = 1.6
     end
-    Palette.motionPace = 1.0
-    if options.animationSpeed == "slower" then
-      Palette.motionPace = 1.6
-    elseif options.animationSpeed == "faster" then
-      Palette.motionPace = 0.6
-    end
     -- What has gone stays as long as its fade takes, at that pace.
-    Session.ghostTime = 0.18 * Palette.motionPace
+    Session.ghostTime = 0.18 * SystemLook.motionPace
     Clock.twentyFour = options.clock24
     Pointer.configureTiming(options.keyRepeatDelay, options.keyRepeatInterval, options.doubleClickTime)
     self.session.tellTiming()
@@ -389,6 +394,15 @@ export class SettingsService implements WmSettings
       mode = "dark"
     end
     local text = "theme " .. theme .. "\nmode " .. mode .. "\ncorners " .. tostring(corners) .. "\naccent " .. tostring(r) .. " " .. tostring(g) .. " " .. tostring(b) .. "\n"
+    local motion = "full"
+    if SystemLook.reduceMotion then
+      motion = "reduced"
+    end
+    local transparency = "full"
+    if SystemLook.reduceTransparency then
+      transparency = "reduced"
+    end
+    text = text .. "motion " .. motion .. "\npace " .. tostring(SystemLook.motionPace) .. "\ntransparency " .. transparency .. "\n"
     if SystemLook.font != "" then
       text = text .. "font " .. SystemLook.font .. "\n"
     end

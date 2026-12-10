@@ -290,7 +290,7 @@ export class GamePad extends View
         GamePad.cross(key, cx, cy, f.width / 2.0, opacity, dirs)
       else
         local size = Math.clamp(f.height * 0.36, 12.0, 30.0)
-        TouchKeys.label(key.label, cx, cy, size, Color(1.0, 1.0, 1.0, Math.min(shade + 0.35, 1.0)))
+        TouchKeys.label(key.label, cx, cy, size, Palette.white(Math.min(shade + 0.35, 1.0)))
       end
     end
   end

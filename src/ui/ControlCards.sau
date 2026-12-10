@@ -119,10 +119,7 @@ export class ControlCards
   -- A card's own fill: nearly solid, so that the dimmed modules under it
   -- do not show through what is on it.
   static fn fill() -> Color
-    if Palette.dark then
-      return Color(0.15, 0.15, 0.17, 0.96)
-    end
-    return Color(0.96, 0.96, 0.97, 0.96)
+    return Palette.moduleCard()
   end
   -- The most sound outputs the sound's card lists.
   static outputs: integer = 3

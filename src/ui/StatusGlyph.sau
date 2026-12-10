@@ -26,6 +26,7 @@
 import shine
 from uikit import *
 from Palette import Palette
+from "systemui" import Pace
 
 export class StatusGlyph extends View
   kind: string
@@ -34,9 +35,8 @@ export class StatusGlyph extends View
 
   -- How much of the colour's own opacity what is not there keeps.
   static thin: float = 0.30
-  -- A charging battery's fill, as a Mac's or an iPad's; and how long it
-  -- takes to fade to it or back (seconds).
-  static green: Color = Color(0.30, 0.82, 0.40)
+  -- How long a charging battery takes to fade to its fill (`Palette`'s
+  -- green, as a Mac's or an iPad's) or back (seconds).
   static fade: float = 0.4
   -- How long the sweep and the bolt's spring take, plugged in.
   static plug: float = 0.7
@@ -66,7 +66,7 @@ export class StatusGlyph extends View
     local scratch = el.data.scratch
     -- Plugged in, where it was seen on the battery before: the sweep.
     local seen = (scratch.kind as string?) ?? ""
-    if self.kind == "charging" and seen != "" and seen != "charging" and not Palette.reduceMotion then
+    if self.kind == "charging" and seen != "" and seen != "charging" and not Pace.reduced() then
       scratch.plugAt = Os.clock()
     end
     scratch.kind = self.kind
@@ -299,7 +299,7 @@ export class StatusGlyph extends View
     local room = bw - 4.0
     -- Its fill between the colour and green.
     local c = self.colour
-    local g = StatusGlyph.green
+    local g = Palette.green
     local k = Math.clamp(green, 0.0, 1.0)
     Graphics.setColor(c.r + (g.r - c.r) * k, c.g + (g.g - c.g) * k, c.b + (g.b - c.b) * k, c.a)
     if share > 0.0 then

@@ -1,0 +1,153 @@
+-- A button of an app's toolbar: a word or a symbol on a quiet pill, lit
+-- when it is the one of a group in force, faint when there is nothing
+-- for it to do. In the desktop's look (`SystemLook`), whatever the
+-- theme.
+--
+--   BarButton("New Folder", newFolder)
+--   BarButton("Back", back, icon: Icons.chevronLeft, enabled: canGoBack)
+--
+-- It answers the pointer: under it the pill lightens, held it darkens,
+-- and lit or let go it fades between the two rather than switching
+-- (`Pace.touch`, `Pace.change`). With `icon` it shows that symbol (one
+-- of uikit's `Icons`) in place of its word, and says the word when the
+-- pointer rests on it.
+
+from uikit import *
+from "wmapi" import SystemLook
+from Pace import Pace
+
+export class BarButton extends View
+  label: string
+  onPressed: Action
+  on: boolean
+  enabled: boolean
+
+  -- Its ground when not lit, where the bar wants another; and how big
+  -- its word is.
+  fill: Color?
+  size: float
+
+  -- A symbol shown in place of the word: an `Icons` codepoint.
+  icon: integer?
+
+  fn init(
+    label: string,
+    onPressed: Action,
+    on: boolean = false,
+    enabled: boolean = true,
+    fill: Color? = nil,
+    size: float = 12.0,
+    icon: integer? = nil,
+    key: string? = nil
+  )
+    self.super(key ?? label)
+    self.label = label
+    self.onPressed = onPressed
+    self.on = on
+    self.enabled = enabled
+    self.fill = fill
+    self.size = size
+    self.icon = icon
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Hover, press and lit each fade. Their controllers live on the
+  -- element, beside the flags they follow, and are aimed again at them
+  -- every frame: a pointer crossing faster than the fade turns back from
+  -- where it got to. Built again only on a frame where one moved.
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local moved = false
+    for motion in BarButton.motions(
+      bag,
+      el.data.hovered == true,
+      el.data.pressed == true,
+      self.on
+    ) do
+      if motion.step(dt) then
+        moved = true
+      end
+    end
+    if moved then
+      el.markNeedsBuild()
+    end
+  end
+
+  -- The three motions, each aimed at its flag, at the pace now chosen.
+  static fn motions(bag: table, hovered: boolean, pressed: boolean, on: boolean) -> table<AnimationController>
+    local hover = motionOn(bag, "hover", hovered, Pace.of(Pace.touch))
+    local press = motionOn(bag, "press", pressed, Pace.of(Pace.touch * 0.6))
+    local lit = motionOn(bag, "lit", on, Pace.of(Pace.change), Pace.move)
+    hover.duration = Pace.of(Pace.touch)
+    press.duration = Pace.of(Pace.touch * 0.6)
+    lit.duration = Pace.of(Pace.change)
+    return {hover, press, lit}
+  end
+
+  fn body(context: BuildContext) -> View
+    local data: ElementData = context.data()
+    local motions = BarButton.motions(
+      data.scratch,
+      data.hovered == true,
+      data.pressed == true,
+      self.on
+    )
+    local hoverAt = motions[1]!.value
+    local pressAt = motions[2]!.value
+    local litAt = motions[3]!.value
+
+    local base = self.fill ?? SystemLook.button
+    local ink = SystemLook.text
+    local fill = base
+    if not self.enabled then
+      ink = SystemLook.faintText
+      fill = SystemLook.button
+    else
+      -- Lit, or as far toward lit as the pointer has it: under it a
+      -- little, held nearly all the way.
+      local lift = Math.max(0.45 * hoverAt, 0.9 * pressAt)
+      fill = base.lerp(SystemLook.buttonOn, litAt + (1.0 - litAt) * lift)
+      -- Held while lit, it sinks back a little: it still answers.
+      fill = fill.lerp(base, 0.35 * pressAt * litAt)
+    end
+
+    local face: View? = nil
+    local inset = EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0)
+    if self.icon != nil then
+      face = Icon(self.icon!, size: self.size + 4.0, color: ink)
+      inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: 2.0)
+    else
+      face = Text(self.label).font(self.size).foregroundStyle(ink).lineLimit(1)
+    end
+    local pill = face!.padding(insets: inset).background(
+      fill,
+      SystemLook.corner(6.0)
+    )
+    if not self.enabled then
+      return pill
+    end
+    local pressed: View = GestureArea(
+      child: pill,
+      onTap: self.onPressed,
+      onTapDown: fn()
+        data.pressed = true
+        context.markNeedsBuild()
+      end,
+      onTapUp: fn()
+        data.pressed = false
+        context.markNeedsBuild()
+      end,
+      onHover: fn(inside: boolean)
+        data.hovered = inside
+        context.markNeedsBuild()
+      end
+    )
+    if self.icon != nil and self.label != "" then
+      return pressed.help(self.label)
+    end
+    return pressed
+  end
+end

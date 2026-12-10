@@ -41,8 +41,6 @@ export class SetupAssistant extends View
   static zoneRows: integer = 5
   static wallpapers: integer = 8
 
-  -- A field's and a list row's own glass, a little lighter than the card.
-  static field: Color = Color(1.0, 1.0, 1.0, 0.10)
 
   fn init(session: Session, key: string? = nil)
     self.super(key)
@@ -373,7 +371,7 @@ export class SetupAssistant extends View
       placeholder: placeholder,
       style: TextStyle(Palette.text, 15.0),
       placeholderStyle: TextStyle(Palette.dimText, 15.0),
-      background: SetupAssistant.field,
+      background: Palette.washFaint,
       border: Palette.clear,
       focusBorder: Palette.accent,
       padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),

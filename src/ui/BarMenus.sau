@@ -6,6 +6,7 @@
 from uikit import *
 from wm import Session
 from Palette import Palette
+from "systemui" import Metrics
 
 export class BarMenus extends View
   session: Session
@@ -50,7 +51,7 @@ class BarMenuTitle extends View
     if session.appMenuOpen and session.appMenuIndex == index then
       fill = Palette.workspace
     end
-    local shown = Text(self.title).font(13.0).foregroundStyle(Palette.text).lineLimit(1)
+    local shown = Text(self.title).font(Metrics.body).foregroundStyle(Palette.text).lineLimit(1)
       .padding(insets: EdgeInsets.symmetric(horizontal: 8.0, vertical: 2.0))
       .background(fill, 5.0)
     local open = fn()

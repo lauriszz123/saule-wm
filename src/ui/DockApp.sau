@@ -16,7 +16,7 @@ from uikit import *
 from wm import Program, Session
 from Palette import Palette
 from AppIcon import AppIcon
-from Pressable import PressFace
+from "systemui" import Pace, PressFace
 from Glide import Glide
 from RemoveCross import RemoveCross
 
@@ -68,30 +68,31 @@ export class DockApp extends View
       dot = Palette.text
     end
     -- Dragged, it is faint where it is; pulled off, fainter still.
-    local icon: View = AppIcon(self.program.name, place: "dock").frame(width: self.size, height: self.size)
+    local seen = 1.0
     if session.dockDragging == name then
-      local faint = 0.55
+      seen = 0.55
       if session.dockLifted then
-        faint = 0.25
+        seen = 0.25
       end
-      icon = icon.opacity(faint)
     end
-    -- Starting (no window yet), it bounces, as a Mac's does: up over
-    -- the windows, where the Dock (a picture, on glass) cannot draw, so
-    -- `DockBounce` draws it and its place here is empty (`tick`).
-    if DockApp.bouncing[self.program.name] != nil then
-      icon = Spacer().frame(width: self.size, height: self.size)
-    else
-      -- Held, it darkens, as a Mac's does (an iPad's sinks a little too).
-      local shrink = 1.0
-      if session.tablet() then
-        shrink = 0.92
-      end
-      icon = PressFace(icon, context.data().scratch, shrink, self.size * 0.23, flag: "down")
+    -- Jumping (pressed, or starting with no window yet, as a Mac's
+    -- does), it goes up over the windows, where the Dock (a picture, on
+    -- glass) cannot draw: `DockBounce` draws it there, and here it is
+    -- unseen. Unseen, not gone: the icon stays, and still notes where it
+    -- stands, so `DockBounce` finds it (`AppIcon.at`).
+    local still = DockApp.bouncing[self.program.name] == nil
+    local icon = AppIcon(self.program.name, place: "dock", visible: still)
+      .frame(width: self.size, height: self.size)
+      .opacity(seen)
+    -- Held, it darkens, as a Mac's does (an iPad's sinks a little too).
+    local shrink = 1.0
+    if session.tablet() then
+      shrink = 0.92
     end
+    local face = PressFace(icon, context.data().scratch, shrink, self.size * 0.23, flag: "down")
     -- Kept as a picture: jiggling, it is the picture turned each frame.
     return VStack(alignment: StackAlignment.Center, spacing: 3.0) do
-      show(icon)
+      show(face)
       Spacer().frame(width: 4.0, height: 4.0).background(dot, 2.0)
     end.lazy(bleed: 2.0)
   end
@@ -107,7 +108,7 @@ export class DockApp extends View
       local a, _ = Glide.at("dock:" .. self.program.path, 0, self.place as float, 0.0, true)
       x += (a - (self.place as float)) * (self.size + 8.0)
     end
-    if not self.editing() or Palette.reduceMotion then
+    if not self.editing() or Pace.reduced() then
       el.paintChildren(x, y)
       if self.crossed() then
         RemoveCross.draw(x + self.iconLeft(el.size.width), y)
@@ -130,10 +131,41 @@ export class DockApp extends View
   end
 
   -- It has a tick to run while held: see `View.ticks`.
-  -- How long one bounce takes, in seconds.
+  -- How long one bounce takes while an app starts, in seconds, and how
+  -- high it goes, as a share of the icon.
   static bounce: float = 0.6
-  -- The apps bouncing, by name: how far up each is now, in points.
+  static bounceHigh: float = 0.45
+  -- A press's one jump: quicker, and lower.
+  static hop: float = 0.34
+  static hopHigh: float = 0.30
+  -- The apps jumping, by name: how far up each is now, in points.
   static bouncing: table<string, float> = {}
+  -- And for each, since when (`Os.clock`), whether it jumps once (a
+  -- press) or until its app has a window (a start), and how far through
+  -- a jump it was last frame. Kept by name, not by the icon, so that a
+  -- Dock built again mid-jump (or hidden, and shown again) lands it.
+  static jumpFrom: table<string, float> = {}
+  static jumpOnce: table<string, boolean> = {}
+  static jumpPhase: table<string, float> = {}
+
+  -- The app called `name` pressed: its icon jumps once and comes back,
+  -- unless it is already jumping.
+  static fn jump(name: string) -> nil
+    if DockApp.jumpFrom[name] != nil or Pace.reduced() then
+      return
+    end
+    DockApp.jumpFrom[name] = Os.clock()
+    DockApp.jumpOnce[name] = true
+    DockApp.jumpPhase[name] = nil
+  end
+
+  -- `name`'s jump over: it is back in its place.
+  static fn land(name: string) -> nil
+    DockApp.jumpFrom[name] = nil
+    DockApp.jumpOnce[name] = nil
+    DockApp.jumpPhase[name] = nil
+    DockApp.bouncing[name] = nil
+  end
 
   fn ticks() -> boolean
     return true
@@ -147,29 +179,47 @@ export class DockApp extends View
       scratch.jiggling = editing
       el.markNeedsPaint()
     end
-    -- Bouncing while its app starts, how high (`up`) each frame; a bounce
-    -- begun is always finished, so even an app quick to start bounces
-    -- once and lands.
-    local started = self.session.startedAt(self.program.name)
-    if started != nil and not self.session.tablet() then
-      scratch.bounceFrom = started!
+    -- Jumping, how high (`bouncing`) each frame. Starting, it bounces
+    -- until its app has a window, and a bounce begun is always finished,
+    -- so even an app quick to start bounces once and lands; pressed, it
+    -- jumps once.
+    local name = self.program.name
+    local started = self.session.startedAt(name)
+    if started != nil and not self.session.tablet() and not Pace.reduced() then
+      DockApp.jumpFrom[name] = started!
+      DockApp.jumpOnce[name] = false
     end
-    local since = scratch.bounceFrom as float?
-    if since != nil then
-      local name = self.program.name
-      local phase = Math.fmod((Os.clock() - since!) / DockApp.bounce, 1.0)
-      local last = (scratch.phase as float?) ?? 0.0
-      if started == nil and phase < last then
-        scratch.bounceFrom = nil
-        scratch.phase = nil
+    local since: float? = DockApp.jumpFrom[name]
+    if since == nil then
+      -- Nothing jumping, nothing left in the air.
+      if DockApp.bouncing[name] != nil then
         DockApp.bouncing[name] = nil
         el.markNeedsBuild()
+      end
+    else
+      local once = DockApp.jumpOnce[name] == true
+      local length = DockApp.bounce
+      local high = DockApp.bounceHigh
+      if once then
+        length = DockApp.hop
+        high = DockApp.hopHigh
+      end
+      local through = (Os.clock() - since!) / length
+      local phase = Math.fmod(through, 1.0)
+      local last = DockApp.jumpPhase[name] ?? 0.0
+      local over = through >= 1.0
+      if not once then
+        over = started == nil and phase < last
+      end
+      if over then
+        DockApp.land(name)
+        el.markNeedsBuild()
       else
-        scratch.phase = phase
+        DockApp.jumpPhase[name] = phase
         if DockApp.bouncing[name] == nil then
           el.markNeedsBuild()
         end
-        DockApp.bouncing[name] = 4.0 * phase * (1.0 - phase) * self.size * 0.45
+        DockApp.bouncing[name] = 4.0 * phase * (1.0 - phase) * self.size * high
       end
     end
     if not el.data.dragging or ((scratch.moved as boolean?) ?? false) or ((scratch.lowering as boolean?) ?? false) then
@@ -292,6 +342,9 @@ export class DockApp extends View
         if not moved then
           -- While the icons are moving a tap opens nothing, as an iPad's.
           if inside and not self.editing() then
+            -- A jump and back, to say it was pressed; starting, the
+            -- bounce carries on from it.
+            DockApp.jump(self.program.name)
             session.dockOpen(self.program, origin: "dock")
           end
           return true

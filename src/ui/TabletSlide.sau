@@ -110,12 +110,12 @@ export class TabletSlide extends View
     local arriving = TabletSlide.arriving
     if arriving != nil and arriving!.id != self.front.id then
       Table.insert(layers, front)
-      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Spacer().background(Color(0.0, 0.0, 0.0, 1.0)), key: "arrivingBack"))
+      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Spacer().background(Palette.black()), key: "arrivingBack"))
       Table.insert(layers, Positioned(left: 0.0, top: Palette.barHeight, right: 0.0, bottom: 0.0, child: WindowPicture(arriving!, radius: 0.0, key: "slideOther"), key: "arriving"))
       return ZStack(children: layers)
     end
     if step != 0 then
-      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Spacer().background(Color(0.0, 0.0, 0.0, 1.0))))
+      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Spacer().background(Palette.black())))
       local other = session.flipNext(step)
       if other != nil then
         local picture = WindowPicture(other!, radius: 0.0, key: "slideOther")

@@ -114,11 +114,11 @@ export class ShotTools extends View
   -- A word, as a Mac's toolbar has it: plain, on an accent pill when it
   -- is the one in force. Taller on a tablet, for a finger.
   static fn button(label: string, on: boolean, pressed: Action) -> View
-    local fill = Color(0.0, 0.0, 0.0, 0.0)
+    local fill = Palette.clear
     local colour = Palette.text
     if on then
       fill = Palette.accent
-      colour = Color(1.0, 1.0, 1.0, 1.0)
+      colour = Palette.white()
     end
     local high = 4.0
     if System.form == "tablet" then

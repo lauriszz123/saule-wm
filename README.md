@@ -22,8 +22,9 @@ It is one of the three repositories Saule Linux is built from, beside
 [saule-linux](https://github.com/lauriszz123/saule-linux) (the system and
 the build) and
 [saule-linux-apps](https://github.com/lauriszz123/saule-linux-apps) (the
-apps); `api/` is the `wmapi` package the apps talk to it with. See
-saule-linux's README, [The
+apps); `api/` is the `wmapi` package the apps talk to it with, and
+`systemui/` the interface they and the window manager share ([One
+interface](#one-interface)). See saule-linux's README, [The
 repositories](https://github.com/lauriszz123/saule-linux#the-repositories),
 for checking them out together.
 
@@ -191,6 +192,29 @@ Where `SAULE_FORM` is `tablet`, or the system reads the machine as one
 
 Apps are told the form as they start (`SAULE_FORM`), and uikit draws them
 at an iPad's sizes.
+
+## One interface
+
+The window manager and every app are drawn with one set of pieces, the
+`systemui` package (`systemui/`, beside `api/`), so that a bar, a
+button, a sidebar or a sheet is the same wherever it is:
+
+- `Pace`: how long motions take and how they move, one set for all of
+  them. Settings' "Reduce motion" and animation speed reach every app
+  with the look (`SystemLook`, in `wmapi`), and every length is read
+  through `Pace.of`, which applies them.
+- `Metrics`: the sizes of bars, rows and controls, the space between
+  things, the sizes of text and the roundness of shapes; a tablet's
+  larger where a finger touches.
+- the pieces: `AppBar` (the bar across a window's top) and its
+  `BarButton`s, `Segmented`, `SearchField`, `SourceRow` (a sidebar's
+  row), `Hairline`, `EmptyState`, `Sheet` and `Alert`, `Appear`
+  (what arrives fades in rising a little) and `Pressable` (what a finger
+  presses sinks and springs back).
+
+Each answers the pointer (a hover lightens, a press darkens, a choice
+slides across) in the desktop's look, whatever the theme. What only one
+app has stays in that app; what two have belongs here.
 
 ## The size of everything
 

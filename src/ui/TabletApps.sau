@@ -10,7 +10,7 @@ import shine
 from uikit import *
 from wm import Client, Session, TouchInput
 from Palette import Palette
-from Pressable import Pressable
+from "systemui" import Pressable
 from ClientWindow import ClientWindow
 from HomeBar import HomeBar
 from AppEdge import AppEdge
@@ -219,7 +219,7 @@ export class TabletApps extends View
   static fn edges(session: Session, front: Client, top: boolean) -> View
     local w, h = Window.getSize()
     local wide = (w as float) / Window.getScale()
-    local black = Spacer().background(Color(0.0, 0.0, 0.0, 1.0))
+    local black = Spacer().background(Palette.black())
     local layers: table<View> = {Spacer(), Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: black)}
     for place in TabletApps.places(session, front, wide, top) do
       Table.insert(layers, Positioned(
@@ -295,7 +295,7 @@ export class TabletApps extends View
   -- One of the menu's choices: only its picture, as an iPad's (`name`
   -- is what it is called, for whoever reads this).
   static fn choice(name: string, glyph: View, chosen: boolean, act: Action) -> View
-    local shade = Color(1.0, 1.0, 1.0, 0.0)
+    local shade = Palette.white(0.0)
     if chosen then
       shade = Palette.accent.withAlpha(0.45)
     end
@@ -346,7 +346,7 @@ export class TabletApps extends View
         .centered()
     end
     return GestureArea(
-      child: handle.background(Color(0.0, 0.0, 0.0, 1.0)),
+      child: handle.background(Palette.black()),
       -- Where the finger went down, from the press itself.
       onTapAt: fn(x: float, y: float)
         track.along = x

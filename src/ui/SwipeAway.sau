@@ -10,6 +10,7 @@
 import shine
 from uikit import *
 from Palette import Palette
+from "systemui" import Pace
 
 export class SwipeAway extends View
   child: View
@@ -45,7 +46,7 @@ export class SwipeAway extends View
     if (scratch.leaving as boolean?) ?? false then
       local w = el.size.width
       offset -= SwipeAway.leave * dt
-      if Palette.reduceMotion then
+      if Pace.reduced() then
         offset = -w - 40.0
       end
       scratch.offset = offset
@@ -61,7 +62,7 @@ export class SwipeAway extends View
       return
     end
     local next = offset * (1.0 - Math.min(dt * SwipeAway.back, 1.0))
-    if Math.abs(next) < 0.5 or Palette.reduceMotion then
+    if Math.abs(next) < 0.5 or Pace.reduced() then
       next = 0.0
     end
     scratch.offset = next

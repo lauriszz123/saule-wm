@@ -37,7 +37,6 @@ export class LockScreen extends View
   static node: FocusNode = FocusNode()
 
   static fieldWidth: float = 220.0
-  static field: Color = Color(1.0, 1.0, 1.0, 0.16)
   static avatar: float = 64.0
 
   fn init(session: Session, key: string? = nil)
@@ -116,7 +115,7 @@ export class LockScreen extends View
       placeholder: "Enter Password",
       style: TextStyle(Palette.text, 14.0),
       placeholderStyle: TextStyle(Palette.dimText, 14.0),
-      background: LockScreen.field,
+      background: Palette.wash,
       border: Palette.clear,
       focusBorder: Palette.clear,
       padding: EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
@@ -164,7 +163,7 @@ export class LockScreen extends View
       height: size
     )
     return disc.background(
-      LockScreen.field,
+      Palette.wash,
       size / 2.0,
       border: Palette.launcherOutline
     )
@@ -193,7 +192,7 @@ export class LockScreen extends View
     local label = Text(title).font(12.0).foregroundStyle(Palette.dimText)
     local inset = EdgeInsets.symmetric(horizontal: 12.0, vertical: 5.0)
     return GestureArea(
-      child: label.padding(insets: inset).background(LockScreen.field, 13.0),
+      child: label.padding(insets: inset).background(Palette.wash, 13.0),
       onTap: action
     )
   end

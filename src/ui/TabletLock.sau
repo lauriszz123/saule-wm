@@ -186,7 +186,7 @@ export class TabletLock extends View
         child: Spacer(),
         blur: Palette.launcherBlur,
         saturation: Palette.glassSaturation,
-        tint: Color(0.0, 0.0, 0.0, 0.45)
+        tint: Palette.black(0.45)
       )
       Table.insert(layers, fill(Wallpaper(child: Spacer())))
       Table.insert(layers, fill(Motion(child: glass, opacity: seen, over: true)))
@@ -476,7 +476,7 @@ export class TabletLock extends View
       if i <= typed then
         Table.insert(dots, dot.background(Palette.text, radius: 6.5))
       else
-        Table.insert(dots, dot.background(Color(1.0, 1.0, 1.0, 0.0), radius: 6.5, border: Palette.text))
+        Table.insert(dots, dot.background(Palette.clear, radius: 6.5, border: Palette.text))
       end
     end
     -- Wrong: side to side, settling.
@@ -526,7 +526,7 @@ export class TabletLock extends View
       ok = GestureArea(
         child: Text("OK").font(16.0).foregroundStyle(Palette.text)
           .padding(insets: EdgeInsets.symmetric(horizontal: 26.0, vertical: 7.0))
-          .background(Color(1.0, 1.0, 1.0, 0.22), radius: 17.0),
+          .background(Palette.washFirm, radius: 17.0),
         onTap: fn()
           session.submit(session.password)
         end
@@ -550,9 +550,9 @@ export class TabletLock extends View
   -- and its letters small under it; lit while held.
   static fn padKey(session: Session, digit: string, letters: string) -> View
     local size = TabletLock.key
-    local shade = Color(1.0, 1.0, 1.0, 0.16)
+    local shade = Palette.wash
     if session.padDown == digit then
-      shade = Color(1.0, 1.0, 1.0, 0.5)
+      shade = Palette.white(0.5)
     end
     local face = VStack(alignment: StackAlignment.Center, spacing: 0.0) do
       Spacer().expanded()
@@ -595,7 +595,7 @@ export class TabletLock extends View
       placeholder: "Password",
       style: TextStyle(Palette.text, 16.0),
       placeholderStyle: TextStyle(Palette.dimText, 16.0),
-      background: Color(1.0, 1.0, 1.0, 0.18),
+      background: Palette.wash,
       border: Palette.clear,
       focusBorder: Palette.clear,
       padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),

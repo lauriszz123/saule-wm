@@ -19,6 +19,7 @@
 from uikit import *
 from wm import Launcher, Program, Session
 from Palette import Palette
+from "systemui" import Hairline
 from Dock import Dock
 from SystemMenu import SystemMenu
 
@@ -165,8 +166,6 @@ export class DockMenu extends View
   -- On a tablet, as an iPad's: wider, with rows tall enough for a finger.
   static tabletWidth: float = 250.0
   static tabletRow: float = 44.0
-  -- What ends something, in red, as an iPad's menus have it.
-  static danger: Color = Color(1.0, 0.27, 0.23)
 
   -- One of its items: the system menu's, or on a tablet a large row.
   static fn item(session: Session, label: string, keys: table<string>, enabled: boolean, chosen: Action) -> View
@@ -175,7 +174,7 @@ export class DockMenu extends View
     end
     local colour = Palette.text
     if label == "Quit" then
-      colour = DockMenu.danger
+      colour = Palette.red
     end
     local text = Text(label).font(17.0).foregroundStyle(colour).lineLimit(1)
     local inset = EdgeInsets.symmetric(horizontal: 14.0)
@@ -187,6 +186,6 @@ export class DockMenu extends View
     if not session.tablet() then
       return SystemMenu.separator()
     end
-    return Spacer().frame(height: 1.0).background(Palette.launcherOutline)
+    return Hairline(colour: Palette.rule())
   end
 end

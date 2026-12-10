@@ -30,7 +30,7 @@ from wm import Program, Session
 from Palette import Palette
 from HomeTile import HomeTile
 from AppIcon import AppIcon
-from Pressable import Pressable
+from "systemui" import Pace, Pressable
 from Fling import Fling
 from RemoveCross import RemoveCross
 from Dock import Dock
@@ -151,7 +151,7 @@ export class HomeGrid extends View
       end
       local row = HStack(spacing: 9.0, children: dots)
         .padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0))
-        .background(Color(0.0, 0.0, 0.0, 0.16), radius: 10.0)
+        .background(Palette.black(0.16), radius: 10.0)
       Table.insert(layers, Positioned(left: 0.0, right: 0.0, bottom: 6.0, child: HStack(children: {
         Spacer().expanded(),
         row,
@@ -629,7 +629,7 @@ class PageStrip extends View
     local dx = (finger.dx as float?) ?? 0.0
     if dx == 0.0 and pos != target then
       local next = pos + (target - pos) * Math.min(dt * PageStrip.glide, 1.0)
-      if Math.abs(next - target) < 0.001 or Palette.reduceMotion then
+      if Math.abs(next - target) < 0.001 or Pace.reduced() then
         next = target
       end
       finger.pos = next

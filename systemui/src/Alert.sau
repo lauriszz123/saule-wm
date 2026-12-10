@@ -11,7 +11,7 @@
 --   )
 
 from uikit import *
-from SystemLook import SystemLook
+from "wmapi" import SystemLook
 from Sheet import Sheet
 
 -- One of an `Alert`'s buttons. Its `role` says how it looks: "plain",

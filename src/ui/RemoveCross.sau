@@ -6,6 +6,7 @@
 
 import shine
 from uikit import *
+from Palette import Palette
 
 export class RemoveCross
   -- How wide it is (points), and where its middle is from the icon's top
@@ -13,7 +14,6 @@ export class RemoveCross
   static size: float = 22.0
   static inset: float = 0.2
 
-  static red: Color = Color(0.93, 0.25, 0.23)
 
   -- Where its middle is, for an icon whose top left is (`left`, `top`).
   static fn middle(left: float, top: float) -> (float, float)
@@ -37,7 +37,7 @@ export class RemoveCross
       Graphics.setColor(0.0, 0.0, 0.0, 0.11)
       Graphics.circle("fill", cx, cy + 1.5, r + spread)
     end
-    local red = RemoveCross.red
+    local red = Palette.red
     Graphics.setColor(red.r, red.g, red.b, 1.0)
     Graphics.circle("fill", cx, cy, r)
     Graphics.setColor(1.0, 1.0, 1.0, 1.0)

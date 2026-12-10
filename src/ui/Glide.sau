@@ -10,6 +10,7 @@
 import shine
 from uikit import *
 from Palette import Palette
+from "systemui" import Pace
 
 class GlidePlace
   group: integer = 0
@@ -29,7 +30,7 @@ class GlidePlace
 
   -- How far along the way it is, 0 to 1, and where that is.
   fn along(now: float) -> float
-    return Math.clamp((now - self.since) / (Glide.time * Palette.motionPace), 0.0, 1.0)
+    return Math.clamp((now - self.since) / (Glide.time * Pace.pace()), 0.0, 1.0)
   end
 
   fn at(now: float) -> (float, float)
@@ -42,7 +43,7 @@ end
 
 export class Glide
   -- How long the slide takes (seconds).
-  static time: float = 0.3
+  static time: float = Pace.travel
   static places: table<string, GlidePlace> = {}
 
   -- Where `key`, laid out at place (`a`, `b`) in `group` now, is drawn:
@@ -62,7 +63,7 @@ export class Glide
       p.toA = a
       p.toB = b
       p.since = now
-      if not slide or Palette.reduceMotion then
+      if not slide or Pace.reduced() then
         p.since = -10.0
       end
     end

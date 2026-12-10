@@ -1,0 +1,53 @@
+-- What a window says where it has nothing to show: a folder with
+-- nothing in it, a search that found nothing, a day with no events. A
+-- line in the middle, dim, and under it, fainter, why or what to do.
+--
+--   EmptyState("No Results", detail: "Nothing is called “" .. query .. "”.")
+
+from uikit import *
+from "wmapi" import SystemLook
+from Metrics import Metrics
+
+export class EmptyState extends View
+  title: string
+  detail: string
+
+  -- A symbol over the words (an `Icons` codepoint), or none.
+  icon: integer?
+
+  fn init(
+    title: string,
+    detail: string = "",
+    icon: integer? = nil,
+    key: string? = nil
+  )
+    self.super(key)
+    self.title = title
+    self.detail = detail
+    self.icon = icon
+  end
+
+  fn body(context: BuildContext) -> View
+    local icon = self.icon
+    local detail = self.detail
+    local column = VStack(
+      alignment: StackAlignment.Center,
+      sizing: StackSize.Fit,
+      spacing: Metrics.tight
+    ) do
+      if icon != nil then
+        Icon(icon!, size: 36.0, color: SystemLook.faintText)
+        Spacer().frame(height: Metrics.tight)
+      end
+      Text(self.title).font(Metrics.heading).foregroundStyle(SystemLook.dimText).multilineTextAlignment(
+        TextAlign.Center
+      )
+      if detail != "" then
+        Text(detail).font(Metrics.detail).foregroundStyle(SystemLook.faintText).multilineTextAlignment(
+          TextAlign.Center
+        ).lineLimit(3)
+      end
+    end
+    return column.padding(Metrics.section).centered()
+  end
+end

@@ -292,7 +292,7 @@ export class Wallpaper extends SingleChildView
     Graphics.setCanvas(edges)
     Graphics.clear(0.0, 0.0, 0.0, 0.0)
 
-    local dark = Color(0.0, 0.0, 0.0, Palette.vignette)
+    local dark = Palette.black(Palette.vignette)
     local clear = dark.withAlpha(0.0)
     local half = dark.withAlpha(Palette.vignette * 0.4)
     local fade = Gradient.stops({clear, clear, half, dark})

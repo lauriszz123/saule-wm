@@ -29,7 +29,7 @@ from StatusPanel import StatusPanel
 from Pull import Pull
 from AppIcon import AppIcon
 from StatusBar import StatusBar
-from Pressable import Pressable
+from "systemui" import Hairline, Metrics, Pressable
 from ControlCards import ControlCards
 from SwipeAway import SwipeAway
 from NoticeStack import NoticeStack
@@ -61,7 +61,7 @@ class LevelFill extends View
     if Palette.dark then
       Palette.tabletField.apply()
     else
-      Graphics.setColor(0.50, 0.50, 0.54, 0.50)
+      Palette.levelTrack.apply()
     end
     Graphics.rectangle("fill", x, y, w, h, r)
     if not self.there then
@@ -70,7 +70,7 @@ class LevelFill extends View
     local up = h * Math.clamp(self.share, 0.0, 1.0)
     Graphics.push("all")
     Graphics.intersectScissor(x, y + h - up, w, up)
-    Graphics.setColor(1.0, 1.0, 1.0, 0.92)
+    Palette.moduleLit.apply()
     Graphics.rectangle("fill", x, y, w, h, r)
     Graphics.pop()
   end
@@ -121,7 +121,7 @@ class LevelModule extends View
     if not self.there then
       ink = Palette.text.withAlpha(0.35)
     elseif share > 0.2 then
-      ink = Color(0.32, 0.32, 0.36)
+      ink = Palette.moduleInk
     end
     local glyph = StatusGlyph(self.kind, self.glyphLevel, ink).frame(width: 28.0, height: 26.0)
     local face = ZStack(children: {
@@ -380,14 +380,14 @@ export class TabletPanel extends View
       Table.insert(column, Text("No Notifications").font(17.0).foregroundStyle(Palette.dimText).centered())
     else
       local clearAll = GestureArea(
-        child: Text("Clear All").font(15.0).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 10.0)),
+        child: Text("Clear All").font(Metrics.heading).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 10.0)),
         onTap: fn()
           opened.set("")
           session.clearHistory(0)
         end
       )
       Table.insert(column, HStack(alignment: StackAlignment.Center, children: {
-        Text("Notifications", style: TextStyle(Palette.text, 20.0, Palette.boldFace())),
+        Text("Notifications", style: TextStyle(Palette.text, Metrics.title, Palette.boldFace())),
         Spacer().expanded(),
         clearAll,
       }))
@@ -530,12 +530,12 @@ export class TabletPanel extends View
     local turning = Rotation.locked
     local saving = Power.saving == "always" or (Power.saving == "battery" and System.battery and not System.charging)
     local second: table<View> = {
-      TabletPanel.lit("rotationLock", turning, Color(1.0, 0.27, 0.23), fn()
+      TabletPanel.lit("rotationLock", turning, Palette.red, fn()
         Rotation.locked = not turning
         session.lookChanged = true
         session.refresh()
       end),
-      TabletPanel.lit("lowPower", saving, Color(1.0, 0.80, 0.0), fn()
+      TabletPanel.lit("lowPower", saving, Palette.yellow, fn()
         if saving then
           Power.saving = "never"
         else
@@ -549,7 +549,7 @@ export class TabletPanel extends View
         session.dismissPanel()
         session.pressPower()
       end),
-      TabletPanel.lit("appearance", dark, Color(0.0, 0.0, 0.0), fn()
+      TabletPanel.lit("appearance", dark, Palette.black(), fn()
         TabletPanel.turnDark(session)
       end),
     }
@@ -665,7 +665,7 @@ export class TabletPanel extends View
     if muted then
       kind = "muted"
     end
-    return TabletPanel.roundHeld(kind, 3, muted, Color(1.0, 0.27, 0.23), System.there and System.card, fn()
+    return TabletPanel.roundHeld(kind, 3, muted, Palette.red, System.there and System.card, fn()
       System.setMuted(not muted)
       session.refresh()
     end, held)
@@ -673,7 +673,7 @@ export class TabletPanel extends View
 
   static fn moonRound(session: Session, held: Action?) -> View
     local quiet = Session.doNotDisturb
-    return TabletPanel.roundHeld("moon", 0, quiet, Color(0.37, 0.36, 0.90), true, fn()
+    return TabletPanel.roundHeld("moon", 0, quiet, Palette.indigo, true, fn()
       Session.doNotDisturb = not quiet
       -- Saved with the other settings.
       session.lookChanged = true
@@ -772,7 +772,7 @@ export class TabletPanel extends View
       Text(title, style: TextStyle(Palette.text, 17.0, Palette.boldFace())).lineLimit(1)
       Text(said).font(14.0).foregroundStyle(Palette.dimText).lineLimit(1)
     end
-    local label = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+    local label = HStack(alignment: StackAlignment.Center, spacing: Metrics.near) do
       words.expanded()
       if more then
         StatusGlyph("chevron", 0, Palette.dimText).frame(width: 14.0, height: 18.0)
@@ -802,7 +802,7 @@ export class TabletPanel extends View
       if back != nil then
         show(back!)
       end
-      Text(title, style: TextStyle(Palette.text, 20.0, Palette.boldFace())).lineLimit(1).expanded()
+      Text(title, style: TextStyle(Palette.text, Metrics.title, Palette.boldFace())).lineLimit(1).expanded()
       if switch != nil then
         show(switch!)
       end
@@ -823,7 +823,7 @@ export class TabletPanel extends View
 
   -- A thin line between a card's parts.
   static fn rule() -> View
-    return Spacer().frame(height: 1.0).background(Palette.text.withAlpha(0.12), 0.0)
+    return Hairline(colour: Palette.text.withAlpha(0.12))
   end
 
   -- Wi-Fi: its switch, and the networks in range to join one.
@@ -901,7 +901,7 @@ export class TabletPanel extends View
     end
     return VStack(alignment: StackAlignment.Fill, spacing: 10.0) do
       show(TabletPanel.heading(session, "Bluetooth", switch))
-      VStack(alignment: StackAlignment.Fill, spacing: 4.0, children: rows).clipped().expanded()
+      VStack(alignment: StackAlignment.Fill, spacing: Metrics.tight, children: rows).clipped().expanded()
       show(TabletPanel.rule())
       show(TabletPanel.settingsRow(session, "Bluetooth Settings", "Bluetooth"))
     end
@@ -1039,7 +1039,7 @@ export class TabletPanel extends View
     local fill = Palette.tabletField
     if on then
       ink = lit
-      fill = Color(1.0, 1.0, 1.0, 0.92)
+      fill = Palette.moduleLit
     end
     local face = StatusGlyph(kind, 2, ink).frame(width: 32.0, height: 32.0)
     local inner = face.centered().frame(width: TabletPanel.unit, height: TabletPanel.unit)
@@ -1061,19 +1061,15 @@ export class TabletPanel extends View
   static fn roundHeld(kind: string, level: integer, on: boolean, lit: Color, there: boolean, tapped: Action, held: Action?) -> View
     -- Off, a disc of the glass's opposite, faint; on, the colour lit
     -- with white on it.
-    local shade = Color(1.0, 1.0, 1.0)
-    if not Palette.dark then
-      shade = Color(0.0, 0.0, 0.0)
-    end
-    local fill = shade.withAlpha(0.14)
+    local fill = Palette.onGlass(0.14)
     local ink = Palette.text
     if on then
       fill = lit
-      ink = Color(1.0, 1.0, 1.0)
+      ink = Palette.white()
     end
     if not there then
       ink = Palette.text.withAlpha(0.35)
-      fill = shade.withAlpha(0.06)
+      fill = Palette.onGlass(0.06)
     end
     local glyph = StatusGlyph(kind, level, ink).frame(width: 26.0, height: 24.0).centered()
     local disc = glyph.frame(width: 52.0, height: 52.0).background(fill, 26.0)

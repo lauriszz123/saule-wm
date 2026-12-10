@@ -2,6 +2,7 @@
 
 from uikit import Color
 from "wmapi" import Fonts, Presets, Rgba, SystemLook
+from "systemui" import Pace
 
 export class Palette
   -- The accent and the wallpaper, by name (see wmapi's `Presets`): what
@@ -27,6 +28,61 @@ export class Palette
   -- Nothing at all: for a background or border a view must not draw.
   static clear: Color = Color(0.0, 0.0, 0.0, 0.0)
 
+  -- The system's own colours, the same in every theme: what lights a
+  -- round button of Control Centre, says a battery is charging, and
+  -- marks what can't be undone.
+  static red: Color = Color(1.0, 0.27, 0.23)
+  static yellow: Color = Color(1.0, 0.80, 0.0)
+  static green: Color = Color(0.30, 0.82, 0.40)
+  static indigo: Color = Color(0.37, 0.36, 0.90)
+
+  -- White and black, solid or as faint as `alpha`: a picture drawn
+  -- untinted, a shade over the screen, the ink on a lit button.
+  static fn white(alpha: float = 1.0) -> Color
+    return Color(1.0, 1.0, 1.0, alpha)
+  end
+
+  static fn black(alpha: float = 1.0) -> Color
+    return Color(0.0, 0.0, 0.0, alpha)
+  end
+
+  -- White washed over a picture (the wallpaper, the lock screen, the
+  -- screen behind the switcher): a field, a pill or a track on it,
+  -- faint, as it is, and firm.
+  static washFaint: Color = Color(1.0, 1.0, 1.0, 0.10)
+  static wash: Color = Color(1.0, 1.0, 1.0, 0.16)
+  static washFirm: Color = Color(1.0, 1.0, 1.0, 0.22)
+
+  -- A line on the glass: between a menu's groups, a list's rows, the
+  -- launcher's field and what it found (see systemui's `Hairline`).
+  static fn rule() -> Color
+    return Palette.launcherOutline
+  end
+
+  -- A pill on a panel's glass that is not lit: the glass's opposite,
+  -- faint (white on dark glass, black on light).
+  static fn onGlass(alpha: float) -> Color
+    if Palette.dark then
+      return Palette.white(alpha)
+    end
+    return Palette.black(alpha)
+  end
+
+  -- Control Centre: a card opened over its modules, nearly solid so the
+  -- dimmed modules do not show through; a button lit (white), and the
+  -- ink on it; a level's track in the light, where the glass's is too
+  -- faint on the dimmed screen.
+  static fn moduleCard() -> Color
+    if Palette.dark then
+      return Color(0.15, 0.15, 0.17, 0.96)
+    end
+    return Color(0.96, 0.96, 0.97, 0.96)
+  end
+
+  static moduleLit: Color = Color(1.0, 1.0, 1.0, 0.92)
+  static moduleInk: Color = Color(0.32, 0.32, 0.36)
+  static levelTrack: Color = Color(0.50, 0.50, 0.54, 0.50)
+
   -- A workspace's button in the bar when it isn't the one on screen.
   static workspace: Color = Color(1.0, 1.0, 1.0, 0.16)
 
@@ -50,6 +106,8 @@ export class Palette
   static minimiseButton: Color = Color(1.0, 0.74, 0.18)
   static zoomButton: Color = Color(0.16, 0.79, 0.25)
   static idleButton: Color = Color(1.0, 1.0, 1.0, 0.22)
+  -- The aqua theme's bead where it is not lit: a glossy grey.
+  static gelIdle: Color = Color(0.70, 0.71, 0.74)
   static buttonSize: float = 12.0
 
   -- How high the band of lines across a retro title bar is, which its
@@ -184,10 +242,6 @@ export class Palette
     Palette.accent = Palette.colour(preset.colours[1])
     Palette.focusOutline = Palette.accent
   end
-
-  -- Settings' "Reduce motion": windows and menus appear, go and move
-  -- without moving there (see `WindowMotion`, `Transition`).
-  static reduceMotion: boolean = false
 
   -- Settings' "Reduce transparency": the bar, the Dock and every panel
   -- solid, not frosted glass: no blur, and tints that cover. What each
@@ -415,17 +469,11 @@ export class Palette
   static shadows: boolean = true
   static shadowReach: float = 1.0
 
-  -- How long every motion takes, as a share of its own length: 1.5
-  -- slower, 0.6 faster.
-  static motionPace: float = 1.0
-
-  -- How long a motion of `seconds` takes: at the pace chosen, or
-  -- (reduced) next to nothing, so that it is over at once.
+  -- How long a motion of `seconds` takes: at the pace chosen, or, with
+  -- motion reduced, next to nothing, so that it is over at once. The
+  -- same for the window manager as for every app: systemui's `Pace`.
   static fn motion(seconds: float) -> float
-    if Palette.reduceMotion then
-      return 0.001
-    end
-    return seconds * Palette.motionPace
+    return Pace.of(seconds)
   end
 
   -- Use the wallpaper called `name`, of any kind. `Wallpaper` sees the

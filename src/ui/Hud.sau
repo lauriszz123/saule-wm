@@ -14,6 +14,7 @@
 from uikit import *
 from wm import Layouts, Session, System
 from Palette import Palette
+from "systemui" import Metrics
 from StatusGlyph import StatusGlyph
 from StatusItems import StatusItems
 from SunLogo import SunLogo
@@ -27,9 +28,8 @@ export class Hud extends View
   -- How far up from the bottom of the screen it stands.
   static rise: float = 90.0
 
-  -- The bar's own height, and the part of it not filled.
+  -- The bar's own height; the part of it not filled is `Palette.washFirm`.
   static bar: float = 6.0
-  static empty: Color = Color(1.0, 1.0, 1.0, 0.22)
 
   fn init(session: Session, key: string? = nil)
     self.super(key)
@@ -100,9 +100,9 @@ export class Hud extends View
     local rest = Spacer().frame(width: whole * (1.0 - share), height: Hud.bar)
     local bar = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit) do
       filled.background(Palette.text, Hud.bar / 2.0)
-      rest.background(Hud.empty, Hud.bar / 2.0)
+      rest.background(Palette.washFirm, Hud.bar / 2.0)
     end
-    return HStack(alignment: StackAlignment.Center, spacing: 12.0) do
+    return HStack(alignment: StackAlignment.Center, spacing: Metrics.apart) do
       show(picture)
       show(bar)
     end

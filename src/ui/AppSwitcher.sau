@@ -557,7 +557,7 @@ export class AppSwitcher extends View
     local backdrop = ZStack(children: {
       fill(Motion(child: Wallpaper(child: Spacer()), opacity: clear)),
       fill(Motion(child: Wallpaper(frosted: true, child: Spacer()), opacity: frosting)),
-      fill(Motion(child: Spacer().background(Color(0.0, 0.0, 0.0, shade)), opacity: frosting)),
+      fill(Motion(child: Spacer().background(Palette.black(shade)), opacity: frosting)),
     })
 
     -- A swipe across anywhere scrolls; a tap where there is no card goes

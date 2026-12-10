@@ -51,7 +51,7 @@ export class ShotOverlay extends View
     local h = el.size.height
     local px = (scratch.px as float?) ?? -1.0
     local py = (scratch.py as float?) ?? -1.0
-    local shade = Color(0.0, 0.0, 0.0, 0.28)
+    local shade = Palette.black(0.28)
 
     if session.shooting == "window" then
       shade.apply()

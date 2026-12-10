@@ -440,8 +440,13 @@ export class Desktop extends View
     if session.tabletDevice() then
       Table.insert(layers, Desktop.cover(GamePad(session, key: "gamePad"), "pad"))
     end
+    -- The Dock that hides, over the windows; under its icons jumping.
+    if session.dock and Dock.autohide then
+      Table.insert(layers, Desktop.cover(DockReveal(session), "dock"))
+    end
     -- A tablet's app zooming out of its icon, or back into it; a
-    -- computer's Dock icons bouncing while their apps start.
+    -- computer's Dock icons jumping (pressed, or while their apps
+    -- start), over the Dock, so a jump is not drawn behind its glass.
     if session.tablet() then
       Table.insert(layers, Desktop.cover(AppZoom(session, key: "appZoom"), "appZoom"))
     else
@@ -450,9 +455,6 @@ export class Desktop extends View
     -- A tablet's app in Slide Over, over the others.
     if session.tablet() and full != nil and not full!.fullscreen and session.slideOver != nil then
       Table.insert(layers, Desktop.cover(SlideOver(session, key: "slideOver"), "slideOver"))
-    end
-    if session.dock and Dock.autohide then
-      Table.insert(layers, Desktop.cover(DockReveal(session), "dock"))
     end
     -- Mission Control, over the windows and the Dock, under the bar's
     -- menus and banners.

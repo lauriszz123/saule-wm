@@ -20,6 +20,7 @@ from AppIcon import AppIcon
 from Transition import Transition
 from Pinstripes import Pinstripes
 from DockApp import DockApp
+from "systemui" import Pace
 
 export class Dock extends View
   session: Session
@@ -369,7 +370,7 @@ export class DockGap extends SingleChildView
   before: boolean
 
   -- How long it takes to open or close (seconds).
-  static time: float = 0.25
+  static time: float = Pace.arrive
 
   fn init(session: Session, child: View, before: boolean, key: string? = nil)
     self.super(child, key)
@@ -396,8 +397,8 @@ export class DockGap extends SingleChildView
       end
       return
     end
-    local step = Math.min(dt, 1.0 / 30.0) / (DockGap.time * Palette.motionPace)
-    if Palette.reduceMotion then
+    local step = Math.min(dt, 1.0 / 30.0) / (DockGap.time * Pace.pace())
+    if Pace.reduced() then
       step = 1.0
     end
     if to > at then

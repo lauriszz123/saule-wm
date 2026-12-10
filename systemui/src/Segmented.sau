@@ -1,0 +1,238 @@
+-- A segmented control: a few choices side by side on one track, the one
+-- in force raised on a thumb. What a Mac uses for two to five short
+-- choices: a window's views, a setting's few values.
+--
+--   Segmented(
+--     {"light", "dark"},
+--     {"Light", "Dark"},
+--     options.appearance,
+--     fn(choice: string) options.appearance = choice end
+--   )
+--
+-- Choosing another slides the thumb across to it (`Pace.change`), as
+-- far and as wide as the segment it goes to, rather than one lighting as
+-- the other goes out; under the pointer a segment's word brightens.
+
+import shine
+from uikit import *
+from "wmapi" import SystemLook
+from Pace import Pace
+
+export class Segmented extends View
+  -- What each choice is, what it is called, and the one in force.
+  values: table<string>
+  titles: table<string>
+  chosen: string
+  onChosen: ValueChanged<string>
+
+  -- How big the words are.
+  size: float
+
+  fn init(
+    values: table<string>,
+    titles: table<string>,
+    chosen: string,
+    onChosen: ValueChanged<string>,
+    size: float = 12.0,
+    key: string? = nil
+  )
+    self.super(key)
+    self.values = values
+    self.titles = titles
+    self.chosen = chosen
+    self.onChosen = onChosen
+    self.size = size
+  end
+
+  fn body(context: BuildContext) -> View
+    local parts: table<View> = {}
+    local at = 0
+    for i = 1, #self.values do
+      local value = self.values[i]!
+      local title = self.titles[i] ?? value
+      local choose = self.onChosen
+      if value == self.chosen then
+        at = i
+      end
+      Table.insert(parts, SegmentLabel(title, value == self.chosen, fn()
+        choose(value)
+      end, self.size, key: value))
+    end
+    -- As wide as its segments, wherever it is put: a track stretched past
+    -- them reads as empty choices.
+    local row = HStack(
+      alignment: StackAlignment.Center,
+      sizing: StackSize.Fit,
+      spacing: 2.0,
+      children: parts
+    )
+    local track = SegmentThumb(row, at)
+    return track.padding(2.0).background(
+      SystemLook.button,
+      SystemLook.corner(7.0)
+    )
+  end
+
+  -- The thumb: in dark, a lighter grey than the track; in light, white
+  -- and outlined, raised off a grey track as a Mac's is.
+  static fn thumb() -> Color
+    if SystemLook.light then
+      return SystemLook.page
+    end
+    return SystemLook.buttonOn
+  end
+end
+
+-- One segment's word, brighter under the pointer.
+class SegmentLabel extends View
+  title: string
+  chosen: boolean
+  onTap: Action
+  size: float
+
+  fn init(
+    title: string,
+    chosen: boolean,
+    onTap: Action,
+    size: float,
+    key: string? = nil
+  )
+    self.super(key)
+    self.title = title
+    self.chosen = chosen
+    self.onTap = onTap
+    self.size = size
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local hover = motionOn(
+      el.data.scratch,
+      "hover",
+      el.data.hovered == true,
+      Pace.of(Pace.touch)
+    )
+    if hover.step(dt) then
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local data: ElementData = context.data()
+    local hoverAt = motionOn(
+      data.scratch,
+      "hover",
+      data.hovered == true,
+      Pace.of(Pace.touch)
+    ).value
+    local ink = SystemLook.dimText.lerp(SystemLook.text, 0.6 * hoverAt)
+    if self.chosen then
+      ink = SystemLook.text
+    end
+    local label = Text(self.title).font(self.size).foregroundStyle(ink).lineLimit(
+      1
+    )
+    local inset = EdgeInsets.symmetric(horizontal: 12.0, vertical: 4.0)
+    return GestureArea(
+      child: label.padding(insets: inset),
+      onTap: self.onTap,
+      onHover: fn(inside: boolean)
+        data.hovered = inside
+        context.markNeedsBuild()
+      end
+    )
+  end
+end
+
+-- The row of segments, with the thumb drawn under the one at `at` (none
+-- for 0). Where the segment is is known only once the row is laid out,
+-- so the thumb is worked out as it is drawn: a segment other than the
+-- one it was under starts it sliding from where it is now.
+class SegmentThumb extends SingleChildView
+  at: integer
+
+  fn init(child: View, at: integer, key: string? = nil)
+    self.super(child, key)
+    self.at = at
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag = el.data.scratch
+    if bag.sliding == true then
+      bag.slid = ((bag.slid as float?) ?? 0.0) + Math.min(dt, 0.05)
+      el.markNeedsPaint()
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local row = el.childAt(1)
+    local segment: Element? = nil
+    if row != nil and self.at > 0 then
+      segment = row!.childAt(self.at)
+    end
+    if row == nil or segment == nil then
+      el.paintChildren(x, y)
+      return
+    end
+    local bag = el.data.scratch
+    local toX = row!.offset.dx + segment!.offset.dx
+    local toY = row!.offset.dy + segment!.offset.dy
+    local toW = segment!.size.width
+    local h = segment!.size.height
+
+    -- Where it was going, and where it is now.
+    local goalX = bag.goalX as float?
+    local goalW = bag.goalW as float?
+    local nowX = (bag.nowX as float?) ?? toX
+    local nowW = (bag.nowW as float?) ?? toW
+    if goalX == nil or goalW == nil then
+      -- The first time it is drawn it is simply there.
+      bag.fromX = toX
+      bag.fromW = toW
+      bag.goalX = toX
+      bag.goalW = toW
+    elseif goalX! != toX or goalW! != toW then
+      bag.fromX = nowX
+      bag.fromW = nowW
+      bag.goalX = toX
+      bag.goalW = toW
+      bag.slid = 0.0
+      bag.sliding = true
+      Repaint.request()
+    end
+
+    local fromX = (bag.fromX as float?) ?? toX
+    local fromW = (bag.fromW as float?) ?? toW
+    local share = 1.0
+    if bag.sliding == true then
+      share = ((bag.slid as float?) ?? 0.0) / Pace.of(Pace.change)
+      if share >= 1.0 then
+        share = 1.0
+        bag.sliding = false
+      end
+    end
+    local eased = Pace.settle(share)
+    local tx = fromX + (toX - fromX) * eased
+    local tw = fromW + (toW - fromW) * eased
+    bag.nowX = tx
+    bag.nowW = tw
+
+    local radius = SystemLook.corner(5.0)
+    local fill = Segmented.thumb()
+    Graphics.setColor(fill.r, fill.g, fill.b, fill.a)
+    Graphics.rectangle("fill", x + tx, y + toY, tw, h, radius)
+    if SystemLook.light then
+      local edge = SystemLook.edge
+      Graphics.setColor(edge.r, edge.g, edge.b, edge.a)
+      Graphics.rectangle("line", x + tx, y + toY, tw, h, radius)
+    end
+    el.paintChildren(x, y)
+  end
+end

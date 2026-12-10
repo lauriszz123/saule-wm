@@ -24,6 +24,7 @@ from Palette import Palette
 from Dock import Dock
 from Wallpaper import Wallpaper
 from WindowPicture import WindowPicture
+from "systemui" import Pace
 
 export class MissionControl extends View
   session: Session
@@ -60,7 +61,7 @@ export class MissionControl extends View
       return
     end
     local step = dt / MissionControl.duration
-    if Palette.reduceMotion then
+    if Pace.reduced() then
       step = 1.0
     end
     if target > at then
@@ -133,7 +134,7 @@ export class MissionControl extends View
       child: Spacer(),
       blur: Palette.launcherBlur * e,
       saturation: Palette.glassSaturation,
-      tint: Color(0.0, 0.0, 0.0, 0.38 * e)
+      tint: Palette.black(0.38 * e)
     )
     -- The wallpaper under the glass: the windows themselves are hidden
     -- (their pictures are what fly), so it reads the same where the
@@ -238,7 +239,7 @@ export class MissionControl extends View
           end
         end
         local thumb = Clip(child: ZStack(children: inside)).frame(width: MissionControl.thumbW, height: MissionControl.thumbH)
-        local ring = Color(1.0, 1.0, 1.0, 0.25)
+        local ring = Palette.washFirm
         if shown then
           ring = Palette.accent
         end
@@ -258,7 +259,7 @@ export class MissionControl extends View
       local plus = Text("+").font(26.0).foregroundStyle(Palette.text)
         .centered()
         .frame(width: 54.0, height: MissionControl.thumbH)
-        .background(Color(1.0, 1.0, 1.0, 0.14), radius: 8.0)
+        .background(Palette.wash, radius: 8.0)
       local number = next
       Table.insert(items, GestureArea(child: plus, onTap: fn()
         session.closeMission()
@@ -295,7 +296,7 @@ class MissionWindow extends View
     if lit then
       local label = Text(name, style: TextStyle(Palette.text, 13.0, Palette.boldFace()))
         .padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0))
-        .background(Color(0.0, 0.0, 0.0, 0.55), radius: 8.0)
+        .background(Palette.black(0.55), radius: 8.0)
       Table.insert(self.parts, label)
     end
   end

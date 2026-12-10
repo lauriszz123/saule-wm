@@ -25,6 +25,7 @@ from uikit import *
 -- `Program` too: the list holds them, and their fields need the type.
 from wm import Search, SearchHit, Session
 from Palette import Palette
+from "systemui" import Hairline, Metrics
 from LauncherRow import LauncherRow
 from SearchGlyph import SearchGlyph
 
@@ -101,7 +102,7 @@ export class LauncherView extends View
       end
     )
 
-    local search = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
+    local search = HStack(alignment: StackAlignment.Center, spacing: Metrics.apart) do
       SearchGlyph(Palette.dimText).frame(width: 22.0, height: 22.0)
       field.expanded()
     end
@@ -118,7 +119,7 @@ export class LauncherView extends View
       width = LauncherView.wide
       Table.insert(column, LauncherView.divider())
       local list = LauncherView.results(matches, index, typed, launch, LauncherView.rows)
-      local line = Spacer().frame(width: 1.0).background(Palette.launcherOutline)
+      local line = Hairline(vertical: true, colour: Palette.rule())
       local beside = HStack(alignment: StackAlignment.Fill) do
         list.frame(width: LauncherView.listWidth)
         line.padding(insets: EdgeInsets.symmetric(vertical: 12.0))
@@ -183,8 +184,7 @@ export class LauncherView extends View
 
   -- A hairline between the search bar and the list.
   static fn divider() -> View
-    local line = Spacer().frame(height: 1.0).background(Palette.launcherOutline)
-    return line.padding(insets: EdgeInsets.symmetric(horizontal: 16.0))
+    return Hairline(inset: Metrics.wide, colour: Palette.rule())
   end
 
   -- The apps that match, at most `Palette.launcherRows` of them: the ones
@@ -201,7 +201,7 @@ export class LauncherView extends View
 
     if count == 0 then
       local said = "No results for “" .. typed .. "”"
-      local none = Text(said).font(15.0).foregroundStyle(Palette.dimText)
+      local none = Text(said).font(Metrics.heading).foregroundStyle(Palette.dimText)
       Table.insert(rows, none.padding(insets: EdgeInsets.all(12.0)))
     end
 
@@ -233,7 +233,7 @@ export class LauncherView extends View
     Table.insert(parts, Spacer().frame(height: 10.0))
     local title = Text(hit.title, style: TextStyle(Palette.text, 17.0, Palette.boldFace()))
     Table.insert(parts, title.lineLimit(2).centered())
-    Table.insert(parts, Text(hit.detail).font(12.0).foregroundStyle(Palette.dimText).centered())
+    Table.insert(parts, Text(hit.detail).font(Metrics.detail).foregroundStyle(Palette.dimText).centered())
 
     local file = hit.file
     if file != nil then
@@ -250,7 +250,7 @@ export class LauncherView extends View
       -- The line it was found by, lit; then its first lines.
       if file!.line != "" then
         Table.insert(parts, Spacer().frame(height: 8.0))
-        local line = Text(file!.line).font(12.0).foregroundStyle(Palette.text).lineLimit(2)
+        local line = Text(file!.line).font(Metrics.detail).foregroundStyle(Palette.text).lineLimit(2)
         Table.insert(parts, line.padding(insets: EdgeInsets.symmetric(horizontal: 8.0, vertical: 5.0))
           .background(Palette.accent.withAlpha(0.35), 6.0)
           .padding(insets: EdgeInsets.symmetric(horizontal: 16.0)))
@@ -268,9 +268,9 @@ export class LauncherView extends View
   -- A sum, or a conversion: what was typed, and the answer large under
   -- it.
   static fn sum(hit: SearchHit) -> View
-    local asked = Text(hit.typed).font(15.0).foregroundStyle(Palette.dimText).lineLimit(2)
+    local asked = Text(hit.typed).font(Metrics.heading).foregroundStyle(Palette.dimText).lineLimit(2)
     local answer = Text(hit.title, style: TextStyle(Palette.text, 30.0, Palette.boldFace())).lineLimit(2)
-    local said = Text(hit.detail).font(12.0).foregroundStyle(Palette.dimText)
+    local said = Text(hit.detail).font(Metrics.detail).foregroundStyle(Palette.dimText)
     return VStack(alignment: StackAlignment.Center) do
       Spacer().expanded()
       show(asked.centered())
@@ -285,12 +285,12 @@ export class LauncherView extends View
   -- One thing said of a file: what, on the right of a middle line, and
   -- its value on the left of it, as a Mac's Get Info has them.
   static fn fact(name: string, value: string) -> View
-    return HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+    return HStack(alignment: StackAlignment.Center, spacing: Metrics.near) do
       HStack(alignment: StackAlignment.Center) do
         Spacer().expanded()
-        Text(name).font(12.0).foregroundStyle(Palette.dimText)
+        Text(name).font(Metrics.detail).foregroundStyle(Palette.dimText)
       end.frame(width: 110.0)
-      Text(value).font(12.0).foregroundStyle(Palette.text).lineLimit(1).expanded()
+      Text(value).font(Metrics.detail).foregroundStyle(Palette.text).lineLimit(1).expanded()
     end.padding(insets: EdgeInsets.symmetric(horizontal: 12.0))
   end
 end

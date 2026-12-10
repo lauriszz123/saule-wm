@@ -1,0 +1,27 @@
+-- systemui — the system's own interface, shared by the window manager
+-- and every app: how things move (`Pace`), how big they are (`Metrics`),
+-- and the pieces every window is made of in the desktop's look (wmapi's
+-- `SystemLook`): the bar across its top and its buttons, a sidebar's
+-- rows, groups of rows on a card (`Group`, `Row`), the segmented
+-- control, the search field, sheets and alerts, what is said where
+-- there is nothing, what comes and goes (`Appear`, `Presence`) and what
+-- a finger presses.
+--
+-- What only one app has stays in that app; what two have is the
+-- system's, and comes here.
+
+export from Pace import *
+export from Metrics import *
+export from Hairline import *
+export from Appear import *
+export from Pressable import *
+export from BarButton import *
+export from AppBar import *
+export from Segmented import *
+export from SearchField import *
+export from SourceRow import *
+export from EmptyState import *
+export from Group import *
+export from Row import *
+export from Sheet import *
+export from Alert import *

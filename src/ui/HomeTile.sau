@@ -13,7 +13,7 @@ from uikit import *
 from wm import Program, Session
 from Palette import Palette
 from AppIcon import AppIcon
-from Pressable import PressFace
+from "systemui" import Pace, PressFace
 from Glide import Glide
 from RemoveCross import RemoveCross
 
@@ -87,7 +87,7 @@ export class HomeTile extends View
     -- Carried, its place is empty: no cross.
     local crossed = self.place > 0 and self.session.homeEditing and self.finger.carried != String.lower(self.program.name)
     local iconLeft = x + (el.size.width - self.icon) / 2.0
-    if not self.session.homeEditing or Palette.reduceMotion then
+    if not self.session.homeEditing or Pace.reduced() then
       el.paintChildren(x, y)
       if crossed then
         RemoveCross.draw(iconLeft, y)
