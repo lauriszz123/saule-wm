@@ -65,22 +65,30 @@ export class GhostLayer extends View
   end
 
   -- A minimised window's picture on its way down into the Dock: it shrinks
-  -- toward the middle of the foot of the windows' area, fading at the end.
+  -- into its app's icon, fading at the end; where the Dock does not show
+  -- the icon, toward the middle of the foot of the windows' area.
   static fn toDock(ghost: Ghost, x: float, y: float, w: float, h: float, now: float, sized: boolean) -> nil
     local trip = Palette.motion(WindowMotion.leave) * Session.dockTrip
     local p = WindowMotion.eased((now - ghost.at) / trip)
     if p >= 1.0 then
       return
     end
-    local size = 1.0
-    if sized then
-      size = 1.0 - 0.88 * p
-    end
     -- From where it was to the foot, its middle going to the middle.
     local fromX = x + ghost.x
     local fromY = y + ghost.y
     local toX = x + w / 2.0 - ghost.width / 2.0
     local toY = y + h - ghost.height / 2.0
+    local least = 0.12
+    local icon = WindowMotion.dockIcon(ghost.app, ghost.width, ghost.height)
+    if icon != nil then
+      toX = icon![1] - ghost.width / 2.0
+      toY = icon![2] - ghost.height / 2.0
+      least = icon![3]
+    end
+    local size = 1.0
+    if sized then
+      size = 1.0 - (1.0 - least) * p
+    end
     local at = p
     if not sized then
       at = 0.0

@@ -141,6 +141,11 @@ export class Client
   -- that goes down into the Dock (see `Session.leavingDue`).
   minimising: boolean = false
 
+  -- The app (lower case) whose Dock icon it went into, minimised, and
+  -- comes back out of: an app's windows go into its icon, as a Mac's
+  -- can, not into a tile of their own.
+  dockApp: string = ""
+
   -- When it was last brought back out of the Dock, which it grows up out
   -- of (the ui's `WindowMotion`).
   restoredAt: float = -10.0
@@ -295,10 +300,12 @@ export class Ghost
   at: float
 
   -- A minimised window's picture, going down into the Dock rather than
-  -- fading where it was.
+  -- fading where it was: into the icon of `app` (lower case), where the
+  -- Dock shows it.
   toDock: boolean
+  app: string
 
-  fn init(image: Canvas, x: float, y: float, width: float, height: float, at: float, toDock: boolean = false)
+  fn init(image: Canvas, x: float, y: float, width: float, height: float, at: float, toDock: boolean = false, app: string = "")
     self.image = image
     self.x = x
     self.y = y
@@ -306,5 +313,6 @@ export class Ghost
     self.height = height
     self.at = at
     self.toDock = toDock
+    self.app = app
   end
 end

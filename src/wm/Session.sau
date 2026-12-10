@@ -1779,6 +1779,7 @@ export class Session
       return
     end
     window!.minimising = true
+    window!.dockApp = String.lower(self.appName(window!))
     window!.leftAt = Os.clock()
     self.appMenuOpen = false
     Session.log.debug("window minimised", {id: window!.id})
@@ -1940,11 +1941,26 @@ export class Session
       self.launch(program)
       return
     end
-    -- The one with the keyboard already: on to its next window.
-    local target = windows[1]
-    for i = 1, #windows do
-      if windows[i] == self.focused then
-        target = windows[i % #windows + 1]
+    -- Its windows on screen first, the one with the keyboard already
+    -- going on to the next; with none, the one minimised last comes back
+    -- out of the icon, as a Mac's does.
+    local open: table<Client> = {}
+    local away: Client? = nil
+    for client in windows do
+      if not client.minimised then
+        Table.insert(open, client)
+      elseif away == nil or client.leftAt > away!.leftAt then
+        away = client
+      end
+    end
+    if #open == 0 then
+      self.reveal(away ?? windows[1])
+      return
+    end
+    local target = open[1]
+    for i = 1, #open do
+      if open[i] == self.focused then
+        target = open[i % #open + 1]
       end
     end
     self.reveal(target)
@@ -2463,7 +2479,7 @@ export class Session
         if picture != nil then
           Table.insert(
             self.ghosts,
-            Ghost(picture!, client.seenX, client.seenY, client.seenW, client.seenH, now, toDock: true)
+            Ghost(picture!, client.seenX, client.seenY, client.seenW, client.seenH, now, toDock: true, app: client.dockApp)
           )
         end
         client.snapshot = nil

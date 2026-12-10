@@ -35,7 +35,7 @@ export class Dock extends View
   -- back) rather than a place of their own after the divider.
   static size: string = "medium"
   static autohide: boolean = false
-  static intoApp: boolean = false
+  static intoApp: boolean = true
 
   static fn configure(size: string, autohide: boolean, intoApp: boolean) -> nil
     Dock.size = size

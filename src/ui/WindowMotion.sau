@@ -31,6 +31,8 @@ from uikit import *
 from wm import Client, Session, Workspace
 from Transition import Transition
 from Palette import Palette
+from AppIcon import AppIcon
+from Dock import Dock
 from "systemui" import Pace
 
 export class WindowMotion extends View
@@ -211,7 +213,7 @@ export class WindowMotion extends View
     end
     local back = (now - client.restoredAt) / WindowMotion.backTrip()
     if back < 1.0 and not client.leaving and not client.minimising then
-      WindowMotion.fromDock(el, x, y, w, h, WindowMotion.eased(back), sized)
+      WindowMotion.fromDock(el, x, y, w, h, WindowMotion.eased(back), sized, app: client.dockApp)
       return
     end
     if t >= 1.0 then
@@ -238,14 +240,22 @@ export class WindowMotion extends View
   -- The window `p` (0 to 1) of the way up from the middle of the foot of
   -- the windows' area to where it is, growing as it comes; where nothing
   -- changes size, only fading in where it is.
-  static fn fromDock(el: Element, x: float, y: float, w: float, h: float, p: float, sized: boolean) -> nil
+  static fn fromDock(el: Element, x: float, y: float, w: float, h: float, p: float, sized: boolean, app: string = "") -> nil
     local image = WindowMotion.pictured(el, x, y, w, h, false)
     local fromX = WindowMotion.originX + WindowMotion.areaW / 2.0 - w / 2.0
     local fromY = WindowMotion.originY + WindowMotion.areaH - h / 2.0
+    local least = 0.12
+    -- Out of its app's icon, where the Dock shows it, from the icon's size.
+    local icon = WindowMotion.dockIcon(app, w, h)
+    if icon != nil then
+      fromX = icon![1] - w / 2.0
+      fromY = icon![2] - h / 2.0
+      least = icon![3]
+    end
     local at = p
     local size = 1.0
     if sized and WindowMotion.areaW > 0.0 then
-      size = 0.12 + 0.88 * p
+      size = least + (1.0 - least) * p
     else
       at = 1.0
     end
@@ -261,6 +271,23 @@ export class WindowMotion extends View
       1.0 - left * left,
       size
     )
+  end
+
+  -- The middle of the Dock icon of `app` (lower case), and how small a
+  -- `w` × `h` window is drawn to be the icon's size: what a window
+  -- minimised goes into and comes back out of. Nil where the Dock does
+  -- not show it (hidden, or the app not in it), or where minimised
+  -- windows have places of their own (`Dock.intoApp` off).
+  static fn dockIcon(app: string, w: float, h: float) -> table<float>?
+    if not Dock.intoApp or app == "" or w <= 0.0 or h <= 0.0 then
+      return nil
+    end
+    local place = AppIcon.at("dock:" .. app)
+    if place == nil then
+      return nil
+    end
+    local s = place![3]
+    return {place![1] + s / 2.0, place![2] + s / 2.0, Math.min(1.0, s / Math.max(w, h))}
   end
 
   -- The window drawn into an image, `margin` in from its edges: one kept
