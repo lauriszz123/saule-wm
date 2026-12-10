@@ -162,31 +162,12 @@ export class DockApp extends View
   -- their ends fainter still, as if the row went on.
   static mostDots: integer = 5
 
-  -- A dot for each of `windows`, side by side; with none, the room one
-  -- takes, so that the icons stay level. Three or fewer are all as
-  -- strong; more fade toward the ends.
+  -- A dot for each of `windows`, side by side (`DockDots`).
   static fn dots(windows: integer) -> View
-    if windows == 0 then
-      return Spacer().frame(width: 4.0, height: 4.0)
-    end
-    local count = Math.min(windows, DockApp.mostDots)
-    local fade = 0.0
-    if count > 3 then
-      fade = 0.7
-    end
-    if windows > DockApp.mostDots then
-      fade = 1.1
-    end
-    local middle = ((count + 1) as float) / 2.0
-    local half = (count as float) / 2.0
-    local row: table<View> = {}
-    for i = 1, count do
-      local off = Math.abs((i as float) - middle) / half
-      local strength = 1.0 - fade * off * off
-      local dot = Palette.text.withAlpha(Palette.text.a * strength)
-      Table.insert(row, Spacer().frame(width: 4.0, height: 4.0).background(dot, 2.0))
-    end
-    return HStack(alignment: StackAlignment.Center, spacing: 3.0, children: row)
+    return DockDots(windows).frame(
+      width: (DockDots.most as float) * DockDots.apart,
+      height: DockDots.size
+    )
   end
   static jumpOnce: table<string, boolean> = {}
   static jumpPhase: table<string, float> = {}
@@ -548,5 +529,124 @@ export class DockRaise extends SingleChildView
     if raised != nil then
       raised!()
     end
+  end
+end
+
+
+-- The dots under a Dock icon, one for each of its app's windows, up to
+-- `most`: three or fewer all as strong, more fainter toward the ends, and
+-- fainter still with more windows than there are dots. Each comes in
+-- growing at the end of the row and goes shrinking, the others sliding
+-- along to keep the row in the middle.
+export class DockDots extends View
+  windows: integer
+
+  static most: integer = 5
+  static size: float = 4.0
+  static apart: float = 7.0
+  -- How quickly each dot eases to where it is going, a share a second.
+  static ease: float = 14.0
+
+  fn init(windows: integer, key: string? = nil)
+    self.super(key)
+    self.windows = windows
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Where dot `i` of `count` goes, from the middle; how strong it is
+  -- there; and whether it is there at all.
+  static fn placeOf(i: integer, count: integer) -> float
+    return ((i as float) - ((Math.max(count, 1) + 1) as float) / 2.0) * DockDots.apart
+  end
+
+  static fn strengthOf(i: integer, count: integer, windows: integer) -> float
+    local fade = 0.0
+    if count > 3 then
+      fade = 0.7
+    end
+    if windows > DockDots.most then
+      fade = 1.1
+    end
+    local middle = ((count + 1) as float) / 2.0
+    local off = Math.abs((i as float) - middle) / ((count as float) / 2.0)
+    return 1.0 - fade * off * off
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local state = el.data.scratch
+    local count = Math.min(self.windows, DockDots.most)
+    local at = (state.at as table<float>?) ?? {}
+    local there = (state.there as table<float>?) ?? {}
+    local strong = (state.strong as table<float>?) ?? {}
+    local step = Math.min(1.0, dt * DockDots.ease)
+    if Pace.reduced() then
+      step = 1.0
+    end
+    local moved = false
+    for i = 1, DockDots.most do
+      -- Beyond the count, a dot goes where it would be next in the row.
+      local wantAt = DockDots.placeOf(i, count)
+      local wantThere = 0.0
+      local wantStrong = 0.0
+      if i <= count then
+        wantThere = 1.0
+        wantStrong = DockDots.strengthOf(i, count, self.windows)
+      end
+      -- New: from where the row ended, nothing yet.
+      local nowAt = at[i] ?? wantAt
+      local nowThere = there[i] ?? 0.0
+      local nowStrong = strong[i] ?? wantStrong
+      if nowThere < 0.01 and wantThere > 0.0 then
+        nowAt = DockDots.placeOf(i, Math.max(i - 1, 1))
+        if i == 1 then
+          nowAt = wantAt
+        end
+      end
+      local nextAt = nowAt + (wantAt - nowAt) * step
+      local nextThere = nowThere + (wantThere - nowThere) * step
+      local nextStrong = nowStrong + (wantStrong - nowStrong) * step
+      if Math.abs(nextAt - wantAt) < 0.01 then
+        nextAt = wantAt
+      end
+      if Math.abs(nextThere - wantThere) < 0.005 then
+        nextThere = wantThere
+      end
+      if Math.abs(nextStrong - wantStrong) < 0.005 then
+        nextStrong = wantStrong
+      end
+      if nextAt != (at[i] ?? -1000.0) or nextThere != (there[i] ?? -1.0) or nextStrong != (strong[i] ?? -1.0) then
+        moved = true
+      end
+      at[i] = nextAt
+      there[i] = nextThere
+      strong[i] = nextStrong
+    end
+    state.at = at
+    state.there = there
+    state.strong = strong
+    if moved then
+      el.markNeedsPaint()
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local state = el.data.scratch
+    local at = (state.at as table<float>?) ?? {}
+    local there = (state.there as table<float>?) ?? {}
+    local strong = (state.strong as table<float>?) ?? {}
+    local middle = x + el.size.width / 2.0
+    local cy = y + el.size.height / 2.0
+    local colour = Palette.text
+    for i = 1, DockDots.most do
+      local seen = there[i] ?? 0.0
+      if seen > 0.0 then
+        Graphics.setColor(colour.r, colour.g, colour.b, colour.a * (strong[i] ?? 1.0) * seen)
+        Graphics.circle("fill", middle + (at[i] ?? 0.0), cy, DockDots.size / 2.0 * seen)
+      end
+    end
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
   end
 end
