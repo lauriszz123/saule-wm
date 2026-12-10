@@ -25,6 +25,10 @@ export class Pointer
   static scrollSpeed: float = 1.0
   static natural: boolean = false
 
+  -- How much further the wheel scrolls turned fast, in percent (Shine's
+  -- `Mouse.setScrollAcceleration`): 0 not at all, 100 most.
+  static scrollAcceleration: float = 50.0
+
   -- The right button clicks: for a left hand.
   static swapped: boolean = false
 
@@ -76,7 +80,8 @@ export class Pointer
     natural: boolean,
     swapped: boolean,
     followsFocus: boolean,
-    acceleration: boolean = true
+    acceleration: boolean = true,
+    scrollAcceleration: float = 50.0
   ) -> nil
     Pointer.speed = Math.clamp(speed, 0.25, 3.0)
     Pointer.scrollSpeed = Math.clamp(scrollSpeed, 0.25, 3.0)
@@ -84,11 +89,13 @@ export class Pointer
     Pointer.swapped = swapped
     Pointer.followsFocus = followsFocus
     Pointer.acceleration = acceleration
+    Pointer.scrollAcceleration = Math.clamp(scrollAcceleration, 0.0, 100.0)
 
     Mouse.setPointerSpeed(Pointer.speed)
     Mouse.setScrollSpeed(Pointer.scrollSpeed)
     Mouse.setNaturalScrolling(Pointer.natural)
     Mouse.setButtonsSwapped(Pointer.swapped)
     Mouse.setAcceleration(Pointer.acceleration)
+    Mouse.setScrollAcceleration(Pointer.scrollAcceleration / 100.0)
   end
 end

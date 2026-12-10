@@ -112,6 +112,7 @@ export class Preferences
       "wallpaper = " .. options.wallpaper,
       "pointerSpeed = " .. tostring(options.pointerSpeed),
       "scrollSpeed = " .. tostring(options.scrollSpeed),
+      "scrollAcceleration = " .. tostring(options.scrollAcceleration),
       "naturalScrolling = " .. tostring(options.naturalScrolling),
       "primaryButton = " .. options.primaryButton,
       "trackpadSpeed = " .. tostring(options.trackpadSpeed),
@@ -233,6 +234,8 @@ export class Preferences
         options.pointerSpeed = (value as float?) ?? options.pointerSpeed
       case "scrollSpeed" then
         options.scrollSpeed = (value as float?) ?? options.scrollSpeed
+      case "scrollAcceleration" then
+        options.scrollAcceleration = (value as float?) ?? options.scrollAcceleration
       case "naturalScrolling" then
         options.naturalScrolling = value == "true"
       case "primaryButton" then

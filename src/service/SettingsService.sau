@@ -143,6 +143,7 @@ export class SettingsService implements WmSettings
     options.wallpaper = Palette.wallpaperName
     options.pointerSpeed = Pointer.speed
     options.scrollSpeed = Pointer.scrollSpeed
+    options.scrollAcceleration = Pointer.scrollAcceleration
     options.naturalScrolling = Pointer.natural
     options.primaryButton = "left"
     if Pointer.swapped then
@@ -302,7 +303,8 @@ export class SettingsService implements WmSettings
       options.naturalScrolling,
       options.primaryButton == "right",
       options.focusFollowsPointer,
-      options.pointerAcceleration
+      options.pointerAcceleration,
+      options.scrollAcceleration
     )
     Pointer.configureTrackpad(
       options.trackpadSpeed,

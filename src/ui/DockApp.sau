@@ -84,11 +84,9 @@ export class DockApp extends View
     local icon = AppIcon(self.program.name, place: "dock", visible: still)
       .frame(width: self.size, height: self.size)
       .opacity(seen)
-    -- Held, it darkens, as a Mac's does (an iPad's sinks a little too).
-    local shrink = 1.0
-    if session.tablet() then
-      shrink = 0.92
-    end
+    -- Held, it darkens and sinks in a little, staying in while it is
+    -- held, and comes back out on a spring when let go.
+    local shrink = 0.9
     local face = PressFace(icon, context.data().scratch, shrink, self.size * 0.23, flag: "down")
     -- Kept as a picture: jiggling, it is the picture turned each frame.
     local kept = VStack(alignment: StackAlignment.Center, spacing: 3.0) do
@@ -425,10 +423,14 @@ export class DockApp extends View
               end
               return true
             end
-            scratch.hadWindows = #session.windowsOf(self.program.name) > 0
-            -- A jump and back, to say it was pressed; starting, the
-            -- bounce carries on from it.
-            DockApp.jump(self.program.name)
+            local open = #session.windowsOf(self.program.name) > 0
+            scratch.hadWindows = open
+            -- Starting, a jump, which the bounce until its window comes
+            -- carries on from; to an app open already, no jump: pressed
+            -- in and let out is all a click to switch to it shows.
+            if not open or session.tablet() then
+              DockApp.jump(self.program.name)
+            end
             session.dockOpen(self.program, origin: "dock")
           end
           return true
