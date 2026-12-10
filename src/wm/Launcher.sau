@@ -333,6 +333,10 @@ export class Launcher
   -- Drop `request` where init takes requests: written beside and renamed
   -- over, so that it never reads half of one. False when it couldn't be.
   static fn send(request: string) -> boolean
+    -- Nested on a desktop there is no init to ask.
+    if Launcher.asking == nil then
+      return false
+    end
     -- Named so that they sort as they were sent: init takes the oldest
     -- first, and two made in the same instant by their names.
     Launcher.sent += 1
@@ -359,6 +363,9 @@ export class Launcher
       return
     end
     Launcher.readAt = now
+    if Launcher.asking == nil then
+      return
+    end
     local file = Io.open(Launcher.asking! .. "/apps", IoMode.Read)
     if file == nil then
       return
