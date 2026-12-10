@@ -37,7 +37,36 @@ export class Dock extends View
   static autohide: boolean = false
   static intoApp: boolean = true
 
+  -- When it was last set to hide or to stay (`autohide` changed), which
+  -- it slides down out of sight or up into its place for (`DockSlide`);
+  -- not as the window manager starts, already set.
+  static switchedAt: float = -10.0
+  static slide: float = 0.32
+  static local configured: boolean = false
+
+  -- Sliding, from a change of `autohide`.
+  static fn sliding() -> boolean
+    return Os.clock() - Dock.switchedAt < Pace.of(Dock.slide)
+  end
+
+  -- How far below its place it is drawn while it slides: going down out
+  -- of sight once set to hide, coming up into its place once set to stay.
+  static fn slidDown() -> float
+    local p = Math.clamp((Os.clock() - Dock.switchedAt) / Pace.of(Dock.slide), 0.0, 1.0)
+    local left = 1.0 - p
+    local eased = 1.0 - left * left * left
+    local away = Dock.height + 8.0
+    if Dock.autohide then
+      return eased * away
+    end
+    return (1.0 - eased) * away
+  end
+
   static fn configure(size: string, autohide: boolean, intoApp: boolean) -> nil
+    if Dock.configured and autohide != Dock.autohide then
+      Dock.switchedAt = Os.clock()
+    end
+    Dock.configured = true
     Dock.size = size
     Dock.icon = 46.0
     if size == "small" then
@@ -308,6 +337,48 @@ export class Dock extends View
       onTap: back,
       key: "window:" .. client.id
     )
+  end
+end
+
+-- The Dock sliding as it is set to hide or to stay (`Dock.sliding`): down
+-- out of sight, or up into its strip, which is kept empty for it until
+-- it is there. Built only while it slides.
+export class DockSlide extends View
+  session: Session
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local now = Dock.sliding()
+    if now != (el.data.scratch.sliding == true) then
+      el.data.scratch.sliding = now
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    if not Dock.sliding() or not Dock.shown(self.session) then
+      return Spacer()
+    end
+    local moving = Motion(child: Dock(self.session), dy: fn() -> float
+      return Dock.slidDown()
+    end, opacity: fn() -> float
+      if Dock.sliding() then
+        return 1.0
+      end
+      return 0.0
+    end)
+    return VStack(alignment: StackAlignment.Fill) do
+      Spacer()
+      moving.frame(height: Dock.height)
+    end
   end
 end
 

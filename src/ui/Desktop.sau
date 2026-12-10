@@ -27,7 +27,7 @@ from SetupAssistant import SetupAssistant
 from StatusPanel import StatusPanel
 from Hud import Hud
 from Dimmer import Dimmer
-from Dock import Dock, DockReveal
+from Dock import Dock, DockReveal, DockSlide
 from Covering import Covering
 from HomeGrid import HomeGrid, Carried
 from KeyboardSlide import KeyboardSlide
@@ -393,7 +393,14 @@ export class Desktop extends View
       if session.tabletDevice() and TouchInput.showsKeyboard(session) and session.keyboardUp then
         Spacer().frame(height: KeyboardSlide.height())
       elseif session.dock and not Dock.autohide and Dock.shown(session) then
-        Memo(stamp: Dock.stamp(session), child: Dock(session), key: "dock").frame(height: Dock.height)
+        -- Its strip empty while it slides up into it (`DockSlide`).
+        local kept = Memo(stamp: Dock.stamp(session), child: Dock(session), key: "dock")
+        Motion(child: kept, opacity: fn() -> float
+          if Dock.sliding() then
+            return 0.0
+          end
+          return 1.0
+        end).frame(height: Dock.height)
       end
     end
     -- A window that asked for the whole screen has it: no bar, no Dock,
@@ -444,6 +451,10 @@ export class Desktop extends View
     -- The Dock that hides, over the windows; under its icons jumping.
     if session.dock and Dock.autohide then
       Table.insert(layers, Desktop.cover(DockReveal(session), "dock"))
+    end
+    -- And sliding as it is set to hide or to stay.
+    if session.dock and not session.tablet() then
+      Table.insert(layers, Desktop.cover(DockSlide(session, key: "dockSlide"), "dockSlide"))
     end
     -- A tablet's app zooming out of its icon, or back into it; a
     -- computer's Dock icons jumping (pressed, or while their apps
