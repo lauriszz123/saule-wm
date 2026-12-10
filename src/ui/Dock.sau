@@ -490,9 +490,19 @@ end
 
 -- The Dock when it hides (`Dock.autohide`): over the windows along the
 -- foot of the screen, coming as the pointer reaches the bottom edge and
--- going once it has left the Dock. Hidden, it is not there to click.
+-- going once it has left the Dock. It slides up from under the edge as
+-- it fades in, and back down as it fades out, as a Mac's does. Hidden,
+-- it is not there to click.
 export class DockReveal extends View
   session: Session
+
+  -- How long it takes to come, and to go (seconds).
+  static coming: float = 0.24
+  static going: float = 0.2
+
+  -- How far it is out, 0 (hidden) to 1, and whether it is wanted.
+  static at: float = 0.0
+  static revealed: boolean = false
 
   fn init(session: Session, key: string? = nil)
     self.super(key)
@@ -505,33 +515,68 @@ export class DockReveal extends View
   end
 
   -- Where the pointer is says whether it is wanted: at the very foot of
-  -- the screen to come, anywhere over it to stay.
+  -- the screen to come, anywhere over it to stay. Then it moves towards
+  -- that a step a frame, a thirtieth of a second at most.
   fn tick(el: Element, dt: float) -> nil
     local rawX, rawY = Mouse.getPos()
     local y = Display.toLogical(rawY)
     local foot = el.size.height
-    local shown = el.data.scratch.shown == true
-    local wanted = y >= foot - 2.0 or (shown and y >= foot - Dock.height - 6.0)
-    if wanted != shown then
-      el.data.scratch.shown = wanted
-      DockReveal.revealed = wanted
+    local wanted = y >= foot - 2.0 or (DockReveal.revealed and y >= foot - Dock.height - 6.0)
+    DockReveal.revealed = wanted
+    local to = 0.0
+    if wanted and Dock.shown(self.session) then
+      to = 1.0
     end
+    local at = DockReveal.at
+    if at == to then
+      return
+    end
+    local time = DockReveal.going
+    if to > at then
+      time = DockReveal.coming
+    end
+    local step = Math.min(dt, 1.0 / 30.0) / Pace.of(time)
+    if Pace.reduced() then
+      step = 1.0
+    end
+    local was = at
+    if to > at then
+      at = Math.min(to, at + step)
+    else
+      at = Math.max(to, at - step)
+    end
+    DockReveal.at = at
+    -- Built when it starts to come and once it has gone; in between it
+    -- only moves.
+    if was == 0.0 or at == 0.0 then
+      el.markNeedsBuild()
+    end
+    local m = Element.paintMargin
+    el.markMovedWithin(0.0, foot - Dock.height - m, el.size.width, foot + m, false)
+    Repaint.request()
   end
 
-  static revealed: boolean = false
+  -- Eased: quick to start, slowing into place.
+  static fn eased() -> float
+    local left = 1.0 - Math.clamp(DockReveal.at, 0.0, 1.0)
+    return 1.0 - left * left * left
+  end
 
   fn body(context: BuildContext) -> View
-    local session = self.session
-    local shown = fn() -> boolean
-      return DockReveal.revealed and Dock.shown(session)
+    if DockReveal.at <= 0.0 then
+      return Spacer()
     end
-    local content = fn() -> View
-      return Dock(session)
-    end
-    local sliding = Transition(shown, content, 0.16, 1.0).frame(height: Dock.height)
+    local moving = Motion(child: Dock(self.session), dy: fn() -> float
+      if Pace.reduced() then
+        return 0.0
+      end
+      return (1.0 - DockReveal.eased()) * Dock.height
+    end, opacity: fn() -> float
+      return DockReveal.eased()
+    end)
     return VStack(alignment: StackAlignment.Fill) do
       Spacer()
-      show(sliding)
+      moving.frame(height: Dock.height)
     end
   end
 end
