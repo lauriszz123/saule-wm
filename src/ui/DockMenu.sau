@@ -71,7 +71,7 @@ export class DockMenu extends View
         end, number: number))
       end
       if #windows > 0 then
-        Table.insert(items, DockMenu.separator(session, more: 3.0))
+        Table.insert(items, DockMenu.separator(session, bold: true))
       end
       local start = "Open"
       if #windows > 0 then
@@ -207,12 +207,19 @@ export class DockMenu extends View
     return GestureArea(child: row.padding(insets: inset).frame(height: DockMenu.tabletRow), onTap: chosen)
   end
 
-  -- `more` points more room above and below it: the one between an
-  -- app's windows and what can be done with it.
-  static fn separator(session: Session, more: float = 0.0) -> View
-    if not session.tablet() then
-      return SystemMenu.separator().padding(insets: EdgeInsets.symmetric(vertical: more))
+  -- `bold`: thicker, with a little more room round it, the one between
+  -- an app's windows and what can be done with it.
+  static fn separator(session: Session, bold: boolean = false) -> View
+    local thickness = 1.0
+    local more = 0.0
+    if bold then
+      thickness = 2.0
+      more = 2.0
     end
-    return Hairline(colour: Palette.rule()).padding(insets: EdgeInsets.symmetric(vertical: more))
+    if not session.tablet() then
+      return SystemMenu.separator(thickness: thickness).padding(insets: EdgeInsets.symmetric(vertical: more))
+    end
+    local line = Hairline(colour: Palette.rule(), thickness: thickness)
+    return line.padding(insets: EdgeInsets.symmetric(vertical: more))
   end
 end

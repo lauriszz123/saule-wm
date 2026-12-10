@@ -126,8 +126,8 @@ export class SystemMenu extends View
   end
 
   -- A hairline between groups of items.
-  static fn separator() -> View
-    local line = Hairline(inset: 10.0, colour: Palette.rule())
+  static fn separator(thickness: float = 1.0) -> View
+    local line = Hairline(inset: 10.0, colour: Palette.rule(), thickness: thickness)
     return line.padding(insets: EdgeInsets.symmetric(vertical: Metrics.tight))
   end
 end

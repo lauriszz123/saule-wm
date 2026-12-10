@@ -26,12 +26,17 @@ export class Hairline extends View
 
   colour: Color?
 
+  -- How thick, in points: a point, or more for a line that parts more
+  -- than the others do.
+  thickness: float
+
   fn init(
     vertical: boolean = false,
     faint: boolean = false,
     indent: float = 0.0,
     inset: float = 0.0,
     colour: Color? = nil,
+    thickness: float = 1.0,
     key: string? = nil
   )
     self.super(key)
@@ -40,6 +45,7 @@ export class Hairline extends View
     self.indent = indent
     self.inset = inset
     self.colour = colour
+    self.thickness = thickness
   end
 
   fn body(context: BuildContext) -> View
@@ -50,10 +56,10 @@ export class Hairline extends View
     colour = self.colour ?? colour
     local inset = self.inset
     if self.vertical then
-      local down = Spacer().frame(width: 1.0).background(colour)
+      local down = Spacer().frame(width: self.thickness).background(colour)
       return down.padding(insets: EdgeInsets.only(top: self.indent + inset, bottom: inset))
     end
-    local across = Spacer().frame(height: 1.0).background(colour)
+    local across = Spacer().frame(height: self.thickness).background(colour)
     return across.padding(insets: EdgeInsets.only(left: self.indent + inset, right: inset))
   end
 end
