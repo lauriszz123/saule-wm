@@ -6,8 +6,6 @@ import shine
 from uikit import *
 from AppIcon import AppIcon
 from DockApp import DockApp
-from Dock import Dock, DockLeft
-from "systemui" import Pace
 
 export class DockBounce extends View
   fn init(key: string? = nil)
@@ -28,20 +26,6 @@ export class DockBounce extends View
         break
       end
     end
-    -- Or an app's icon fading where it was in the Dock (`Dock.leaving`);
-    -- those faded let go.
-    local now = Os.clock()
-    local still: table<DockLeft> = {}
-    for left in Dock.leaving do
-      if now - left.at < Pace.of(Dock.leave) then
-        Table.insert(still, left)
-      end
-    end
-    if #still > 0 or #Dock.leaving > 0 then
-      any = true
-      Repaint.request()
-    end
-    Dock.leaving = still
     -- A frame each frame while one bounces, and one more as it lands.
     local was = (el.data.scratch.any as boolean?) ?? false
     if any or was then
@@ -55,16 +39,6 @@ export class DockBounce extends View
   end
 
   fn paint(el: Element, x: float, y: float) -> nil
-    local now = Os.clock()
-    for left in Dock.leaving do
-      local p = Math.clamp((now - left.at) / Pace.of(Dock.leave), 0.0, 1.0)
-      local s = left.size * (1.0 - 0.5 * p)
-      local cx = left.left + left.size / 2.0
-      local cy = left.top + left.size / 2.0
-      Graphics.setOpacity(1.0 - p)
-      AppIcon.draw(left.name, cx - s / 2.0, cy - s / 2.0, s)
-      Graphics.setOpacity(1.0)
-    end
     for name, _up in DockApp.bouncing do
       local up: float? = DockApp.bouncing[name]
       local place: table<float>? = AppIcon.at("dock:" .. String.lower(name))

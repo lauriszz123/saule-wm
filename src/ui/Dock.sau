@@ -37,30 +37,88 @@ export class Dock extends View
   static autohide: boolean = false
   static intoApp: boolean = true
 
-  -- The apps open but not kept here as the Dock was last built, by path,
-  -- and those that have just gone from it, fading where they were
-  -- (`DockBounce` draws them).
-  static local lastOpen: table<string, string> = {}
-  static leaving: table<DockLeft> = {}
-  static leave: float = 0.25
+  -- The slots shown so far, by name (an app's path, or "divider"): one
+  -- not among them opens as it comes (`DockSlot`), once the Dock has
+  -- been on screen a moment; not every slot of a Dock built again
+  -- (shown after hiding, or sliding).
+  static slotsSeen: table<string, boolean> = {}
+  static local firstBuilt: float = -1.0
 
-  -- An app open but not kept here gone since the Dock was last built
-  -- (its windows closed, not kept in the Dock instead): its icon fades
-  -- where it was, as the others close up.
-  static fn noteLeaving(session: Session, open: table<Program>) -> nil
-    local now: table<string, string> = {}
-    for program in open do
-      now[program.path] = program.name
+  static fn ready() -> boolean
+    if Dock.firstBuilt < 0.0 then
+      Dock.firstBuilt = Os.clock()
     end
-    for path, name in Dock.lastOpen do
-      if now[path] == nil and not session.inDock(String.lower(name)) then
-        local place = AppIcon.at("dock:" .. String.lower(name))
-        if place != nil then
-          Table.insert(Dock.leaving, DockLeft(name, place![1], place![2], place![3], Os.clock()))
+    return Os.clock() - Dock.firstBuilt > 1.0
+  end
+
+  -- The apps open but not kept here as the Dock was last built, and
+  -- where; and those gone since, their slots closing where they were.
+  static local lastOpen: table<Program> = {}
+  static leaving: table<DockLeft> = {}
+
+  static fn noteLeaving(session: Session, open: table<Program>) -> nil
+    local now: table<string, boolean> = {}
+    for program in open do
+      now[program.path] = true
+    end
+    -- Back before its slot had closed: it opens again from where it is.
+    local still: table<DockLeft> = {}
+    for left in Dock.leaving do
+      if now[left.program.path] != true then
+        Table.insert(still, left)
+      end
+    end
+    for i = 1, #Dock.lastOpen do
+      local program = Dock.lastOpen[i]
+      if now[program.path] != true and not session.inDock(String.lower(program.name)) then
+        local already = false
+        for left in still do
+          already = already or left.program.path == program.path
+        end
+        if not already then
+          Table.insert(still, DockLeft(program, i))
         end
       end
     end
-    Dock.lastOpen = now
+    Dock.leaving = still
+    Dock.lastOpen = open
+  end
+
+  -- `open` with those whose slots are still closing put back where they
+  -- were.
+  static fn withLeaving(open: table<Program>) -> table<DockEntry>
+    local out: table<DockEntry> = {}
+    for program in open do
+      Table.insert(out, DockEntry(program, false))
+    end
+    for left in Dock.leaving do
+      local at = Math.clamp(left.index, 1, #out + 1)
+      local next: table<DockEntry> = {}
+      for i = 1, #out do
+        if i == at then
+          Table.insert(next, DockEntry(left.program, true))
+        end
+        Table.insert(next, out[i])
+      end
+      if at == #out + 1 then
+        Table.insert(next, DockEntry(left.program, true))
+      end
+      out = next
+    end
+    return out
+  end
+
+  -- `path`'s slot closed: gone from the Dock for good, and new again
+  -- should it come back.
+  static fn closed(path: string) -> nil
+    local still: table<DockLeft> = {}
+    for left in Dock.leaving do
+      if left.program.path != path then
+        Table.insert(still, left)
+      end
+    end
+    Dock.leaving = still
+    Dock.slotsSeen[path] = nil
   end
 
   -- When it was last set to hide or to stay (`autohide` changed), which
@@ -234,6 +292,9 @@ export class Dock extends View
     for client in session.minimised() do
       Table.insert(parts, tostring(client.id) .. ":" .. client.title .. ":" .. session.appName(client))
     end
+    for left in Dock.leaving do
+      Table.insert(parts, "leaving:" .. left.program.path)
+    end
     return String.join(" ", parts)
   end
 
@@ -245,8 +306,8 @@ export class Dock extends View
     -- an iPad's recent apps: an app kept here and open is not there
     -- twice, its dot says it is open.
     local open = Dock.recents(session)
-    local size = Dock.iconNow(session)
     Dock.noteLeaving(session, open)
+    local size = Dock.iconNow(session)
     local place = 0
     -- Room opening for an icon carried over it from the home screen
     -- (`Session.dockOffer`): before the app kept at `dockGapAt`, or after
@@ -258,6 +319,17 @@ export class Dock extends View
       end
     end
     local gapAt = session.dockGapAt
+    -- Each in a slot of its own, which opens as it comes and closes as
+    -- it goes (`DockSlot`), with the room before it.
+    local slot = fn(view: View, name: string, leaving: boolean) -> View
+      local gap = 8.0
+      if #items == 0 then
+        gap = 0.0
+      end
+      local grows = Dock.ready() and Dock.slotsSeen[name] != true
+      Dock.slotsSeen[name] = true
+      return DockSlot(view, session, gap, grows, leaving: leaving, name: name, key: "slot:" .. name)
+    end
     for program in session.dockPrograms() do
       if session.inDock(String.lower(program.name)) then
         place += 1
@@ -267,31 +339,38 @@ export class Dock extends View
         elseif gapAt == kept + 1 and place == kept then
           app = DockGap(session, app, false, key: "gap")
         end
-        Table.insert(items, app)
+        Table.insert(items, slot(app, program.path, false))
       end
     end
-    if #open > 0 then
+    -- Those open and not kept here, with those just gone still closing
+    -- where they were.
+    local shown = Dock.withLeaving(open)
+    if #shown > 0 then
       if #items > 0 then
-        Table.insert(items, Dock.divider(size))
+        Table.insert(items, slot(Dock.divider(size), "divider", #open == 0))
       end
-      for program in open do
+      for entry in shown do
         place += 1
-        Table.insert(items, Dock.app(session, program, place, size))
+        Table.insert(items, slot(Dock.app(session, entry.program, place, size), entry.program.path, entry.leaving))
       end
+    else
+      Dock.slotsSeen["divider"] = nil
     end
 
     local kept = session.minimised()
     if #kept > 0 and not Dock.intoApp then
-      Table.insert(items, Dock.divider(Dock.icon))
+      Table.insert(items, Dock.divider(Dock.icon).padding(insets: EdgeInsets.only(left: 8.0)))
       for client in kept do
-        Table.insert(items, Dock.window(session, client))
+        Table.insert(items, Dock.window(session, client).padding(insets: EdgeInsets.only(left: 8.0)))
       end
     end
 
+    -- The room between them in their slots (`DockSlot`), so that one
+    -- closed leaves none.
     local row = DockRaise(HStack(
       alignment: StackAlignment.Leading,
       sizing: StackSize.Fit,
-      spacing: 8.0,
+      spacing: 0.0,
       children: items
     ))
     local inset = EdgeInsets.only(left: 12.0, top: 7.0, right: 12.0, bottom: 3.0)
@@ -306,9 +385,7 @@ export class Dock extends View
       -- With room round it for the crosses' shadows (`RemoveCross`).
       -- Not while the icons move: each is a picture of its own then
       -- (`DockApp`), and this one would be drawn again every frame.
-      -- In the middle of the glass, as wide as it is on its way to
-      -- (`DockWidth`).
-      Align(Alignment.center(), child: Dock.kept(row.padding(insets: inset), not session.homeEditing)),
+      Dock.kept(row.padding(insets: inset), not session.homeEditing),
     })
     local glass = Backdrop(
       child: content,
@@ -317,7 +394,7 @@ export class Dock extends View
       tint: Palette.dock,
       radius: corner
     )
-    local pill = DockWidth(glass.background(nil, corner, border: Palette.launcherOutline))
+    local pill = glass.background(nil, corner, border: Palette.launcherOutline)
     return VStack(alignment: StackAlignment.Center) do
       Spacer()
       show(pill)
@@ -530,57 +607,110 @@ export class DockGap extends SingleChildView
 end
 
 
--- An app's icon gone from the Dock, fading and shrinking where it was.
+-- An app gone from among those open, its slot closing where it was, the
+-- `index`th of them.
 export class DockLeft
-  name: string
-  left: float
-  top: float
-  size: float
-  at: float
+  program: Program
+  index: integer
 
-  fn init(name: string, left: float, top: float, size: float, at: float)
-    self.name = name
-    self.left = left
-    self.top = top
-    self.size = size
-    self.at = at
+  fn init(program: Program, index: integer)
+    self.program = program
+    self.index = index
   end
 end
 
--- The Dock's glass as wide as its icons, easing to a new width as icons
--- come and go rather than jumping to it; the icons in its middle, each
--- sliding to its new place (`DockApp`).
-export class DockWidth extends SingleChildView
-  static ease: float = 12.0
+-- One of the apps open and not kept here, and whether its slot is
+-- closing.
+export class DockEntry
+  program: Program
+  leaving: boolean
 
-  fn init(child: View, key: string? = nil)
+  fn init(program: Program, leaving: boolean)
+    self.program = program
+    self.leaving = leaving
+  end
+end
+
+-- A place in the Dock's row: an app's icon, or the line before those
+-- open. Coming, it opens from nothing, `gap` and all, the icon growing
+-- and showing in it; going, it closes, the icon shrinking and fading.
+-- The icons after it move along as it does, and the Dock's glass with
+-- them, so nothing passes over anything.
+export class DockSlot extends SingleChildView
+  session: Session
+  gap: float
+  grows: boolean
+  leaving: boolean
+  name: string
+
+  static time: float = 0.28
+
+  fn init(
+    child: View,
+    session: Session,
+    gap: float,
+    grows: boolean,
+    leaving: boolean = false,
+    name: string = "",
+    key: string? = nil
+  )
     self.super(child, key)
+    self.session = session
+    self.gap = gap
+    self.grows = grows
+    self.leaving = leaving
+    self.name = name
   end
 
   fn ticks() -> boolean
     return true
   end
 
+  -- How open it is, eased.
+  static fn opened(p: float) -> float
+    local s = Math.clamp(p, 0.0, 1.0)
+    if s < 0.5 then
+      return 4.0 * s * s * s
+    end
+    local f = 2.0 - 2.0 * s
+    return 1.0 - f * f * f / 2.0
+  end
+
   fn tick(el: Element, dt: float) -> nil
     local state = el.data.scratch
-    local wanted = (state.wanted as float?) ?? 0.0
-    local now = (state.width as float?) ?? wanted
-    if now == wanted then
+    if state.p == nil then
+      if self.grows and not Pace.reduced() then
+        state.p = 0.0
+      else
+        state.p = 1.0
+      end
+    end
+    local p = (state.p as float?) ?? 1.0
+    local wanted = 1.0
+    if self.leaving then
+      wanted = 0.0
+    end
+    if p == wanted then
+      if self.leaving and state.closed != true then
+        state.closed = true
+        Dock.closed(self.name)
+        self.session.refresh()
+      end
       return
     end
-    local step = Math.min(1.0, Math.min(dt, 1.0 / 30.0) * DockWidth.ease)
+    local step = Math.min(dt, 1.0 / 30.0) / Pace.of(DockSlot.time)
     if Pace.reduced() then
       step = 1.0
     end
-    local next = now + (wanted - now) * step
-    if Math.abs(next - wanted) < 0.5 then
-      next = wanted
+    if wanted > p then
+      p = Math.min(wanted, p + step)
+    else
+      p = Math.max(wanted, p - step)
     end
-    state.width = next
-    -- Drawn again over all it covered and will: centred, it moves half
-    -- of what it changes by at each end.
-    local m = Math.abs(next - now) + Element.paintMargin
-    el.markMovedWithin(-m, -Element.paintMargin, el.size.width + m, el.size.height + Element.paintMargin, false)
+    state.p = p
+    -- All along the row moves with it, and the glass round it.
+    local m = Element.paintMargin
+    el.markMovedWithin(-2000.0, -m, 2000.0, el.size.height + m, false)
     el.markNeedsLayout()
     Repaint.request()
   end
@@ -590,18 +720,45 @@ export class DockWidth extends SingleChildView
     if child == nil then
       return constraints.smallest()
     end
-    -- As wide as it would be, unbounded across; then laid out as wide
-    -- as it is on its way to that.
-    local free = Constraints(0.0, 100000.0, constraints.minHeight, constraints.maxHeight)
-    local natural = child!.layout(free)
-    local state = el.data.scratch
-    state.wanted = natural.width
-    local width = (state.width as float?) ?? natural.width
-    if state.width == nil then
-      state.width = width
+    local inner = child!.layout(constraints.loosen())
+    local e = DockSlot.opened((el.data.scratch.p as float?) ?? 1.0)
+    if el.data.scratch.p == nil and self.grows and not Pace.reduced() then
+      e = 0.0
     end
-    local size = child!.layout(Constraints.tightFor(width: width, height: natural.height))
-    child!.offset = Offset(0.0, 0.0)
-    return size
+    child!.offset = Offset(self.gap * e, 0.0)
+    return Size((inner.width + self.gap) * e, inner.height)
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local p = (el.data.scratch.p as float?) ?? 1.0
+    if el.data.scratch.p == nil and self.grows and not Pace.reduced() then
+      p = 0.0
+    end
+    local e = DockSlot.opened(p)
+    if e <= 0.0 then
+      return
+    end
+    if e >= 1.0 then
+      el.paintChildren(x, y)
+      return
+    end
+    local child: Element? = el.childAt(1)
+    if child == nil then
+      return
+    end
+    -- Grown about its middle, in the room the slot has so far.
+    local width = child!.size.width
+    local middle = x + self.gap * e + width / 2.0
+    local to = x + self.gap * e + width * e / 2.0
+    local cy = y + el.size.height / 2.0
+    local was = Graphics.getOpacity()
+    Graphics.push()
+    Graphics.translate(to, cy)
+    Graphics.scale(e, e)
+    Graphics.translate(-middle, -cy)
+    Graphics.setOpacity(was * e)
+    el.paintChildren(x, y)
+    Graphics.setOpacity(was)
+    Graphics.pop()
   end
 end
