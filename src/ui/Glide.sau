@@ -70,6 +70,16 @@ export class Glide
     return p.at(now)
   end
 
+  -- Where `key`'s way began, along its first axis; `otherwise` where
+  -- it has none.
+  static fn startedAt(key: string, otherwise: float) -> float
+    local p: GlidePlace? = Glide.places[key]
+    if p == nil then
+      return otherwise
+    end
+    return p!.fromA
+  end
+
   -- Whether `key` is still on its way: drawn again next frame.
   static fn moving(key: string) -> boolean
     return Glide.places[key] != nil and Glide.places[key].along(Os.clock()) < 1.0

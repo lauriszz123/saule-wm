@@ -214,11 +214,37 @@ export class DockApp extends View
 
   fn tick(el: Element, dt: float) -> nil
     local scratch = el.data.scratch
-    -- Jiggling, or sliding to its place, it is drawn every frame.
+    -- Jiggling, it is drawn every frame.
     local editing = self.editing()
-    if editing or ((scratch.jiggling as boolean?) ?? false) or (self.place > 0 and Glide.moving("dock:" .. self.program.path)) then
+    if editing or ((scratch.jiggling as boolean?) ?? false) then
       scratch.jiggling = editing
       el.markNeedsPaint()
+    end
+    -- Sliding to its place, it is drawn every frame, and so is all it
+    -- crosses: it is drawn away from its box (`paint`), and the Dock is
+    -- kept as a picture of which only what is marked is drawn again.
+    -- Marked for its own box alone, it left pieces of itself where it
+    -- had been, and over the icons it passed. Once more as it stops, for
+    -- the last of the way.
+    local key = "dock:" .. self.program.path
+    local sliding = self.place > 0 and Glide.moving(key)
+    if sliding or ((scratch.sliding as boolean?) ?? false) then
+      scratch.sliding = sliding
+      local slot = self.size + 8.0
+      local began = (Glide.startedAt(key, self.place as float) - (self.place as float)) * slot
+      if sliding then
+        scratch.slidFrom = began
+      else
+        began = (scratch.slidFrom as float?) ?? began
+      end
+      local m = Element.paintMargin
+      el.markMovedWithin(
+        Math.min(began, 0.0) - m,
+        -m,
+        Math.max(began, 0.0) + el.size.width + m,
+        el.size.height + m,
+        true
+      )
     end
     -- Jumping, how high (`bouncing`) each frame. Starting, it bounces
     -- until its app has a window, and a bounce begun is always finished,
