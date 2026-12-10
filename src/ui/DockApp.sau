@@ -575,7 +575,9 @@ export class DockDots extends View
     local at = (state.at as table<float>?) ?? {}
     local there = (state.there as table<float>?) ?? {}
     local strong = (state.strong as table<float>?) ?? {}
-    local step = Math.min(1.0, dt * DockDots.ease)
+    -- A step of a frame at most: the first after the window manager has
+    -- sat still for half a second must not take the whole way at once.
+    local step = Math.min(1.0, Math.min(dt, 1.0 / 30.0) * DockDots.ease)
     if Pace.reduced() then
       step = 1.0
     end
@@ -621,8 +623,12 @@ export class DockDots extends View
     state.at = at
     state.there = there
     state.strong = strong
+    -- Frames asked for while they move: left alone, the window manager
+    -- looks round only twice a second, and a dot going as the last
+    -- window closed went in one step.
     if moved then
       el.markNeedsPaint()
+      Repaint.request()
     end
   end
 
