@@ -96,7 +96,10 @@ export class Clock extends View
   static dateFormat: string = "dmy"
   static firstWeekday: string = "monday"
 
-  static fn configure(dateFormat: string, firstWeekday: string) -> nil
+  -- The language's code, told to apps as they start (`SAULE_LANGUAGE`).
+  static language: string = "en"
+
+  static fn configure(dateFormat: string, firstWeekday: string, language: string = "en") -> nil
     Clock.dateFormat = "dmy"
     if dateFormat == "mdy" or dateFormat == "ymd" then
       Clock.dateFormat = dateFormat
@@ -107,6 +110,11 @@ export class Clock extends View
     end
     Os.setenv("SAULE_DATE_FORMAT", Clock.dateFormat)
     Os.setenv("SAULE_FIRST_WEEKDAY", Clock.firstWeekday)
+    Clock.language = "en"
+    if language != "" then
+      Clock.language = language
+    end
+    Os.setenv("SAULE_LANGUAGE", Clock.language)
   end
 
   -- "14:05", or "2:05 PM".

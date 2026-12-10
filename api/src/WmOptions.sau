@@ -226,6 +226,11 @@ export class WmOptions
   dateFormat: string = "dmy"
   firstWeekday: string = "monday"
 
+  -- The language, as a code: "en", "ar", "he", "fa", "ur". Apps opened
+  -- after a change are told it (`SAULE_LANGUAGE`), and one written right
+  -- to left lays them out mirrored (uikit's `Locale.rightToLeft`).
+  language: string = "en"
+
   -- Notifications: none shown, and no sound, while Do Not Disturb is
   -- on; and how many seconds one stays up.
   doNotDisturb: boolean = false

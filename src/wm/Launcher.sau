@@ -243,6 +243,7 @@ export class Launcher
       "SHINE_GPU_DRAW",
       "SAULE_DATE_FORMAT",
       "SAULE_FIRST_WEEKDAY",
+      "SAULE_LANGUAGE",
       "SAULE_LOOK",
       "SAULE_FORM",
       "SHINE_WINDOW_SIZE",
