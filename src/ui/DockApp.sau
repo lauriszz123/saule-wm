@@ -163,6 +163,13 @@ export class DockApp extends View
   static jumpFrom: table<string, float> = {}
   static jumpOnce: table<string, boolean> = {}
   static jumpPhase: table<string, float> = {}
+  -- Jumped again while in the air (`jumpAgain`): the height, a share of
+  -- a hop's, it comes back down from first, and how long that takes.
+  static dropFrom: table<string, float> = {}
+  static dropFor: table<string, float> = {}
+  -- A jump again goes up faster and a little higher than a first.
+  static again: float = 0.26
+  static againHigh: float = 0.36
   -- While a `DockRaise` draws its icons, and the dragged one's drawing,
   -- put by for after the rest.
   static raising: boolean = false
@@ -198,8 +205,31 @@ export class DockApp extends View
     end)
   end
 
+  -- The app called `name` pressed again while its icon is in the air (a
+  -- double click): it comes back down from where it is, quickly, and
+  -- shoots up again, faster; on the ground, it jumps as a press does.
+  static fn jumpAgain(name: string) -> nil
+    if Pace.reduced() then
+      return
+    end
+    if DockApp.jumpFrom[name] == nil or DockApp.bouncing[name] == nil or DockApp.jumpOnce[name] != true then
+      DockApp.jump(name)
+      return
+    end
+    -- How far up it is, as a share of a hop's top.
+    local phase = DockApp.jumpPhase[name] ?? 0.0
+    local share = 4.0 * phase * (1.0 - phase)
+    DockApp.jumpFrom[name] = Os.clock()
+    DockApp.jumpOnce[name] = true
+    DockApp.jumpPhase[name] = nil
+    DockApp.dropFrom[name] = share * DockApp.hopHigh
+    DockApp.dropFor[name] = 0.09 * Math.sqrt(share)
+  end
+
   -- `name`'s jump over: it is back in its place.
   static fn land(name: string) -> nil
+    DockApp.dropFrom[name] = nil
+    DockApp.dropFor[name] = nil
     DockApp.jumpFrom[name] = nil
     DockApp.jumpOnce[name] = nil
     DockApp.jumpPhase[name] = nil
@@ -269,17 +299,37 @@ export class DockApp extends View
         length = DockApp.hop
         high = DockApp.hopHigh
       end
-      local through = (Os.clock() - since!) / length
+      local gone = Os.clock() - since!
+      -- Jumped again in the air: down from where it was first, falling
+      -- faster as it goes, then up again faster and higher.
+      local dropHigh: float? = DockApp.dropFrom[name]
+      local dropping = false
+      if dropHigh != nil and once then
+        local fall = DockApp.dropFor[name] ?? 0.0
+        if gone < fall then
+          dropping = true
+          local s = gone / fall
+          if DockApp.bouncing[name] == nil then
+            el.markNeedsBuild()
+          end
+          DockApp.bouncing[name] = dropHigh! * (1.0 - s * s) * self.size
+        else
+          gone -= fall
+          length = DockApp.again
+          high = DockApp.againHigh
+        end
+      end
+      local through = gone / length
       local phase = Math.fmod(through, 1.0)
       local last = DockApp.jumpPhase[name] ?? 0.0
       local over = through >= 1.0
       if not once then
         over = started == nil and phase < last
       end
-      if over then
+      if over and not dropping then
         DockApp.land(name)
         el.markNeedsBuild()
-      else
+      elseif not dropping then
         DockApp.jumpPhase[name] = phase
         if DockApp.bouncing[name] == nil then
           el.markNeedsBuild()
@@ -418,19 +468,15 @@ export class DockApp extends View
             if twice and not session.tablet() then
               scratch.clickedAt = -10.0
               if (scratch.hadWindows as boolean?) ?? false then
-                DockApp.jump(self.program.name)
+                DockApp.jumpAgain(self.program.name)
                 session.openAnother(self.program)
               end
               return true
             end
-            local open = #session.windowsOf(self.program.name) > 0
-            scratch.hadWindows = open
-            -- Starting, a jump, which the bounce until its window comes
-            -- carries on from; to an app open already, no jump: pressed
-            -- in and let out is all a click to switch to it shows.
-            if not open or session.tablet() then
-              DockApp.jump(self.program.name)
-            end
+            scratch.hadWindows = #session.windowsOf(self.program.name) > 0
+            -- A jump and back, to say it was pressed; starting, the
+            -- bounce carries on from it.
+            DockApp.jump(self.program.name)
             session.dockOpen(self.program, origin: "dock")
           end
           return true
