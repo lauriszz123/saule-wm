@@ -45,11 +45,31 @@ export class DockMenu extends View
     local items: table<View> = {}
     if program != nil then
       local app = program!
+      -- Its windows in the order they were opened, the first at the
+      -- top; those with the same title numbered, so that they can be
+      -- told apart.
       local windows = session.windowsOf(app.name)
+      Table.sort(windows, fn(a: Client, b: Client) -> boolean
+        return a.openedAt < b.openedAt
+      end)
+      local titled = fn(client: Client) -> string
+        if client.title == "" then
+          return app.name
+        end
+        return client.title
+      end
+      local same: table<string, integer> = {}
       for client in windows do
-        local title = client.title
-        if title == "" then
-          title = app.name
+        local title = titled(client)
+        same[title] = (same[title] ?? 0) + 1
+      end
+      local counted: table<string, integer> = {}
+      for client in windows do
+        local title = titled(client)
+        if (same[title] ?? 0) > 1 then
+          local n = (counted[title] ?? 0) + 1
+          counted[title] = n
+          title = title .. " " .. tostring(n)
         end
         Table.insert(items, DockMenu.item(session, title, {}, true, fn()
           session.closeDockMenu()
