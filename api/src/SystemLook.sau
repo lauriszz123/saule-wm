@@ -1,5 +1,5 @@
 -- The look the whole desktop shares, as Settings' Appearance chooses it:
--- a theme ("modern", "aqua" or "retro") and an accent colour. The themes
+-- a theme ("modern", "aqua", "slate" or "retro") and an accent colour. The themes
 -- are the window manager's; every app draws in the one chosen: its
 -- colours are read from here rather than written into the app, and when
 -- the person changes the look, every open app follows.
@@ -7,8 +7,10 @@
 -- The window manager writes the look to a small file (named in
 -- `SAULE_LOOK`, which every app it starts is given): `theme NAME`,
 -- `mode light|dark`, `corners PIXELS`, `accent R G B`, `motion
--- reduced|full`, `pace SHARE`, `transparency reduced|full` and, when one
--- was chosen, `font PATH`: the system's typeface, which uikit draws every
+-- reduced|full`, `pace SHARE`, `transparency reduced|full`, when they are
+-- chosen `highlight R G B` (what is selected, where it is not the
+-- accent) and `tint R G B` (the wallpaper's colour, which windows take a
+-- little of) and, when one was chosen, `font PATH`: the system's typeface, which uikit draws every
 -- app's text in (`TextStyle.systemFace`). An app reads it when it first
 -- asks (`listen`), and
 -- again four times a second, through uikit's `AppLoop.watch`: a change
@@ -115,6 +117,10 @@ export class SystemLook
     if SystemLook.name == "retro" then
       return Math.min(radius, 2.0)
     end
+    -- Slate: windows 8 round, what is in them 4, as Windows draws them.
+    if SystemLook.name == "slate" then
+      return Math.min(radius, 4.0) * SystemLook.corners / 8.0
+    end
     return radius * SystemLook.roundness * SystemLook.corners / 8.0
   end
 
@@ -145,6 +151,13 @@ export class SystemLook
   static warning: Color = Color(1.0, 0.72, 0.42)
   static danger: Color = Color(0.86, 0.30, 0.30)
   static link: Color = Color(0.45, 0.66, 1.0)
+
+  -- What is selected, where it is chosen apart from the accent (a Mac's
+  -- highlight colour); nil for the accent's. And the wallpaper's colour
+  -- where windows take a little of it (a Mac's wallpaper tinting); nil
+  -- for none. Set before `use`, which brings them in.
+  static highlightWanted: Color? = nil
+  static tintWanted: Color? = nil
 
   static local loaded: boolean = false
   static local said: string = ""
@@ -261,6 +274,8 @@ export class SystemLook
     local pace: float = 1.0
     local solid: boolean = false
     local size: float = 1.0
+    local highlight: Color? = nil
+    local tint: Color? = nil
 
     for line: string in String.split(text, "\n") do
       local words: table<string> = String.split(String.trim(line), " ")
@@ -281,6 +296,17 @@ export class SystemLook
         size = (words[2]! as float?) ?? 1.0
       elseif words[1] == "transparency" and #words >= 2 then
         solid = words[2]! == "reduced"
+      elseif (words[1] == "highlight" or words[1] == "tint") and #words >= 4 then
+        local r: float? = words[2]! as float?
+        local g: float? = words[3]! as float?
+        local b: float? = words[4]! as float?
+        if r != nil and g != nil and b != nil then
+          if words[1] == "tint" then
+            tint = Color(r!, g!, b!)
+          else
+            highlight = Color(r!, g!, b!)
+          end
+        end
       elseif words[1] == "accent" and #words >= 4 then
         local r: float? = words[2]! as float?
         local g: float? = words[3]! as float?
@@ -292,6 +318,8 @@ export class SystemLook
       end
     end
 
+    SystemLook.highlightWanted = highlight
+    SystemLook.tintWanted = tint
     SystemLook.use(theme, dark, accent ?? Color(0.25, 0.48, 0.90))
     SystemLook.useCorners(corners)
     SystemLook.useFont(font)
@@ -347,7 +375,17 @@ export class SystemLook
     match name
       case "aqua" then SystemLook.aqua(dark)
       case "retro" then SystemLook.retro(dark)
+      case "slate" then SystemLook.slate(dark)
       case _ then SystemLook.modern(dark)
+    end
+    -- A little of the wallpaper's colour in the window and more in its
+    -- sidebar and bar, their lightness kept: only the hue moves.
+    if SystemLook.tintWanted != nil and name != "retro" then
+      local tint: Color = SystemLook.tintWanted!
+      SystemLook.window = SystemLook.tinted(SystemLook.window, tint, 0.10)
+      SystemLook.sidebar = SystemLook.tinted(SystemLook.sidebar, tint, 0.22)
+      SystemLook.bar = SystemLook.tinted(SystemLook.bar, tint, 0.16)
+      SystemLook.sheet = SystemLook.tinted(SystemLook.sheet, tint, 0.06)
     end
 
     -- The accents are made to stand out on dark; on a light look they
@@ -360,11 +398,23 @@ export class SystemLook
 
     SystemLook.accent = deep
 
-    if SystemLook.light then
-      SystemLook.chosen = deep.withAlpha(0.30)
-    else
-      SystemLook.chosen = deep
+    -- What is selected: in the highlight colour where one is chosen,
+    -- else the accent; on a light look a wash of it under dark text.
+    local mark: Color = deep
+    if SystemLook.highlightWanted != nil then
+      local h: Color = SystemLook.highlightWanted!
+      mark = h
+      if SystemLook.light then
+        mark = Color(h.r * 0.78, h.g * 0.78, h.b * 0.82)
+      end
     end
+    if SystemLook.light then
+      SystemLook.chosen = mark.withAlpha(0.30)
+    else
+      SystemLook.chosen = mark
+    end
+    -- Text selected in a field or an editor, in every app.
+    Colors.selection = mark.withAlpha(0.35)
 
     -- uikit's own controls, where an app gives them no theme of its own.
     Colors.surface = SystemLook.window
@@ -483,6 +533,74 @@ export class SystemLook
         Color(0.78, 0.42, 0.04),
         Color(0.8, 0.16, 0.16),
         Color(0.1, 0.36, 0.8)
+      )
+    end
+  end
+
+  -- `colour` with `share` of `tint`'s hue and colourfulness, as light as
+  -- it was: `tint` less its own grey, added.
+  static fn tinted(colour: Color, tint: Color, share: float) -> Color
+    local grey = 0.2126 * tint.r + 0.7152 * tint.g + 0.0722 * tint.b
+    return Color(
+      Math.clamp(colour.r + (tint.r - grey) * share, 0.0, 1.0),
+      Math.clamp(colour.g + (tint.g - grey) * share, 0.0, 1.0),
+      Math.clamp(colour.b + (tint.b - grey) * share, 0.0, 1.0),
+      colour.a
+    )
+  end
+
+  -- Flat and solid, as Windows draws itself: a window one plain colour
+  -- with its title bar, white cards outlined in grey, square-ish
+  -- controls (4 round); dark, near-black greys.
+  static local fn slate(dark: boolean) -> nil
+    SystemLook.name = "slate"
+    SystemLook.roundness = 0.5
+    SystemLook.pinstripes = false
+    if dark then
+      SystemLook.palette(
+        Color(0.125, 0.125, 0.125),
+        Color(0.11, 0.11, 0.11),
+        Color(0.125, 0.125, 0.125),
+        Color(1.0, 1.0, 1.0, 0.05),
+        Color(0.17, 0.17, 0.17),
+        Color(0.11, 0.11, 0.11),
+        Color(0.0, 0.0, 0.0, 0.4),
+        Color(1.0, 1.0, 1.0, 0.08),
+        Color(1.0, 1.0, 1.0, 0.1),
+        Color(1.0, 1.0, 1.0, 0.025),
+        Color(1.0, 1.0, 1.0),
+        Color(1.0, 1.0, 1.0, 0.79),
+        Color(1.0, 1.0, 1.0, 0.36),
+        Color(1.0, 1.0, 1.0, 0.06),
+        Color(1.0, 1.0, 1.0, 0.1),
+        Color(0.0, 0.0, 0.0, 0.2),
+        Color(0.0, 0.0, 0.0, 0.4),
+        Color(0.99, 0.88, 0.0),
+        Color(1.0, 0.6, 0.64),
+        Color(0.6, 0.85, 1.0)
+      )
+    else
+      SystemLook.palette(
+        Color(0.953, 0.953, 0.953),
+        Color(0.93, 0.93, 0.93),
+        Color(0.953, 0.953, 0.953),
+        Color(1.0, 1.0, 1.0, 0.7),
+        Color(0.98, 0.98, 0.98),
+        Color(1.0, 1.0, 1.0),
+        Color(0.0, 0.0, 0.0, 0.1),
+        Color(0.0, 0.0, 0.0, 0.06),
+        Color(0.0, 0.0, 0.0, 0.12),
+        Color(0.0, 0.0, 0.0, 0.02),
+        Color(0.1, 0.1, 0.1),
+        Color(0.0, 0.0, 0.0, 0.6),
+        Color(0.0, 0.0, 0.0, 0.36),
+        Color(1.0, 1.0, 1.0, 0.7),
+        Color(0.0, 0.0, 0.0, 0.06),
+        Color(1.0, 1.0, 1.0),
+        Color(0.0, 0.0, 0.0, 0.3),
+        Color(0.62, 0.36, 0.0),
+        Color(0.77, 0.17, 0.11),
+        Color(0.0, 0.37, 0.72)
       )
     end
   end

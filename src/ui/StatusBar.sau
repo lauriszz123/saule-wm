@@ -103,7 +103,8 @@ export class StatusBar extends View
     -- only when some of it changes, not whenever a window does.
     -- Modern's bar melts into the wallpaper, light or dark; aqua's is
     -- striped and ends where it ends, with a fine line under it light;
-    -- retro's is solid, with a line under it.
+    -- slate's ends with a fine line, as Windows' taskbar; retro's is
+    -- solid, with a line under it.
     local fade = Palette.barHeight * Palette.barFade
     if Palette.theme != "modern" then
       fade = 0.0
@@ -120,10 +121,13 @@ export class StatusBar extends View
       tint: Palette.barTint,
       fade: fade
     )
-    if Palette.theme == "retro" or (Palette.theme == "aqua" and not Palette.dark) then
+    if Palette.theme == "retro" or Palette.theme == "slate" or (Palette.theme == "aqua" and not Palette.dark) then
       local edge = Palette.outline
       if Palette.theme != "retro" then
         edge = Palette.black(0.10)
+      end
+      if Palette.theme == "slate" and Palette.dark then
+        edge = Color(1.0, 1.0, 1.0, 0.08)
       end
       local line = Hairline(colour: edge)
       return VStack(alignment: StackAlignment.Fill) do

@@ -131,6 +131,11 @@ export class SettingsService implements WmSettings
     options.dock = self.session.dock
     options.scale = self.session.scale
     options.accent = Palette.accentName
+    options.highlight = Palette.highlightName
+    options.wallpaperTint = Palette.wallpaperTint
+    options.menuBarStyle = Palette.menuBarStyle
+    options.dockStyle = Palette.dockStyle
+    options.menuBarAutohide = Palette.menuBarAutohide
     options.theme = Palette.theme
     options.appearance = "light"
     if Palette.dark then
@@ -266,8 +271,24 @@ export class SettingsService implements WmSettings
     Session.resizeStep = Math.clamp(options.resizeStep, 1, 50)
     Palette.cornersChosen = Math.clamp(options.corners, 0.0, 16.0)
     Palette.radius = Palette.cornersChosen
+    -- The wallpaper first: windows tinted with it take its colour.
+    Palette.useWallpaper(options.wallpaper)
     Palette.useAccent(options.accent)
-    local accent = Presets.find(Presets.accents, options.accent).colours[1]
+    local accent = Presets.accent(options.accent).colours[1]
+    Palette.highlightName = options.highlight
+    SystemLook.highlightWanted = nil
+    if options.highlight != "accent" then
+      local h = Presets.accent(options.highlight).colours[1]
+      SystemLook.highlightWanted = Color(h.r, h.g, h.b)
+    end
+    Palette.wallpaperTint = options.wallpaperTint
+    SystemLook.tintWanted = nil
+    if options.wallpaperTint then
+      SystemLook.tintWanted = Palette.wallpaperLow
+    end
+    Palette.menuBarStyle = options.menuBarStyle
+    Palette.dockStyle = options.dockStyle
+    Palette.menuBarAutohide = options.menuBarAutohide
     Palette.useTheme(options.theme, options.appearance != "light", Color(accent.r, accent.g, accent.b))
     -- Square, nearly, in the retro look.
     if Palette.theme == "retro" then
@@ -295,7 +316,6 @@ export class SettingsService implements WmSettings
     SystemLook.useMotion(options.reduceMotion, pace)
     SystemLook.useTextSize(SystemLook.textScaleOf(options.textSize))
     SettingsService.tellLook(Palette.theme, Palette.dark, Palette.cornersChosen, accent.r, accent.g, accent.b)
-    Palette.useWallpaper(options.wallpaper)
     Keymap.configure(options.modKey, options.shortcuts)
     Pointer.configure(
       options.pointerSpeed,
@@ -321,6 +341,7 @@ export class SettingsService implements WmSettings
     self.session.dimBlur = options.dimBlur
     Power.configure(options.dimOnBattery, options.powerSaving, options.lidAction, options.powerButton)
     Palette.useLook(options.reduceTransparency, options.glassBlur, options.glassTint, options.lockBlur)
+    Palette.tintWindows()
     Palette.shadows = options.windowShadows
     Palette.shadowReach = 1.0
     if options.shadowSize == "small" then
@@ -408,6 +429,15 @@ export class SettingsService implements WmSettings
     end
     text = text .. "motion " .. motion .. "\npace " .. tostring(SystemLook.motionPace) .. "\ntransparency " .. transparency .. "\n"
     text = text .. "text " .. tostring(SystemLook.textSize) .. "\n"
+    local said = fn(word: string, c: Color) -> string
+      return word .. " " .. tostring(c.r) .. " " .. tostring(c.g) .. " " .. tostring(c.b) .. "\n"
+    end
+    if SystemLook.highlightWanted != nil then
+      text = text .. said("highlight", SystemLook.highlightWanted!)
+    end
+    if SystemLook.tintWanted != nil then
+      text = text .. said("tint", SystemLook.tintWanted!)
+    end
     if SystemLook.font != "" then
       text = text .. "font " .. SystemLook.font .. "\n"
     end

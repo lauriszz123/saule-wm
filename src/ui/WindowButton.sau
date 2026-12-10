@@ -54,6 +54,10 @@ export class WindowButton extends View
       self.gel(cx, cy, s, hovered)
       return
     end
+    if Palette.theme == "slate" then
+      self.caption(x, y, el.size.width, el.size.height, hovered, el.data.pressed == true)
+      return
+    end
 
     if self.enabled and (self.lit or hovered) then
       self.colour.apply()
@@ -108,6 +112,49 @@ export class WindowButton extends View
       case "zoom" then Graphics.rectangle("line", left, top, side * 0.55, side * 0.55)
       case "minimise" then Graphics.line(left, cy, left + side, cy)
       case _ then nil
+    end
+  end
+
+  -- The slate theme's, as Windows draws its caption buttons: a thin
+  -- mark (a line, a square, a cross) in the title's colour, on a faint
+  -- fill under the pointer, close's red with the mark white; a rounded
+  -- fill, inset, clear of the window's rounded corner.
+  local fn caption(x: float, y: float, w: float, h: float, hovered: boolean, pressed: boolean) -> nil
+    local ink = Palette.titleText
+    if not self.lit then
+      ink = Palette.dimText.withAlpha(0.55)
+    end
+    if not self.enabled then
+      ink = ink.withAlpha(ink.a * 0.35)
+    end
+    if hovered then
+      if self.mark == "close" then
+        local red = self.colour
+        if pressed then
+          red = Color(red.r * 0.85, red.g * 0.85, red.b * 0.85)
+        end
+        red.apply()
+        ink = Color(1.0, 1.0, 1.0)
+      else
+        local share = 0.07
+        if pressed then
+          share = 0.12
+        end
+        Palette.titleText.withAlpha(share).apply()
+      end
+      Graphics.rectangle("fill", x + 1.0, y + 3.0, w - 2.0, h - 6.0, 4.0)
+    end
+    local cx = Math.floor(x + w / 2.0) as float + 0.5
+    local cy = Math.floor(y + h / 2.0) as float + 0.5
+    local d = 5.0
+    ink.apply()
+    Graphics.setLineWidth(1.0)
+    match self.mark
+      case "close" then
+        Graphics.line(cx - d, cy - d, cx + d, cy + d)
+        Graphics.line(cx - d, cy + d, cx + d, cy - d)
+      case "minimise" then Graphics.line(cx - d, cy, cx + d, cy)
+      case _ then Graphics.rectangle("line", cx - d, cy - d, d * 2.0, d * 2.0, 1.5)
     end
   end
 

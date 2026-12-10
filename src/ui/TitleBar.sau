@@ -80,6 +80,37 @@ export class TitleBar extends View
     end
 
     local top = (Palette.titleHeight - size) / 2.0
+    -- Slate: as Windows draws a title bar, the title at the left and the
+    -- caption buttons at the right, minimise, maximise and close, each
+    -- wider than high, lit under the pointer (close red).
+    if Palette.theme == "slate" then
+      local high = Palette.titleHeight
+      local wide = 40.0
+      local caption = fn(colour: Color, mark: string, enabled: boolean, press: Action) -> View
+        return TitleBar.button(colour, mark, lit, enabled, press).frame(width: wide, height: high)
+      end
+      local captions = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
+        if client.onTop then
+          PinMark().frame(width: size, height: size).padding(insets: EdgeInsets.only(right: 8.0))
+        end
+        show(caption(hide, "minimise", true, away))
+        show(caption(Palette.zoomButton, "zoom", client.resizable, tile))
+        show(caption(Palette.closeButton, "close", true, close))
+      end
+      local named = Text(client.title).font(12.0).foregroundStyle(colour).lineLimit(1)
+      local reserve = wide * 3.0 + 12.0
+      if client.onTop then
+        reserve += size + 8.0
+      end
+      return ZStack(alignment: Alignment.center()) do
+        show(self.mover)
+        Positioned(left: 12.0, right: reserve, top: 0.0, bottom: 0.0, child: named.aligned(Alignment.centerLeft()))
+        Positioned(left: 0.0, right: 4.0, top: 0.0, bottom: 0.0, child: HStack(alignment: StackAlignment.Center) do
+          Spacer()
+          show(captions)
+        end)
+      end
+    end
     -- Retro: the close box alone at the left, as those windows had it,
     -- and the zoom and minimise boxes at the right.
     if Palette.theme == "retro" then
@@ -129,6 +160,13 @@ export class TitleBar extends View
         case "zoom" then said = "Zoom"
         case _ then said = ""
       end
+      if Palette.theme == "slate" and mark == "zoom" then
+        said = "Maximise"
+      end
+    end
+    -- Slate's fill the space they are given (`body`).
+    if Palette.theme == "slate" then
+      return Tooltip(child: button, message: said, delay: 0.6)
     end
     return Tooltip(child: button.frame(width: size, height: size), message: said, delay: 0.6)
   end

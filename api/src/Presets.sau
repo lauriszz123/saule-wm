@@ -354,6 +354,29 @@ export class Presets
 
   -- The preset called `name` in `list`, or the first when there is none:
   -- a name from an older Settings still gets something.
+  -- The accent `name` says: one of `accents`, or "custom R G B", one of
+  -- any colour (the first, blue, where it says neither).
+  static fn accent(name: string) -> Preset
+    local words = String.split(name, " ")
+    if words[1] == "custom" and #words >= 4 then
+      local r: float? = words[2]! as float?
+      local g: float? = words[3]! as float?
+      local b: float? = words[4]! as float?
+      if r != nil and g != nil and b != nil then
+        return Preset(name, "Custom", {Rgba(Math.clamp(r!, 0.0, 1.0), Math.clamp(g!, 0.0, 1.0), Math.clamp(b!, 0.0, 1.0))})
+      end
+    end
+    return Presets.find(Presets.accents, name)
+  end
+
+  -- "custom R G B" for a colour, as `accent` reads it.
+  static fn custom(r: float, g: float, b: float) -> string
+    local round = fn(v: float) -> string
+      return tostring((Math.floor(Math.clamp(v, 0.0, 1.0) * 1000.0 + 0.5) as float) / 1000.0)
+    end
+    return "custom " .. round(r) .. " " .. round(g) .. " " .. round(b)
+  end
+
   static fn find(list: table<Preset>, name: string) -> Preset
     for preset in list do
       if preset.name == name then

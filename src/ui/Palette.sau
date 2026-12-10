@@ -241,7 +241,7 @@ export class Palette
   end
 
   static fn useAccent(name: string) -> nil
-    local preset = Presets.find(Presets.accents, name)
+    local preset = Presets.accent(name)
     Palette.accentName = preset.name
     Palette.accent = Palette.colour(preset.colours[1])
     Palette.focusOutline = Palette.accent
@@ -286,7 +286,7 @@ export class Palette
 
   static fn useTheme(name: string, dark: boolean, accent: Color) -> nil
     Palette.theme = "modern"
-    if name == "aqua" or name == "retro" then
+    if name == "aqua" or name == "retro" or name == "slate" then
       Palette.theme = name
     end
     Palette.dark = dark
@@ -361,6 +361,25 @@ export class Palette
         Palette.titleBar = Color(0.91, 0.91, 0.92)
         Palette.stripes = Color(1.0, 1.0, 1.0, 0.55)
       end
+    elseif Palette.theme == "slate" then
+      -- Flat, as Windows draws itself: a title bar the window's own
+      -- colour, the caption buttons at its right, close turning red.
+      if dark then
+        Palette.titleBar = Color(0.125, 0.125, 0.125)
+        Palette.windowBlank = Color(0.125, 0.125, 0.125)
+        Palette.solidBar = Color(0.13, 0.13, 0.13, 1.0)
+        Palette.solidPanel = Color(0.17, 0.17, 0.17, 1.0)
+        Palette.barBase = Color(0.11, 0.11, 0.11)
+        Palette.panelBase = Color(0.17, 0.17, 0.17)
+      else
+        Palette.titleBar = Color(0.953, 0.953, 0.953)
+        Palette.windowBlank = Color(0.953, 0.953, 0.953)
+        Palette.solidBar = Color(0.95, 0.95, 0.95, 1.0)
+        Palette.solidPanel = Color(0.97, 0.97, 0.97, 1.0)
+        Palette.barBase = Color(0.95, 0.95, 0.95)
+        Palette.panelBase = Color(0.98, 0.98, 0.98)
+      end
+      Palette.closeButton = Color(0.77, 0.17, 0.11)
     elseif Palette.theme == "retro" then
       -- Solid, square and outlined: black on white, or white on black.
       if dark then
@@ -393,6 +412,9 @@ export class Palette
     end
     if Palette.theme == "aqua" then
       return Math.min(radius, 4.0)
+    end
+    if Palette.theme == "slate" then
+      return Math.min(radius, 8.0)
     end
     return radius
   end
@@ -455,11 +477,45 @@ export class Palette
       thin = 0.08 + Palette.glassTint * 0.22
     end
     Palette.dock = Color(panel.r, panel.g, panel.b, thin)
+    -- As Appearance sets the menu bar and the Dock: clear glass, hardly
+    -- tinted, or solid.
+    if Palette.menuBarStyle == "clear" then
+      Palette.barTint = Palette.barTint.withAlpha(Palette.barTint.a * 0.3)
+    elseif Palette.menuBarStyle == "solid" then
+      Palette.barBlur = 0.0
+      Palette.barTint = Palette.solidBar
+    end
+    if Palette.dockStyle == "clear" then
+      Palette.dock = Palette.dock.withAlpha(Palette.dock.a * 0.35)
+    elseif Palette.dockStyle == "solid" then
+      Palette.dockBlur = 0.0
+      Palette.dock = Palette.solidPanel
+    end
     Palette.confirmScreenBlur = 8.0
     Palette.lockWallpaperBlur = 0.0
     if Palette.lockSoftened then
       Palette.lockWallpaperBlur = 10.0
     end
+  end
+
+  -- Appearance's: what is selected (an accent's name, or "accent");
+  -- windows taking a little of the wallpaper's colour; the menu bar's
+  -- and the Dock's glass ("tinted", "clear" or "solid"); and the menu
+  -- bar hidden until the pointer is at the top (`BarReveal`).
+  static highlightName: string = "accent"
+  static wallpaperTint: boolean = false
+  static menuBarStyle: string = "tinted"
+  static dockStyle: string = "tinted"
+  static menuBarAutohide: boolean = false
+
+  -- The title bars and the windows' own colour with a little of the
+  -- wallpaper's, as the apps' (`SystemLook.tinted`), where it is chosen.
+  static fn tintWindows() -> nil
+    if not Palette.wallpaperTint or Palette.theme == "retro" then
+      return
+    end
+    Palette.titleBar = SystemLook.tinted(Palette.titleBar, Palette.wallpaperLow, 0.16)
+    Palette.windowBlank = SystemLook.tinted(Palette.windowBlank, Palette.wallpaperLow, 0.10)
   end
 
   -- Desktop & Windows, as Settings sets it: see `WmOptions` for each.

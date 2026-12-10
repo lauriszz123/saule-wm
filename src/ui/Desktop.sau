@@ -28,6 +28,7 @@ from StatusPanel import StatusPanel
 from Hud import Hud
 from Dimmer import Dimmer
 from Dock import Dock, DockReveal, DockSlide
+from BarReveal import BarReveal
 from Covering import Covering
 from HomeGrid import HomeGrid, Carried
 from KeyboardSlide import KeyboardSlide
@@ -390,8 +391,13 @@ export class Desktop extends View
 
     -- The Dock has a strip of its own along the foot, so no window is
     -- ever under it.
+    -- The menu bar has a strip of its own along the top, but where it is
+    -- set to hide: then it comes over the windows (`BarReveal`).
+    local barHides = Palette.menuBarAutohide and not session.tablet()
     local screen: View = VStack(alignment: StackAlignment.Fill) do
-      StatusBar(session)
+      if not barHides then
+        StatusBar(session)
+      end
       Desktop.windows(session).padding(Desktop.edgeGap(session)).expanded()
       -- A tablet used with a mouse: the touch keyboard has the foot of
       -- the screen, once all the way up, and the Dock is under it.
@@ -443,6 +449,9 @@ export class Desktop extends View
     local thumbnail = Desktop.cover(Desktop.thumbnail(session), "thumbnail")
     local about = Desktop.cover(Desktop.about(session), "about")
     local layers: table<View> = {screen}
+    if barHides and (full == nil or not full!.fullscreen) then
+      Table.insert(layers, Desktop.cover(BarReveal(session, key: "barReveal"), "barReveal"))
+    end
     -- A tablet used with a mouse: its touch keyboard, over the windows,
     -- for a field touched (`Session.showsKeyboard`).
     if session.tabletDevice() and not session.tablet() then

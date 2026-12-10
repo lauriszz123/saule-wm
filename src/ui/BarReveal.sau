@@ -1,0 +1,103 @@
+-- The menu bar that hides (Appearance's "Automatically hide and show the
+-- menu bar"), as a Mac's: out of sight, the windows having the whole
+-- screen, until the pointer goes to the very top, when it slides down
+-- over them, fading in; it stays while the pointer is over it or one of
+-- its menus is open, and slides back up once neither is so.
+
+import shine
+from uikit import *
+from wm import Session
+from Palette import Palette
+from StatusBar import StatusBar
+from "systemui" import Pace
+
+export class BarReveal extends View
+  session: Session
+
+  -- How long it takes to come, and to go (seconds).
+  static coming: float = 0.22
+  static going: float = 0.18
+
+  -- How far it is out, 0 (hidden) to 1, and whether it is wanted.
+  static at: float = 0.0
+  static revealed: boolean = false
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  -- It has a tick to run: see `View.ticks`.
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Wanted with the pointer at the very top of the screen, to come;
+  -- anywhere over it, to stay; and while a menu of its is open. It moves
+  -- towards that a step a frame, a thirtieth of a second at most.
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    local rawX, rawY = Mouse.getPos()
+    local y = Display.toLogical(rawY)
+    local menus = session.menuOpen or session.appMenuOpen or session.panel != ""
+    local wanted = y <= 1.0
+      or (BarReveal.revealed and y <= Palette.barHeight + 6.0)
+      or (BarReveal.at > 0.0 and menus)
+    BarReveal.revealed = wanted
+    local to = 0.0
+    if wanted then
+      to = 1.0
+    end
+    local at = BarReveal.at
+    if at == to then
+      return
+    end
+    local time = BarReveal.going
+    if to > at then
+      time = BarReveal.coming
+    end
+    local step = Math.min(dt, 1.0 / 30.0) / Pace.of(time)
+    if Pace.reduced() then
+      step = 1.0
+    end
+    local was = at
+    if to > at then
+      at = Math.min(to, at + step)
+    else
+      at = Math.max(to, at - step)
+    end
+    BarReveal.at = at
+    -- Built when it starts to come and once it has gone; in between it
+    -- only moves.
+    if was == 0.0 or at == 0.0 then
+      el.markNeedsBuild()
+    end
+    local m = Element.paintMargin
+    el.markMovedWithin(0.0, -m, el.size.width, Palette.barHeight + m, false)
+    Repaint.request()
+  end
+
+  -- Eased: quick to start, slowing into place.
+  static fn eased() -> float
+    local left = 1.0 - Math.clamp(BarReveal.at, 0.0, 1.0)
+    return 1.0 - left * left * left
+  end
+
+  fn body(context: BuildContext) -> View
+    if BarReveal.at <= 0.0 then
+      return Spacer()
+    end
+    local moving = Motion(child: StatusBar(self.session), dy: fn() -> float
+      if Pace.reduced() then
+        return 0.0
+      end
+      return -(1.0 - BarReveal.eased()) * Palette.barHeight
+    end, opacity: fn() -> float
+      return BarReveal.eased()
+    end)
+    return VStack(alignment: StackAlignment.Fill) do
+      moving.frame(height: Palette.barHeight)
+      Spacer()
+    end
+  end
+end

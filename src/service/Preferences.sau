@@ -105,6 +105,11 @@ export class Preferences
       "dock = " .. tostring(options.dock),
       "scale = " .. tostring(options.scale),
       "accent = " .. options.accent,
+      "highlight = " .. options.highlight,
+      "wallpaperTint = " .. tostring(options.wallpaperTint),
+      "menuBarStyle = " .. options.menuBarStyle,
+      "dockStyle = " .. options.dockStyle,
+      "menuBarAutohide = " .. tostring(options.menuBarAutohide),
       "theme = " .. options.theme,
       "appearance = " .. options.appearance,
       "corners = " .. tostring(options.corners),
@@ -220,6 +225,16 @@ export class Preferences
         options.scale = (value as float?) ?? options.scale
       case "accent" then
         options.accent = value
+      case "highlight" then
+        options.highlight = value
+      case "wallpaperTint" then
+        options.wallpaperTint = value == "true"
+      case "menuBarStyle" then
+        options.menuBarStyle = value
+      case "dockStyle" then
+        options.dockStyle = value
+      case "menuBarAutohide" then
+        options.menuBarAutohide = value == "true"
       case "theme" then
         options.theme = value
       case "appearance" then
