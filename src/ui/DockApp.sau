@@ -159,7 +159,7 @@ export class DockApp extends View
   static jumpFrom: table<string, float> = {}
 
   -- The most dots under an icon: more windows than this show as many,
-  -- their ends fading almost to nothing, as if the row went on.
+  -- their ends fainter still, as if the row went on.
   static mostDots: integer = 5
 
   -- A dot for each of `windows`, side by side; with none, the room one
@@ -172,10 +172,10 @@ export class DockApp extends View
     local count = Math.min(windows, DockApp.mostDots)
     local fade = 0.0
     if count > 3 then
-      fade = 0.8
+      fade = 0.7
     end
     if windows > DockApp.mostDots then
-      fade = 1.45
+      fade = 1.1
     end
     local middle = ((count + 1) as float) / 2.0
     local half = (count as float) / 2.0
