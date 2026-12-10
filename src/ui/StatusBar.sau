@@ -101,12 +101,11 @@ export class StatusBar extends View
     end
     -- What is on the bar is kept as a picture over the glass: drawn again
     -- only when some of it changes, not whenever a window does.
-    -- Modern's bar melts into the wallpaper; aqua's is striped and ends
-    -- where it ends; retro's is solid, with a line under it.
-    -- Light, a band with a fine line under it: white melting into the
-    -- wallpaper reads as haze.
+    -- Modern's bar melts into the wallpaper, light or dark; aqua's is
+    -- striped and ends where it ends, with a fine line under it light;
+    -- retro's is solid, with a line under it.
     local fade = Palette.barHeight * Palette.barFade
-    if Palette.theme != "modern" or not Palette.dark then
+    if Palette.theme != "modern" then
       fade = 0.0
     end
     -- Placed over all of it, the stripes take its size, not the screen's.
@@ -121,7 +120,7 @@ export class StatusBar extends View
       tint: Palette.barTint,
       fade: fade
     )
-    if Palette.theme == "retro" or not Palette.dark then
+    if Palette.theme == "retro" or (Palette.theme == "aqua" and not Palette.dark) then
       local edge = Palette.outline
       if Palette.theme != "retro" then
         edge = Palette.black(0.10)
