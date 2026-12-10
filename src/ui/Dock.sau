@@ -19,7 +19,7 @@ from Palette import Palette
 from AppIcon import AppIcon
 from Transition import Transition
 from Pinstripes import Pinstripes
-from DockApp import DockApp
+from DockApp import DockApp, DockRaise
 from "systemui" import Pace
 
 export class Dock extends View
@@ -232,12 +232,12 @@ export class Dock extends View
       end
     end
 
-    local row = HStack(
+    local row = DockRaise(HStack(
       alignment: StackAlignment.Leading,
       sizing: StackSize.Fit,
       spacing: 8.0,
       children: items
-    )
+    ))
     local inset = EdgeInsets.only(left: 12.0, top: 7.0, right: 12.0, bottom: 3.0)
     -- The icons are kept as a picture over the glass: drawn again only
     -- when one of them changes, not whenever a window does.

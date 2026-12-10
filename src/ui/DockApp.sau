@@ -112,6 +112,15 @@ export class DockApp extends View
   end
 
   fn paint(el: Element, x: float, y: float) -> nil
+    -- The icon being dragged, inside a Dock that draws it last
+    -- (`DockRaise`): put by until the others are drawn, so that one it
+    -- passes on its way to a new place goes under it, not over.
+    if DockApp.raising and self.session.dockDragging == String.lower(self.program.name) then
+      DockApp.raised = fn()
+        self.paint(el, x, y)
+      end
+      return
+    end
     -- On its way from the place it had.
     if self.place > 0 then
       local a, _ = Glide.at("dock:" .. self.program.path, 0, self.place as float, 0.0, true)
@@ -156,6 +165,10 @@ export class DockApp extends View
   static jumpFrom: table<string, float> = {}
   static jumpOnce: table<string, boolean> = {}
   static jumpPhase: table<string, float> = {}
+  -- While a `DockRaise` draws its icons, and the dragged one's drawing,
+  -- put by for after the rest.
+  static raising: boolean = false
+  static raised: Action? = nil
 
   -- The app called `name` pressed: its icon jumps once and comes back,
   -- unless it is already jumping.
@@ -390,3 +403,22 @@ export class DockApp extends View
   end
 end
 
+-- The Dock's icons, with the one being dragged drawn after the others:
+-- over the icons it passes as it glides to its new place, as a Mac's is.
+export class DockRaise extends SingleChildView
+  fn init(child: View, key: string? = nil)
+    self.super(child, key)
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    DockApp.raised = nil
+    DockApp.raising = true
+    el.paintChildren(x, y)
+    DockApp.raising = false
+    local raised = DockApp.raised
+    DockApp.raised = nil
+    if raised != nil then
+      raised!()
+    end
+  end
+end
