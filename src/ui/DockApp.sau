@@ -409,6 +409,22 @@ export class DockApp extends View
         if not moved then
           -- While the icons are moving a tap opens nothing, as an iPad's.
           if inside and not self.editing() then
+            -- Clicked again straight away, on a computer: another window
+            -- of the app, a new one of it, growing out of the icon. Not
+            -- where the first click started it: that window is on its
+            -- way already.
+            local now = Os.clock()
+            local last = (scratch.clickedAt as float?) ?? -10.0
+            local twice = now - last <= Mouse.getDoubleClickTime()
+            scratch.clickedAt = now
+            if twice and not session.tablet() then
+              scratch.clickedAt = -10.0
+              if (scratch.hadWindows as boolean?) ?? false then
+                session.openAnother(self.program)
+              end
+              return true
+            end
+            scratch.hadWindows = #session.windowsOf(self.program.name) > 0
             -- A jump and back, to say it was pressed; starting, the
             -- bounce carries on from it.
             DockApp.jump(self.program.name)

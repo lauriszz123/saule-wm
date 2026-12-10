@@ -149,6 +149,11 @@ export class Client
   -- When it was last brought back out of the Dock, which it grows up out
   -- of (the ui's `WindowMotion`).
   restoredAt: float = -10.0
+
+  -- Opened as another of its app's windows from the Dock (a double
+  -- click on its icon): it grows up out of the icon as it is first
+  -- shown, as a window brought back out of it does (`dockApp`).
+  outOfIcon: boolean = false
   leftAt: float
   snapshot: Canvas?
 

@@ -3973,6 +3973,22 @@ export class Session
   -- Mac's do, until a window comes (`DockApp`).
   starting: table<string, float> = {}
 
+  -- Apps asked from the Dock for another window (`openAnother`), by
+  -- lower-case name: when. Their next window grows out of the icon.
+  anotherAsked: table<string, float> = {}
+
+  -- Another of `program`'s windows, from a double click on its Dock
+  -- icon, as on a computer: a new one of the app, started anew. Not on
+  -- a tablet, where an app runs once.
+  fn openAnother(program: Program) -> nil
+    if self.tablet() then
+      return
+    end
+    self.anotherAsked[String.lower(program.name)] = Os.clock()
+    self.remember(program)
+    self.launch(program)
+  end
+
   -- On a tablet an app runs once, as an iPad's: asked for again, from
   -- wherever (the search, a setting found, another app, a menu), its
   -- window comes back with what it was to open opened in it; and one on
@@ -4263,7 +4279,17 @@ export class Session
           Compositor.sendScale(ev.id, Window.getScale())
           Compositor.sendInputTiming(ev.id, Pointer.repeatDelay, Pointer.repeatInterval, Pointer.doubleClick)
           Table.insert(self.clients, client)
-          self.starting[String.lower(self.appName(client))] = nil
+          local named = String.lower(self.appName(client))
+          self.starting[named] = nil
+          -- Asked for from the Dock as another window: out of its icon.
+          local asked: float? = self.anotherAsked[named]
+          if asked != nil then
+            self.anotherAsked[named] = nil
+            if Os.clock() - asked! < 10.0 then
+              client.outOfIcon = true
+              client.dockApp = named
+            end
+          end
           self.workspace().add(client, self.split)
           self.paired(client)
           self.zoomArrived(client)
