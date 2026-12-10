@@ -173,9 +173,13 @@ export class AppIcon extends View
 
   -- A slight shadow under an icon `s` square at `left`, `top`, a little
   -- below it, as a Mac's Dock icons have: lifting them off the glass.
+  -- A shadow is a band round a box, clear inside it: the box is the
+  -- icon's foot and drawn in from its top and sides, not the icon moved
+  -- down, which left a clear strip between the icon and its shadow.
   static fn shadow(left: float, top: float, s: float) -> nil
     local spread = Math.max(2, Math.floor(s * 0.09))
-    Shadow.draw(0.16, spread, s * 0.23, s * 0.035, left, top, s, s)
+    local d = s * 0.035
+    Shadow.draw(0.16, spread, s * 0.23 - d, 0.0, left + d, top + 2.0 * d, s - 2.0 * d, s - 2.0 * d)
   end
 
   -- The icon of the app called `name`, `s` square at `left`, `top`.
