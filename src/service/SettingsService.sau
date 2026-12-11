@@ -311,6 +311,7 @@ export class SettingsService implements WmSettings
     -- own motions and every app's read these (uikit's `MotionPrefs`), so they
     -- are told with the look.
     SystemLook.useTransparency(options.reduceTransparency)
+    SystemLook.useGlass(options.glassBlur, options.glassTint)
     local pace = 1.0
     if options.animationSpeed == "slower" then
       pace = 1.6
@@ -432,6 +433,7 @@ export class SettingsService implements WmSettings
       transparency = "reduced"
     end
     text = text .. "motion " .. motion .. "\npace " .. tostring(SystemLook.motionPace) .. "\ntransparency " .. transparency .. "\n"
+    text = text .. "glass " .. tostring(SystemLook.glassBlur) .. " " .. tostring(SystemLook.glassTint) .. "\n"
     text = text .. "text " .. tostring(SystemLook.textSize) .. "\n"
     if SystemLook.increaseContrast then
       text = text .. "contrast increased\n"

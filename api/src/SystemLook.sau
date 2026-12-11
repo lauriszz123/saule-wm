@@ -7,7 +7,8 @@
 -- The window manager writes the look to a small file (named in
 -- `SAULE_LOOK`, which every app it starts is given): `theme NAME`,
 -- `mode light|dark`, `corners PIXELS`, `accent R G B`, `motion
--- reduced|full`, `pace SHARE`, `transparency reduced|full`, when they are
+-- reduced|full`, `pace SHARE`, `transparency reduced|full`, `glass BLUR
+-- COVER`, when they are
 -- chosen `highlight R G B` (what is selected, where it is not the
 -- accent) and `tint R G B` (the wallpaper's colour, which windows take a
 -- little of) and, when one was chosen, `font PATH`: the system's typeface, which uikit draws every
@@ -45,7 +46,7 @@
 
 import shine
 from DeviceForm import DeviceForm
-from uikit import AppLoop, Backdrop, Color, Colors, MotionPrefs, TextStyle, ToastLayer, Touch
+from uikit import AppLoop, Backdrop, Color, Colors, Glass, MotionPrefs, TextStyle, ToastLayer, Touch
 from Fonts import Fonts
 
 export class SystemLook
@@ -129,7 +130,21 @@ export class SystemLook
 
   static fn useTransparency(reduced: boolean) -> nil
     SystemLook.reduceTransparency = reduced
-    Backdrop.reduced = reduced
+    Backdrop.reduced = reduced or SystemLook.name == "slate" or SystemLook.name == "retro"
+  end
+
+  -- The glass, as Settings' Appearance makes it: how far what is behind
+  -- is blurred, in pixels, and how much of the tint covers it, 0 to 1.
+  -- uikit's glass is made the desktop's (`Glass`), so that an app's menu,
+  -- sheet and sidebar are the window manager's panels' glass.
+  static glassBlur: float = 30.0
+  static glassTint: float = 0.55
+
+  static fn useGlass(blur: float, tint: float) -> nil
+    SystemLook.glassBlur = Math.clamp(blur, 0.0, 40.0)
+    SystemLook.glassTint = Math.clamp(tint, 0.2, 0.9)
+    Glass.blur = SystemLook.glassBlur
+    Glass.cover = SystemLook.glassTint
   end
 
   -- A corner `radius` an app was drawn with, as round as the theme and
@@ -298,6 +313,8 @@ export class SystemLook
     local contrast: boolean = false
     local highlight: Color? = nil
     local tint: Color? = nil
+    local blur: float = 30.0
+    local cover: float = 0.55
 
     for line: string in String.split(text, "\n") do
       local words: table<string> = String.split(String.trim(line), " ")
@@ -318,6 +335,9 @@ export class SystemLook
         size = (words[2]! as float?) ?? 1.0
       elseif words[1] == "transparency" and #words >= 2 then
         solid = words[2]! == "reduced"
+      elseif words[1] == "glass" and #words >= 3 then
+        blur = (words[2]! as float?) ?? blur
+        cover = (words[3]! as float?) ?? cover
       elseif words[1] == "contrast" and #words >= 2 then
         contrast = words[2]! == "increased"
       elseif (words[1] == "highlight" or words[1] == "tint") and #words >= 4 then
@@ -351,6 +371,7 @@ export class SystemLook
     SystemLook.useMotion(still, pace)
     SystemLook.useTextSize(size)
     SystemLook.useTransparency(solid)
+    SystemLook.useGlass(blur, cover)
   end
 
   -- The system's typeface: the font file at `path`, or "" for the one
@@ -446,6 +467,9 @@ export class SystemLook
     Colors.surfaceLight = SystemLook.bar
     Colors.border = SystemLook.edge
     Colors.barLine = SystemLook.hairline
+    -- The solid themes' glass is solid in every app too.
+    SystemLook.useTransparency(SystemLook.reduceTransparency)
+
     -- Toasts clear the home indicator along a tablet's foot.
     ToastLayer.lift = 0.0
     if DeviceForm.tablet() then
