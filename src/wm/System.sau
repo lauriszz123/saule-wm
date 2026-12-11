@@ -510,12 +510,20 @@ export class System
     return info!.modifiedAt
   end
 
+  -- What the file at `path` says, or "" when it cannot be read. A file
+  -- the kernel keeps for a device can open and then fail to read: a
+  -- battery taken out or coming back says "No such device" for a moment.
   static fn read(path: string) -> string
     local file = Io.open(path, IoMode.Read)
     if file == nil then
       return ""
     end
-    local text = file!.read("a") ?? ""
+    local text = ""
+    try
+      text = file!.read("a") ?? ""
+    catch e: Error
+      text = ""
+    end
     file!.close()
     return text
   end

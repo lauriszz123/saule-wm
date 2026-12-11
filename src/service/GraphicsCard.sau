@@ -360,7 +360,13 @@ export class GraphicsCard
     if file == nil then
       return ""
     end
-    local text = file!.read("a") ?? ""
+    -- A device's file can open and then fail to read (it went away).
+    local text = ""
+    try
+      text = file!.read("a") ?? ""
+    catch e: Error
+      text = ""
+    end
     file!.close()
     return text
   end

@@ -376,17 +376,32 @@ export class StatusPanel extends View
 
   -- The battery: how full, and whether it is filling.
   static fn battery(session: Session) -> table<View>
-    local how = "On battery power"
-    if System.charging and System.charge >= 100 then
-      how = "Fully charged"
-    elseif System.charging then
-      how = "Charging"
+    -- How full, whether it charges, and how long it has: to empty on
+    -- battery, to full while charging (when the battery says how fast).
+    local said = tostring(System.charge) .. "%"
+    local minutes = System.minutesLeft
+    local time = ""
+    if minutes >= 0 then
+      local hours: integer = minutes / 60
+      time = tostring(hours) .. ":" .. String.format("%02d", minutes % 60)
     end
-    local full = tostring(System.charge) .. "%"
+    if System.charging and System.charge >= 100 then
+      said = said .. " · Fully charged"
+    elseif System.charging then
+      said = said .. " · Charging"
+      if time != "" then
+        said = said .. " · " .. time .. " until full"
+      end
+    else
+      said = said .. " · On battery"
+      if time != "" then
+        said = said .. " · " .. time .. " left"
+      end
+    end
     local line = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
       show(StatusPanel.title("Battery"))
       Spacer()
-      show(StatusPanel.note(full .. " · " .. how))
+      show(StatusPanel.note(said))
     end
     local rows: table<View> = {line}
     -- Low Power Mode, switched here whatever Settings has it do; the

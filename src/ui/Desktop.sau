@@ -612,6 +612,18 @@ export class Desktop extends View
       }
     )
 
+    -- A key with Mod is noted for a report: what reached the window
+    -- manager, whatever then takes it. Typing is not noted.
+    if Keys.modHeld(e) then
+      local held = ""
+      for name in {"ctrl", "alt", "shift"} do
+        if Keys.has(e, name) then
+          held = held .. name .. "+"
+        end
+      end
+      Flight.note("key", "mod+" .. held .. e.key)
+    end
+
     if Keys.pressed(e, Keymap.quit) then
       App.quit()
       return true

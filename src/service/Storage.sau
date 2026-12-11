@@ -661,7 +661,13 @@ export class Storage
     if file == nil then
       return ""
     end
-    local line = file!.read("l") ?? ""
+    -- A device's file can open and then fail to read (it went away).
+    local line = ""
+    try
+      line = file!.read("l") ?? ""
+    catch e: Error
+      line = ""
+    end
     file!.close()
     return String.trim(line)
   end

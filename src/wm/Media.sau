@@ -144,11 +144,23 @@ export class Media
   -- last.
   static fn all() -> table<Playing>
     local every: table<Playing> = {}
-    for pid, playing in Media.apps do
-      Table.insert(every, playing)
-    end
+    -- One thing playing is listed once. Web's engine says what it plays
+    -- as a Linux player too, with more buttons than Web says it has: the
+    -- player's buttons are kept, under the app's name.
+    local heard: table<string, Playing> = {}
     for playing in Media.linux do
       Table.insert(every, playing)
+      if playing.title != "" then
+        heard[playing.title] = playing
+      end
+    end
+    for pid, playing in Media.apps do
+      local same: Playing? = heard[playing.title]
+      if same != nil then
+        same!.app = playing.app
+      else
+        Table.insert(every, playing)
+      end
     end
     for playing in every do
       playing.at = Media.playedAt[playing.source] ?? 0.0
