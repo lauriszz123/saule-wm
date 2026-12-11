@@ -4,7 +4,9 @@
 -- and steps along the row (with Shift, back); letting go of Mod goes to
 -- the window picked, and Escape puts it away.
 --
--- The mark behind the icon picked slides from one to the next
+-- Each icon sits on a card of the panel's glass a step lighter, with the
+-- glass's edge (not a second blur: glass on glass reads as mud); the
+-- card picked is lighter again, and slides from one to the next
 -- (`SwitcherRow`).
 
 import shine
@@ -85,8 +87,8 @@ export class Switcher extends View
   end
 end
 
--- The row of icons, each in a square `tile` wide, and behind the one
--- picked a lighter square that slides to it from the one picked before.
+-- The row of icons, each on a card `tile` wide, and behind the one
+-- picked a lighter card that slides to it from the one picked before.
 export class SwitcherRow extends View
   children: table<View>
   picked: integer
@@ -137,9 +139,23 @@ export class SwitcherRow extends View
   fn paint(el: Element, x: float, y: float) -> nil
     local wanted = ((self.picked - 1) as float) * self.tile
     local at = (el.data.scratch.at as float?) ?? wanted
-    Graphics.setColor(1.0, 1.0, 1.0, 0.16)
-    Graphics.rectangle("fill", x + at + 4.0, y + 4.0, self.tile - 8.0, self.tile - 8.0, 18.0)
+    local side = self.tile - 8.0
+    local round = Palette.round(18.0)
+    for i = 1, el.childCount() do
+      SwitcherRow.card(x + ((i - 1) as float) * self.tile + 4.0, y + 4.0, side, round, 0.06, 0.10)
+    end
+    SwitcherRow.card(x + at + 4.0, y + 4.0, side, round, 0.16, 0.28)
     Graphics.setColor(1.0, 1.0, 1.0, 1.0)
     el.paintChildren(x, y)
+  end
+
+  -- A card at (`x`, `y`), `side` square: the text's colour at `fill`
+  -- over the glass, and its edge at `edge`, as every glass surface has.
+  static fn card(x: float, y: float, side: float, round: float, fill: float, edge: float) -> nil
+    Palette.text.withAlpha(fill).apply()
+    Graphics.rectangle("fill", x, y, side, side, round)
+    Palette.text.withAlpha(edge).apply()
+    Graphics.setLineWidth(1.0)
+    Graphics.rectangle("line", x + 0.5, y + 0.5, side - 1.0, side - 1.0, round)
   end
 end
