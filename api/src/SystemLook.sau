@@ -66,8 +66,8 @@ export class SystemLook
   -- there. And how long every motion takes, as a share of its own
   -- length (Settings' animation speed: 1.6 slower, 0.6 faster). Set
   -- with `useMotion`, which tells uikit too (`MotionPrefs`), so its own
-  -- controls follow; what times itself reads both through systemui's
-  -- `Pace`.
+  -- controls follow; what times itself reads both through
+  -- `MotionPrefs.time`.
   static reduceMotion: boolean = false
   static motionPace: float = 1.0
 

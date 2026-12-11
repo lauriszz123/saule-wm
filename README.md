@@ -22,9 +22,8 @@ It is one of the three repositories Saule Linux is built from, beside
 [saule-linux](https://github.com/lauriszz123/saule-linux) (the system and
 the build) and
 [saule-linux-apps](https://github.com/lauriszz123/saule-linux-apps) (the
-apps); `api/` is the `wmapi` package the apps talk to it with, and
-`systemui/` the interface they and the window manager share ([One
-interface](#one-interface)). See saule-linux's README, [The
+apps); `api/` is the `wmapi` package the apps talk to it with
+(both are drawn with saule-uikit: [One interface](#one-interface)). See saule-linux's README, [The
 repositories](https://github.com/lauriszz123/saule-linux#the-repositories),
 for checking them out together.
 
@@ -195,26 +194,29 @@ at an iPad's sizes.
 
 ## One interface
 
-The window manager and every app are drawn with one set of pieces, the
-`systemui` package (`systemui/`, beside `api/`), so that a bar, a
-button, a sidebar or a sheet is the same wherever it is:
+The window manager and every app are drawn with one set of pieces,
+saule-uikit's, so that a bar, a button, a sidebar or a sheet is the same
+wherever it is: its tokens (`Durations`, `Easings`, `Springs`, `Sizes`,
+`Space`, `Radius`, `TextRole`) and its components (`Toolbar` with its
+`BarButton`s, `Segmented`, `SearchField`, `SourceRow`, `Group` and
+`Row`, `Divider`, `EmptyState`, `Sheet` and `Alert`, `Appear`,
+`Pressable`, `FocusRing`, `ContextMenu`, `showToast`). The desktop's
+look (`SystemLook`, in `wmapi`) sets uikit's colours, glass and motion
+settings, so every app follows the theme, Reduce motion and Increase
+contrast. What only one app has stays in that app; what two have
+belongs in uikit.
 
-- `Pace`: how long motions take and how they move, one set for all of
-  them. Settings' "Reduce motion" and animation speed reach every app
-  with the look (`SystemLook`, in `wmapi`), and every length is read
-  through `Pace.of`, which applies them.
-- `Metrics`: the sizes of bars, rows and controls, the space between
-  things, the sizes of text and the roundness of shapes; a tablet's
-  larger where a finger touches.
-- the pieces: `AppBar` (the bar across a window's top) and its
-  `BarButton`s, `Segmented`, `SearchField`, `SourceRow` (a sidebar's
-  row), `Hairline`, `EmptyState`, `Sheet` and `Alert`, `Appear`
-  (what arrives fades in rising a little) and `Pressable` (what a finger
-  presses sinks and springs back).
-
-Each answers the pointer (a hover lightens, a press darkens, a choice
-slides across) in the desktop's look, whatever the theme. What only one
-app has stays in that app; what two have belongs here.
+**The unified title bar.** A Saule app draws the strip across its
+window's top itself: its `Toolbar`, or a strip with only its title
+where it has none, with the window's title after the window buttons, as
+a Mac's unified toolbar (uikit's `TitleStrip`, Shine's
+`Window.setTitleBar`). Under Modern and Aqua the window manager takes
+it (`ui/Chrome.sau`), drawing no title bar of its own, only the buttons
+over the strip's leading end; dragged where none of the app's controls
+is, the strip moves the window, and double-clicked it does what
+Settings says a title bar's double-click does. Slate and Retro keep
+their own title bars over every window, and other programs' windows
+keep the window manager's bar under every theme.
 
 ## The size of everything
 

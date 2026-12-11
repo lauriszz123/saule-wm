@@ -8,7 +8,7 @@
 -- same code as the screen's. The desktop's themes (`SystemLook`) are here
 -- too, so that every app draws in the one chosen: in uikit's colours.
 -- The pieces every app's window is made of in that look (its bar and
--- buttons, sheets, sidebars) are the `systemui` package, beside this one.
+-- buttons, sheets, sidebars) are uikit's.
 
 export from WmOptions import *
 export from GraphicsDevice import *

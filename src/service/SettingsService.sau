@@ -308,7 +308,7 @@ export class SettingsService implements WmSettings
     SettingsService.linuxApps = options.linuxApps
     Launcher.linuxApps(options.linuxApps)
     -- How things move and whether glass is solid: the window manager's
-    -- own motions and every app's read these (systemui's `Pace`), so they
+    -- own motions and every app's read these (uikit's `MotionPrefs`), so they
     -- are told with the look.
     SystemLook.useTransparency(options.reduceTransparency)
     local pace = 1.0
