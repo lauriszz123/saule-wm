@@ -18,7 +18,6 @@ from uikit import *
 from wm import Notice, SeenNetwork, Session, System
 from Clock import Clock
 from Palette import Palette
-from "systemui" import Hairline
 from StatusGlyph import StatusGlyph
 from StatusItems import StatusItems
 from SystemMenu import SystemMenu
@@ -202,7 +201,7 @@ export class StatusPanel extends View
         session.refresh()
       end)
     end
-    local rows: table<View> = {head, quiet, Hairline(colour: Palette.outline)}
+    local rows: table<View> = {head, quiet, Divider(color: Palette.outline)}
     if #session.history == 0 then
       Table.insert(rows, Spacer().frame(height: 6.0))
       Table.insert(rows, StatusPanel.note("No Notifications").centered())

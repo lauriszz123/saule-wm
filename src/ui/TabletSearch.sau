@@ -18,7 +18,6 @@ import shine
 from uikit import *
 from wm import SearchHit, Session, TouchInput
 from Palette import Palette
-from "systemui" import Hairline
 from LauncherRow import LauncherRow
 from LauncherView import LauncherView
 from SearchGlyph import SearchGlyph
@@ -223,7 +222,7 @@ export class TabletSearch extends View
     local rows: table<View> = {}
     for i = 1, Math.min(#hits, TabletSearch.rows) do
       if i > 1 then
-        Table.insert(rows, Hairline(indent: 60.0, colour: Palette.rule()))
+        Table.insert(rows, Divider(indent: 60.0, color: Palette.rule()))
       end
       Table.insert(rows, TabletSearch.row(session, hits[i]))
     end

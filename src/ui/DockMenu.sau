@@ -19,7 +19,6 @@
 from uikit import *
 from wm import Launcher, Program, Session
 from Palette import Palette
-from "systemui" import Hairline
 from Dock import Dock
 from DockApp import DockApp
 from SystemMenu import SystemMenu
@@ -219,7 +218,7 @@ export class DockMenu extends View
     if not session.tablet() then
       return SystemMenu.separator(thickness: thickness).padding(insets: EdgeInsets.symmetric(vertical: more))
     end
-    local line = Hairline(colour: Palette.rule(), thickness: thickness)
+    local line = Divider(color: Palette.rule(), thickness: thickness)
     return line.padding(insets: EdgeInsets.symmetric(vertical: more))
   end
 end

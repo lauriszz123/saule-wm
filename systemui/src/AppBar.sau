@@ -13,7 +13,6 @@
 
 from uikit import *
 from "wmapi" import SystemLook
-from Hairline import Hairline
 
 export class AppBar extends View
   children: table<View>
@@ -65,7 +64,7 @@ export class AppBar extends View
     end
     return VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit) do
       show(filled)
-      Hairline()
+      Divider()
     end
   end
 end

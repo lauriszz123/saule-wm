@@ -22,7 +22,6 @@ from uikit import *
 -- `Client` too: `session.focused` is one, and its fields need the type.
 from wm import Client, Session, System
 from Palette import Palette
-from "systemui" import Hairline
 from Pinstripes import Pinstripes
 from Clock import Clock
 from SunLogo import SunLogo
@@ -129,7 +128,7 @@ export class StatusBar extends View
       if Palette.theme == "slate" and Palette.dark then
         edge = Color(1.0, 1.0, 1.0, 0.08)
       end
-      local line = Hairline(colour: edge)
+      local line = Divider(color: edge)
       return VStack(alignment: StackAlignment.Fill) do
         glass.expanded()
         show(line)

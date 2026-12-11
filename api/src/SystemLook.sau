@@ -444,6 +444,8 @@ export class SystemLook
     Colors.surface = SystemLook.window
     Colors.surfaceLight = SystemLook.bar
     Colors.border = SystemLook.edge
+    Colors.barLine = SystemLook.hairline
+    Colors.rowLine = SystemLook.rule
     Colors.text = SystemLook.text
     Colors.textMuted = SystemLook.dimText
     Colors.primary = deep

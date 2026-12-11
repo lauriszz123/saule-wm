@@ -29,7 +29,7 @@ from StatusPanel import StatusPanel
 from Pull import Pull
 from AppIcon import AppIcon
 from StatusBar import StatusBar
-from "systemui" import Hairline, Pressable
+from "systemui" import Pressable
 from ControlCards import ControlCards
 from SwipeAway import SwipeAway
 from NoticeStack import NoticeStack
@@ -823,7 +823,7 @@ export class TabletPanel extends View
 
   -- A thin line between a card's parts.
   static fn rule() -> View
-    return Hairline(colour: Palette.text.withAlpha(0.12))
+    return Divider(color: Palette.text.withAlpha(0.12))
   end
 
   -- Wi-Fi: its switch, and the networks in range to join one.

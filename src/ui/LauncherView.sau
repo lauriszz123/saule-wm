@@ -25,7 +25,6 @@ from uikit import *
 -- `Program` too: the list holds them, and their fields need the type.
 from wm import Search, SearchHit, Session
 from Palette import Palette
-from "systemui" import Hairline
 from LauncherRow import LauncherRow
 from SearchGlyph import SearchGlyph
 
@@ -119,7 +118,7 @@ export class LauncherView extends View
       width = LauncherView.wide
       Table.insert(column, LauncherView.divider())
       local list = LauncherView.results(matches, index, typed, launch, LauncherView.rows)
-      local line = Hairline(vertical: true, colour: Palette.rule())
+      local line = VerticalDivider(color: Palette.rule())
       local beside = HStack(alignment: StackAlignment.Fill) do
         list.frame(width: LauncherView.listWidth)
         line.padding(insets: EdgeInsets.symmetric(vertical: 12.0))
@@ -184,7 +183,7 @@ export class LauncherView extends View
 
   -- A hairline between the search bar and the list.
   static fn divider() -> View
-    return Hairline(inset: Space.s4, colour: Palette.rule())
+    return Divider(indent: Space.s4, endIndent: Space.s4, color: Palette.rule())
   end
 
   -- The apps that match, at most `Palette.launcherRows` of them: the ones
