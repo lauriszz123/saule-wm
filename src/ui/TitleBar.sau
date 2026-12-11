@@ -83,7 +83,6 @@ export class TitleBar extends View
 
     local top = (Palette.titleHeight - size) / 2.0
     local reach = Palette.buttonTarget
-    local targetTop = (Palette.titleHeight - reach) / 2.0
     -- Slate: Windows' caption buttons, made a Mac's: the thin marks and
     -- the fills under the pointer (close red) of Windows, wider than
     -- high, at the left in a Mac's order (close, minimise, maximise),
@@ -140,7 +139,7 @@ export class TitleBar extends View
     return ZStack(alignment: Alignment.center()) do
       show(self.mover)
       show(middle)
-      Positioned(left: 10.0 - (reach - size) / 2.0, top: targetTop, child: buttons)
+      Positioned(left: 10.0 - (reach - size) / 2.0, top: 0.0, bottom: 0.0, child: buttons)
     end
   end
 
