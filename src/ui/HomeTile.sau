@@ -58,7 +58,7 @@ export class HomeTile extends View
     return VStack(alignment: StackAlignment.Center, spacing: 8.0, children: {
       face,
       label.centered().frame(height: 18.0),
-    }).lazy(bleed: 2.0)
+    }).lazy(bleed: 2.0).accessibility(role: AccessRole.Button, label: self.program.name)
   end
 
   fn ticks() -> boolean

@@ -1,0 +1,161 @@
+-- The keyboard in a menu that is open (the system menu, the app's menus,
+-- a Dock menu), as a Mac's: Down and Up go through the items that can be
+-- used, from the top or from the bottom, Return or Space picks the one
+-- lit, and Left and Right go to the menu beside it along the bar (from
+-- the right where the language is written right to left). Escape closes
+-- it, as ever.
+--
+-- A menu's items say what they are as it is built (`SystemMenu.item`):
+-- `begin` at the start of its body, then `add` for each item, in order.
+-- The pointer moved onto an item takes over from the keyboard.
+
+import shine
+from uikit import *
+from wm import Session
+
+export class MenuKeys
+  -- The open menu's items as it was last built: what each does, and
+  -- whether it can be used now.
+  static local picks: table<Action> = {}
+  static local usable: table<boolean> = {}
+  static local menu: string = ""
+
+  -- The item lit from the keyboard (from 1), 0 for none.
+  static at: integer = 0
+
+  -- Where each of the bar's menu titles stands across the screen (0 the
+  -- app's name), for a menu opened from the keyboard to hang under it.
+  static lefts: table<integer, float> = {}
+
+  -- The menu called `name` is being built: its items follow. Another
+  -- menu than before starts with none lit.
+  static fn begin(name: string) -> nil
+    if name != MenuKeys.menu then
+      MenuKeys.menu = name
+      MenuKeys.at = 0
+    end
+    MenuKeys.picks = {}
+    MenuKeys.usable = {}
+  end
+
+  -- The next item: its place among them, to know whether it is lit.
+  static fn add(usable: boolean, pick: Action) -> integer
+    Table.insert(MenuKeys.picks, pick)
+    Table.insert(MenuKeys.usable, usable)
+    return #MenuKeys.picks
+  end
+
+  -- A key while a menu is open: true where it was the menu's.
+  static fn key(session: Session, e: KeyEvent) -> boolean
+    match e.key
+      case "down" then
+        MenuKeys.step(session, 1)
+        return true
+      case "up" then
+        MenuKeys.step(session, -1)
+        return true
+      case "return" then
+        return MenuKeys.pick()
+      case "space" then
+        return MenuKeys.pick()
+      case "escape" then
+        MenuKeys.at = 0
+        return false
+      case _ then
+        local along = e.along()
+        if along != 0 then
+          return MenuKeys.beside(session, along)
+        end
+        return false
+    end
+  end
+
+  -- The item lit, done: false where none is, for Return to close the
+  -- menu as it did.
+  static local fn pick() -> boolean
+    local at = MenuKeys.at
+    MenuKeys.at = 0
+    if at > 0 and at <= #MenuKeys.picks and MenuKeys.usable[at]! then
+      local chosen: Action = MenuKeys.picks[at]!
+      chosen()
+      return true
+    end
+    return false
+  end
+
+  -- The next item that can be used `by` (1 down, -1 up), round from the
+  -- end to the start.
+  static local fn step(session: Session, by: integer) -> nil
+    local count = #MenuKeys.picks
+    if count == 0 then
+      return
+    end
+    local at = MenuKeys.at
+    if at == 0 and by < 0 then
+      at = count + 1
+    end
+    for _ = 1, count do
+      at += by
+      if at < 1 then
+        at = count
+      elseif at > count then
+        at = 1
+      end
+      if MenuKeys.usable[at]! then
+        MenuKeys.at = at
+        session.changed = true
+        return
+      end
+    end
+  end
+
+  -- The menu `by` along the bar from the one open: the system menu
+  -- before the app's name, then the app's own menus.
+  static local fn beside(session: Session, by: integer) -> boolean
+    local client = session.focused
+    if session.dockMenu != "" or client == nil then
+      return false
+    end
+    local last = #session.menusOf(client!)
+    local now = -1
+    if session.appMenuOpen then
+      now = session.appMenuIndex
+    end
+    local next = Math.clamp(now + by, -1, last)
+    if next == now then
+      return true
+    end
+    MenuKeys.at = 0
+    if next < 0 then
+      session.toggleMenu()
+    elseif session.menuOpen then
+      session.appMenuLeft = MenuKeys.lefts[next] ?? 0.0
+      session.openAppMenu(next)
+    else
+      session.slideAppMenu(next, MenuKeys.lefts[next] ?? 0.0)
+    end
+    return true
+  end
+end
+
+-- A menu title in the bar, noting where it stands across the screen as
+-- it is drawn (`MenuKeys.lefts`).
+export class MenuPlace extends View
+  child: View
+  index: integer
+
+  fn init(child: View, index: integer, key: string? = nil)
+    self.super(key)
+    self.child = child
+    self.index = index
+  end
+
+  fn body(context: BuildContext) -> View
+    return self.child
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    MenuKeys.lefts[self.index] = x
+    el.paintChildren(x, y)
+  end
+end

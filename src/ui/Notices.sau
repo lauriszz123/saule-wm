@@ -128,7 +128,9 @@ export class Notices extends View
     local over = fn(on: boolean)
       notice.held = on
     end
+    -- A notification: what it says, read as it arrives (`AccessRole.Status`).
     return Pressable(shown, onTap: away, onHover: over, shrink: 0.97)
+      .accessibility(role: AccessRole.Status, hint: "Opens it")
   end
 
   -- An app's question's buttons, at the right under its words, as a
@@ -195,6 +197,6 @@ export class Notices extends View
       .lineLimit(1)
       .padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: 5.0))
       .background(fill, 8.0)
-    return Pressable(face, onTap: pressed, shrink: 0.94)
+    return Pressable(face, onTap: pressed, shrink: 0.94).accessibility(role: AccessRole.Button, label: word)
   end
 end

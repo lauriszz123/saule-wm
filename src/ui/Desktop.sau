@@ -7,6 +7,7 @@ import shine
 from uikit import *
 from wm import Changed, Client, Direction, Flight, Keymap, Node, Power, Rotation, Session, SessionEnd, Split, System, TouchInput, OnScreen
 from Palette import Palette
+from MenuKeys import MenuKeys
 from Wallpaper import Wallpaper
 from StatusBar import StatusBar
 from ClientWindow import ClientWindow
@@ -637,6 +638,12 @@ export class Desktop extends View
     end
 
     -- The lock screen, a question or the system menu has the keyboard.
+    -- A menu open: the arrows go through it and along the bar, Return
+    -- picks (`MenuKeys`).
+    local menuShown = session.menuOpen or session.appMenuOpen or session.dockMenu != ""
+    if menuShown and not session.locked and session.confirming == "" and MenuKeys.key(session, e) then
+      return true
+    end
     if session.locked or session.confirming != "" or session.menuOpen then
       return Desktop.overlayKey(session, e)
     end

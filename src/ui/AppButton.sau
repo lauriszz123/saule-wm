@@ -5,6 +5,7 @@
 from uikit import *
 from wm import Session
 from Palette import Palette
+from MenuKeys import MenuPlace
 
 export class AppButton extends View
   session: Session
@@ -43,6 +44,8 @@ export class AppButton extends View
         session.slideAppMenu(0, absoluteOf(context.element()).dx)
       end
     end
-    return GestureArea(child: shown, onTap: open, onHover: over)
+    local title = GestureArea(child: shown, onTap: open, onHover: over)
+      .accessibility(role: AccessRole.MenuItem, expanded: session.appMenuOpen and session.appMenuIndex == 0)
+    return MenuPlace(title, 0)
   end
 end

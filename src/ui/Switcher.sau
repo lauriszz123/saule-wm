@@ -53,7 +53,9 @@ export class Switcher extends View
     local icons: table<View> = {}
     for client in list do
       local icon = AppIcon(session.appName(client), key: "icon" .. tostring(client.id))
-      Table.insert(icons, icon.padding(tile * 0.17))
+      local app = session.appName(client)
+      local said = icon.padding(tile * 0.17).accessibility(role: AccessRole.ListItem, label: app, value: client.title, selected: #icons + 1 == picked)
+      Table.insert(icons, said)
     end
     local row = SwitcherRow(icons, picked, tile)
 
@@ -77,6 +79,7 @@ export class Switcher extends View
       radius: 24.0
     )
     local panel = glass.background(nil, 24.0, border: Palette.launcherOutline)
+      .accessibility(role: AccessRole.List, label: "Windows", modal: true)
     local high = tile + 6.0 + Switcher.named + 2.0 * Switcher.inset
     local sized = panel.frame(width: wide + 2.0 * Switcher.inset, height: high)
     return VStack(alignment: StackAlignment.Center) do

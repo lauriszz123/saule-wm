@@ -204,7 +204,8 @@ export class MissionControl extends View
           end
           context.markNeedsBuild()
         end)
-        Table.insert(layers, Positioned(left: x, top: y, width: ww, height: wh, child: area))
+        local named = area.accessibility(role: AccessRole.Button, label: client.title, value: session.appName(client))
+        Table.insert(layers, Positioned(left: x, top: y, width: ww, height: wh, child: named))
       end
     end
 

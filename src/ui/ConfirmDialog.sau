@@ -128,7 +128,7 @@ export class ConfirmDialog extends View
     local held = GestureArea(
       child: card.frame(width: Palette.confirmWidth),
       onTap: nothing
-    )
+    ).accessibility(role: AccessRole.Dialog, modal: true)
     local screen = Backdrop(
       child: held.centered(),
       blur: Palette.confirmScreenBlur,
@@ -141,6 +141,6 @@ export class ConfirmDialog extends View
   static fn button(title: string, fill: Color, pressed: Action) -> View
     local label = Text(title).font(TextRole.Body.size()).foregroundStyle(Palette.text)
     local shown = label.centered().background(fill, 7.0)
-    return GestureArea(child: shown, onTap: pressed)
+    return GestureArea(child: shown, onTap: pressed).accessibility(role: AccessRole.Button, label: title)
   end
 end

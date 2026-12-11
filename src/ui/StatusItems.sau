@@ -98,6 +98,7 @@ export class StatusItems extends View
       onTap: next
     )
     return Tooltip(child: area, message: "Input source: click for the next", delay: 0.6)
+      .accessibility(role: AccessRole.Button, label: "Input source", hint: "Changes to the next")
   end
 
   -- The network's picture: a cable when one carries it, else Wi-Fi with
@@ -183,6 +184,7 @@ export class StatusItems extends View
       onTap: open
     )
     return Tooltip(child: area, message: StatusItems.tip(kind, level), delay: 0.6)
+      .accessibility(role: AccessRole.MenuItem, label: StatusItems.tip(kind, level), expanded: session.panel == panel)
   end
 
   -- What one says when the pointer rests on it.

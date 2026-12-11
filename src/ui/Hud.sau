@@ -50,7 +50,8 @@ export class Hud extends View
       Hud.height / 2.0,
       border: Palette.launcherOutline
     )
-    return pill.frame(width: Hud.width, height: Hud.height)
+    -- What a key changed, read out as it shows.
+    return pill.frame(width: Hud.width, height: Hud.height).accessibility(role: AccessRole.Status)
   end
 
   -- It has a tick to run: see `View.ticks`.

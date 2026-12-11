@@ -18,6 +18,7 @@ from uikit import *
 from "wmapi" import BarMenu, KeyActions
 from wm import Client, Keymap, Session
 from Palette import Palette
+from MenuKeys import MenuKeys
 from SystemMenu import SystemMenu
 from SystemMenuItem import SystemMenuItem
 
@@ -37,6 +38,7 @@ export class AppMenu extends View
     local session = self.session
     local client = session.focused
     local items: table<View> = {}
+    MenuKeys.begin("app " .. tostring(session.appMenuIndex))
 
     -- One of the menus the app gave the bar (File, Edit…): its items.
     local menus: table<BarMenu> = {}
@@ -134,6 +136,7 @@ export class AppMenu extends View
       radius: 8.0
     )
     local card = glass.background(nil, 8.0, border: Palette.launcherOutline)
+      .accessibility(role: AccessRole.Menu, modal: true)
     local nothing = fn()
     end
     local held = GestureArea(
@@ -172,7 +175,7 @@ export class AppMenu extends View
         local pick = fn()
           session.chooseMenu(client, id)
         end
-        Table.insert(items, SystemMenuItem(item.title, keys, item.enabled, pick, checked: item.checked, room: room))
+        Table.insert(items, SystemMenuItem(item.title, keys, item.enabled, pick, checked: item.checked, room: room, place: MenuKeys.add(item.enabled, pick)))
       end
     end
     return items

@@ -93,7 +93,7 @@ export class ShotTools extends View
     local card = glass.background(nil, corner, border: Palette.launcherOutline)
     local nothing = fn()
     end
-    local held = GestureArea(child: card, onTap: nothing)
+    local held = GestureArea(child: card, onTap: nothing).accessibility(role: AccessRole.Toolbar, label: "Screenshot")
     local placed = VStack(alignment: StackAlignment.Center) do
       Spacer()
       show(held)
@@ -126,6 +126,6 @@ export class ShotTools extends View
     end
     local word = Text(label).font(13.0).foregroundStyle(colour)
     local pill = word.padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: high)).background(fill, Palette.round(6.0))
-    return GestureArea(child: pill, onTap: pressed)
+    return GestureArea(child: pill, onTap: pressed).accessibility(role: AccessRole.Button, label: label, selected: on)
   end
 end

@@ -22,6 +22,7 @@ from uikit import *
 -- `Client` too: `session.focused` is one, and its fields need the type.
 from wm import Client, Keymap, Session, System
 from Palette import Palette
+from MenuKeys import MenuKeys
 from SystemMenuItem import SystemMenuItem
 
 export class SystemMenu extends View
@@ -34,6 +35,7 @@ export class SystemMenu extends View
 
   fn body(context: BuildContext) -> View
     local session = self.session
+    MenuKeys.begin("system")
 
     local quitting = "Force Quit"
     local focused = session.focused
@@ -96,6 +98,7 @@ export class SystemMenu extends View
       radius: 10.0
     )
     local card = glass.background(nil, 10.0, border: Palette.launcherOutline)
+      .accessibility(role: AccessRole.Menu, label: "System", modal: true)
 
     -- A press on the menu's own background is the menu's, and does
     -- nothing; anywhere else closes it.
@@ -121,7 +124,7 @@ export class SystemMenu extends View
     pick: Action,
     number: string = ""
   ) -> View
-    return SystemMenuItem(title, shortcut, enabled, pick, number: number)
+    return SystemMenuItem(title, shortcut, enabled, pick, number: number, place: MenuKeys.add(enabled, pick))
   end
 
   -- A hairline between groups of items.

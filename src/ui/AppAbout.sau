@@ -64,7 +64,7 @@ export class AppAbout extends View
     end
     local nothing = fn()
     end
-    local held = GestureArea(child: card.frame(width: 300.0), onTap: nothing)
+    local held = GestureArea(child: card.frame(width: 300.0), onTap: nothing).accessibility(role: AccessRole.Dialog, modal: true)
     return GestureArea(child: held.centered(), onTap: close)
   end
 end

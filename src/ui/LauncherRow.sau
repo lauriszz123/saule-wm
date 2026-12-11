@@ -42,6 +42,7 @@ export class LauncherRow extends View
     local inset = EdgeInsets.symmetric(horizontal: 12.0, vertical: 7.0)
     local shown = row.padding(insets: inset).background(fill, 8.0)
     return GestureArea(child: shown, onTap: self.onLaunch)
+      .accessibility(role: AccessRole.Button, label: hit.title, value: hit.detail, selected: self.selected)
   end
 
   -- An app's own icon; Settings' and Files' for what opens in them; a

@@ -42,6 +42,29 @@ export class WindowButton extends View
     self.dot = dot
   end
 
+  -- What it does, as its tooltip and a screen reader say it: "" for a
+  -- mark that is not one of the three.
+  static fn name(mark: string) -> string
+    match mark
+      case "close" then
+        return "Close"
+      case "minimise" then
+        return "Minimise"
+      case "zoom" then
+        if Palette.theme == "slate" then
+          return "Maximise"
+        end
+        return "Zoom"
+      case _ then
+        return ""
+    end
+  end
+
+  -- A button, by what it does; dimmed where it is not there to be used.
+  fn semantics(el: Element) -> Semantics?
+    return Semantics(role: AccessRole.Button, label: WindowButton.name(self.mark), disabled: not self.enabled)
+  end
+
   fn layout(el: Element, constraints: Constraints) -> Size
     return constraints.biggest()
   end

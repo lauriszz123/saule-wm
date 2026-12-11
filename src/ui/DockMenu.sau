@@ -19,6 +19,7 @@
 from uikit import *
 from wm import Launcher, Program, Session
 from Palette import Palette
+from MenuKeys import MenuKeys
 from Dock import Dock
 from DockApp import DockApp
 from SystemMenu import SystemMenu
@@ -36,6 +37,7 @@ export class DockMenu extends View
   fn body(context: BuildContext) -> View
     local session = self.session
     local name = session.dockMenu
+    MenuKeys.begin("dock " .. name)
     local program: Program? = nil
     for each in session.programs() do
       if String.lower(each.name) == name then
@@ -136,6 +138,7 @@ export class DockMenu extends View
       radius: corner
     )
     local card = glass.background(nil, corner, border: Palette.launcherOutline)
+      .accessibility(role: AccessRole.Menu, modal: true)
     local nothing = fn()
     end
     local held = GestureArea(child: card.frame(width: width), onTap: nothing)

@@ -96,7 +96,14 @@ export class DockApp extends View
     end
     -- Clear of the Dock, as a Mac's names are: past its inset over the
     -- icons, and as far again.
+    -- Read as a button by its app's name, and whether the app is open,
+    -- as a Mac's Dock is.
+    local state: string? = nil
+    if open > 0 then
+      state = "Open"
+    end
     return Tooltip(child: kept, message: named, delay: 0.15, above: true, gap: 16.0)
+      .accessibility(role: AccessRole.Button, label: self.program.name, value: state)
   end
 
   -- Where its icon's top left corner is, in it: the cross's (`RemoveCross`).

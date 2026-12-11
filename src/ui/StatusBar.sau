@@ -111,7 +111,7 @@ export class StatusBar extends View
     -- Placed over all of it, the stripes take its size, not the screen's.
     local content = ZStack(children: {
       Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Pinstripes()),
-      row.padding(insets: inset).lazy(),
+      row.padding(insets: inset).lazy().accessibility(role: AccessRole.Toolbar, label: "Menu bar"),
     })
     local glass = Backdrop(
       child: content,
@@ -217,6 +217,7 @@ export class StatusBar extends View
       session.togglePanel("notifications")
     end
     return GestureArea(child: shown, onTap: open, key: "clock")
+      .accessibility(role: AccessRole.Button, label: "Notification Centre", value: Clock.time(), expanded: session.panel == "notifications")
   end
 
   -- The sun, lit while its menu is open, as a Mac lights its apple.
@@ -232,6 +233,7 @@ export class StatusBar extends View
       session.toggleMenu()
     end
     return GestureArea(child: shown, onTap: open)
+      .accessibility(role: AccessRole.MenuItem, label: "System", expanded: session.menuOpen)
   end
 
   -- The workspaces in use (the one on screen, and those with windows),
@@ -257,6 +259,7 @@ export class StatusBar extends View
             session.show(number)
           end
           GestureArea(child: StatusBar.workspace(number, shown), onTap: go)
+            .accessibility(role: AccessRole.Button, label: "Workspace " .. tostring(number), selected: shown)
         end
       end
     end
