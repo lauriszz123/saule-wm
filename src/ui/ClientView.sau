@@ -291,6 +291,10 @@ export class ClientView extends View
             bh += r
           end
           Blur.draw(bx, by, bw, bh, Palette.glassBlur, r, opacity, 0.0, "", true, Palette.glassSaturation)
+          -- The blur takes in all of the part: a change under any of it
+          -- (a window button lit) draws all of it again, not that patch
+          -- alone blurred from what was left on the screen around it.
+          Repaint.panel(bx, by, bx + bw, by + bh)
         else
           Palette.windowBlank.withAlpha(opacity).apply()
           Graphics.rectangle("fill", x, y, w, h, r)

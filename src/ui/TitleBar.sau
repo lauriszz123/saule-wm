@@ -89,7 +89,10 @@ export class TitleBar extends View
     local top = (Palette.titleHeight - size) / 2.0
     local reach = Palette.buttonTarget
     if self.bare then
+      -- Over an app's own strip: the room round the buttons moves the
+      -- window, as a Mac's does.
       return ZStack(alignment: Alignment.center()) do
+        show(self.mover)
         Positioned(left: 10.0 - (reach - size) / 2.0, top: 0.0, bottom: 0.0, child: buttons)
       end
     end
