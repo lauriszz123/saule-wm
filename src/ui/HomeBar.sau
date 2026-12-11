@@ -45,7 +45,6 @@ import shine
 from uikit import *
 from wm import Flight, Session, TouchInput
 from Palette import Palette
-from "systemui" import Pressable
 from StatusGlyph import StatusGlyph
 from Fling import Fling
 from Dock import Dock

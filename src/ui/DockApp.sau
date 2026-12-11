@@ -16,7 +16,6 @@ from uikit import *
 from wm import Program, Session
 from Palette import Palette
 from AppIcon import AppIcon
-from "systemui" import PressFace
 from Glide import Glide
 from RemoveCross import RemoveCross
 

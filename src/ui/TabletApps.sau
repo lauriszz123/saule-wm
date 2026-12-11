@@ -10,7 +10,6 @@ import shine
 from uikit import *
 from wm import Client, Session, TouchInput
 from Palette import Palette
-from "systemui" import Pressable
 from ClientWindow import ClientWindow
 from HomeBar import HomeBar
 from AppEdge import AppEdge

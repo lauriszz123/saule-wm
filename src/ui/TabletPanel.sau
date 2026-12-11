@@ -29,7 +29,6 @@ from StatusPanel import StatusPanel
 from Pull import Pull
 from AppIcon import AppIcon
 from StatusBar import StatusBar
-from "systemui" import Pressable
 from ControlCards import ControlCards
 from SwipeAway import SwipeAway
 from NoticeStack import NoticeStack

@@ -30,7 +30,6 @@ from wm import Program, Session
 from Palette import Palette
 from HomeTile import HomeTile
 from AppIcon import AppIcon
-from "systemui" import Pressable
 from Fling import Fling
 from RemoveCross import RemoveCross
 from Dock import Dock

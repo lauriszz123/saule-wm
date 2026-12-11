@@ -6,7 +6,6 @@
 from uikit import *
 from wm import Notice, Session
 from Palette import Palette
-from "systemui" import Pressable
 from Transition import Transition
 from AppIcon import AppIcon
 from SunLogo import SunLogo
