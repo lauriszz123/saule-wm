@@ -14,7 +14,6 @@
 export from Appear import *
 export from Pressable import *
 export from FocusRing import *
-export from ContextMenu import *
 export from Toast import *
 export from BarButton import *
 export from AppBar import *

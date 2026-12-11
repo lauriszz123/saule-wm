@@ -15,7 +15,6 @@ from uikit import *
 from "wmapi" import SystemLook
 from Pressable import PressFace
 from FocusRing import FocusRing
-from ContextMenu import ContextMenu
 
 export class SourceRow extends View
   title: string
