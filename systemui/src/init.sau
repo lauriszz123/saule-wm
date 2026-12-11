@@ -11,7 +11,6 @@
 -- What only one app has stays in that app; what two have is the
 -- system's, and comes here.
 
-export from Appear import *
 export from Pressable import *
 export from BarButton import *
 export from AppBar import *

@@ -13,7 +13,6 @@
 
 from uikit import *
 from "wmapi" import DeviceForm, SystemLook
-from Appear import Presence
 
 export class Sheet extends View
   content: View
