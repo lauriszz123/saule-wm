@@ -328,6 +328,11 @@ export class Ghost
   toDock: boolean
   app: string
 
+  -- Where the window was glass, in its own pixels (`Client.glass`), and
+  -- whether its corners were square: the blur goes under the picture.
+  glass: table<table<integer>> = {}
+  square: boolean = false
+
   fn init(image: Canvas, x: float, y: float, width: float, height: float, at: float, toDock: boolean = false, app: string = "")
     self.image = image
     self.x = x

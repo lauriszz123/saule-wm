@@ -5,7 +5,7 @@
 
 import shine
 from uikit import *
-from wm import Ghost, Session
+from wm import Ghost, Session, System
 from WindowMotion import WindowMotion
 from Palette import Palette
 
@@ -64,7 +64,9 @@ export class GhostLayer extends View
           ghost.width,
           ghost.height,
           left,
-          size
+          size,
+          glass: ghost.glass,
+          corner: GhostLayer.cornerOf(ghost)
         )
       end
     end
@@ -108,7 +110,17 @@ export class GhostLayer extends View
       ghost.width,
       ghost.height,
       1.0 - p * p,
-      size
+      size,
+      glass: ghost.glass,
+      corner: GhostLayer.cornerOf(ghost)
     )
+  end
+
+  -- How round the ghost's window's corners were.
+  static fn cornerOf(ghost: Ghost) -> float
+    if ghost.square or System.touchForm() then
+      return 0.0
+    end
+    return Palette.radius
   end
 end

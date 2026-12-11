@@ -2521,6 +2521,8 @@ export class Session
             self.ghosts,
             Ghost(picture!, client.seenX, client.seenY, client.seenW, client.seenH, now, toDock: true, app: client.dockApp)
           )
+          self.ghosts[#self.ghosts].glass = client.glass
+          self.ghosts[#self.ghosts].square = client.fullscreen
         end
         client.snapshot = nil
         self.putAway(client)
@@ -2532,6 +2534,8 @@ export class Session
             self.ghosts,
             Ghost(picture!, client.seenX, client.seenY, client.seenW, client.seenH, now)
           )
+          self.ghosts[#self.ghosts].glass = client.glass
+          self.ghosts[#self.ghosts].square = client.fullscreen
         end
         client.snapshot = nil
         client.picture = nil

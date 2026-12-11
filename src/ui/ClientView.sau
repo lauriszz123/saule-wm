@@ -39,6 +39,20 @@ export class ClientView extends View
   -- app has drawn again (`newFrame`).
   static local shown: table<integer, Element> = {}
 
+  -- Being painted into a picture of the window (`WindowMotion.pictured`)
+  -- rather than onto the screen: there is nothing behind it there for
+  -- its glass to blur.
+  static picturing: boolean = false
+
+  -- How round a window's corners are: square when it fills the screen,
+  -- and a tablet's app, but for one in Slide Over.
+  static fn cornerOf(client: Client) -> float
+    if client.fullscreen or (System.touchForm() and not client.overlaid) then
+      return 0.0
+    end
+    return Palette.radius
+  end
+
   -- What else draws a window's picture, by the window's id: a switcher's
   -- card, the app zooming, the edge of the app beside (`WindowPicture`,
   -- `AppZoom`, `AppEdge`, each saying so as it paints: `drawnBy`).
@@ -174,9 +188,12 @@ export class ClientView extends View
     -- Where its app made it glass, what is behind it first, its pixels
     -- over that as they are (premultiplied: see-through where it cleared
     -- them).
+    -- Painted into a picture of the window (`ClientView.picturing`),
+    -- there is nothing behind it to blur yet: the glass is put under the
+    -- picture where it is shown (`WindowMotion.show`).
     local glassy = image != nil and #self.client.glass > 0
-    if glassy then
-      ClientView.behind(self.client, x, y, w, h, r)
+    if glassy and not ClientView.picturing then
+      ClientView.behind(self.client.glass, x, y, w, h, r)
     end
 
     if image != nil then
@@ -225,20 +242,32 @@ export class ClientView extends View
     Graphics.rectangle("line", x + 0.5, y + 0.5, w - 1.0, h - 1.0, r)
   end
 
-  -- What is behind `client`'s glass, in a window at (`x`, `y`), `w` by
-  -- `h`, its corners `r` round: blurred as the desktop's glass is, or,
-  -- where there is none (`Palette.windowGlass`), the window's own dark.
-  -- A part of it running to the window's corner is rounded with the
-  -- window; its other corners are square, the blur going on past them
-  -- out of sight.
-  static fn behind(client: Client, x: float, y: float, w: float, h: float, r: float) -> nil
+  -- What is behind a window's `glass` (its parts, in the window's own
+  -- pixels), the window at (`x`, `y`), `w` by `h`, its corners `r`
+  -- round: blurred as the desktop's glass is, or, where there is none
+  -- (`Palette.windowGlass`), the window's own dark. A part of it running
+  -- to the window's corner is rounded with the window; its other corners
+  -- are square, the blur going on past them out of sight. Drawn smaller
+  -- or larger than it is (`kx`, `ky`, as a window opening is), the parts
+  -- are too; `opacity` shows that much of it.
+  static fn behind(
+    glass: table<table<integer>>,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    r: float,
+    kx: float = 1.0,
+    ky: float = 1.0,
+    opacity: float = 1.0
+  ) -> nil
     local s = Display.scale()
     local blurs = Palette.windowGlass()
-    for part in client.glass do
-      local gx = Math.max(x + (part[1] as float) / s, x)
-      local gy = Math.max(y + (part[2] as float) / s, y)
-      local gw = Math.min(x + ((part[1] + part[3]) as float) / s, x + w) - gx
-      local gh = Math.min(y + ((part[2] + part[4]) as float) / s, y + h) - gy
+    for part in glass do
+      local gx = Math.max(x + (part[1] as float) / s * kx, x)
+      local gy = Math.max(y + (part[2] as float) / s * ky, y)
+      local gw = Math.min(x + ((part[1] + part[3]) as float) / s * kx, x + w) - gx
+      local gh = Math.min(y + ((part[2] + part[4]) as float) / s * ky, y + h) - gy
       if gw > 0.0 and gh > 0.0 then
         Graphics.push("all")
         Graphics.intersectScissor(gx, gy, gw, gh)
@@ -261,9 +290,9 @@ export class ClientView extends View
           if gy + gh < y + h - 0.5 then
             bh += r
           end
-          Blur.draw(bx, by, bw, bh, Palette.glassBlur, r, 1.0, 0.0, "", true, Palette.glassSaturation)
+          Blur.draw(bx, by, bw, bh, Palette.glassBlur, r, opacity, 0.0, "", true, Palette.glassSaturation)
         else
-          Palette.windowBlank.apply()
+          Palette.windowBlank.withAlpha(opacity).apply()
           Graphics.rectangle("fill", x, y, w, h, r)
         end
         Graphics.pop()

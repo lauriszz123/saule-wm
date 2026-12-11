@@ -33,6 +33,7 @@ from Transition import Transition
 from Palette import Palette
 from AppIcon import AppIcon
 from Dock import Dock
+from ClientView import ClientView
 
 export class WindowMotion extends View
   client: Client
@@ -239,7 +240,7 @@ export class WindowMotion extends View
     if (client.leaving or client.minimising) and client.snapshot == nil and t > 0.0 then
       local kept = WindowMotion.pictured(el, x, y, w, h, true)
       client.snapshot = kept
-      WindowMotion.show(kept, dx, dy, dw, dh, w, h, 1.0, 1.0)
+      WindowMotion.show(kept, dx, dy, dw, dh, w, h, 1.0, 1.0, glass: client.glass, corner: ClientView.cornerOf(client))
       return
     end
     if t <= 0.0 then
@@ -251,7 +252,7 @@ export class WindowMotion extends View
       if client.outOfIcon then
         p = WindowMotion.smoothed(back)
       end
-      WindowMotion.fromDock(el, x, y, w, h, p, sized, app: client.dockApp, anyway: client.outOfIcon)
+      WindowMotion.fromDock(el, x, y, w, h, p, sized, app: client.dockApp, anyway: client.outOfIcon, client: client)
       return
     end
     -- Out of its icon once: minimised later, it comes back as any does.
@@ -274,7 +275,7 @@ export class WindowMotion extends View
       size = WindowMotion.small + (1.0 - WindowMotion.small) * t
     end
     local image = WindowMotion.pictured(el, x, y, w, h, false)
-    WindowMotion.show(image, dx, dy, dw, dh, w, h, t, size)
+    WindowMotion.show(image, dx, dy, dw, dh, w, h, t, size, glass: client.glass, corner: ClientView.cornerOf(client))
   end
 
   -- The window `p` (0 to 1) of the way up from the middle of the foot of
@@ -289,9 +290,16 @@ export class WindowMotion extends View
     p: float,
     sized: boolean,
     app: string = "",
-    anyway: boolean = false
+    anyway: boolean = false,
+    client: Client? = nil
   ) -> nil
     local image = WindowMotion.pictured(el, x, y, w, h, false)
+    local glass: table<table<integer>> = {}
+    local corner = Palette.radius
+    if client != nil then
+      glass = client!.glass
+      corner = ClientView.cornerOf(client!)
+    end
     local fromX = WindowMotion.originX + WindowMotion.areaW / 2.0 - w / 2.0
     local fromY = WindowMotion.originY + WindowMotion.areaH - h / 2.0
     local least = 0.12
@@ -319,7 +327,9 @@ export class WindowMotion extends View
       w,
       h,
       1.0 - left * left,
-      size
+      size,
+      glass: glass,
+      corner: corner
     )
   end
 
@@ -372,7 +382,9 @@ export class WindowMotion extends View
     Graphics.clear(0.0, 0.0, 0.0, 0.0)
     Graphics.scale(density, density)
     Graphics.translate(m - x, m - y)
+    ClientView.picturing = true
     el.paintChildren(x, y)
+    ClientView.picturing = false
     Graphics.pop()
     if target != nil then
       Graphics.setCanvas(target!)
@@ -395,10 +407,21 @@ export class WindowMotion extends View
     ownW: float,
     ownH: float,
     alpha: float,
-    size: float
+    size: float,
+    glass: table<table<integer>> = {},
+    corner: float = 0.0
   ) -> nil
     local density = Display.scale()
     local m = WindowMotion.margin
+    -- Where the window has glass, what is behind it here, blurred, under
+    -- the picture (which was painted with nothing behind its glass).
+    if #glass > 0 then
+      local kx = w / ownW * size
+      local ky = h / ownH * size
+      local left = x + w / 2.0 - ownW * kx / 2.0
+      local top = y + h / 2.0 - ownH * ky / 2.0
+      ClientView.behind(glass, left, top, ownW * kx, ownH * ky, corner * Math.min(kx, ky), kx, ky, alpha)
+    end
     Graphics.setBlendMode("premultiplied")
     Graphics.setColor(1.0, 1.0, 1.0, alpha)
     if size == 1.0 and density == 1.0 and w == ownW and h == ownH then
