@@ -121,10 +121,19 @@ export class FloatingWindow extends View
 
     -- Down past the bar by a corner's height, under the app's square top.
     local focused = self.session.focused == self.client
-    if self.tiled then
-      ClientView.shadow(x, y, w, h)
-    else
-      FloatingWindow.shadow(x, y, w, h, focused)
+    local kind = 0
+    if not self.tiled then
+      kind = 1
+      if focused then
+        kind = 2
+      end
+    end
+    self.client.shadowKind = kind
+    -- In a picture of it with glass, the shadow goes under the picture
+    -- instead (`WindowMotion.show`): drawn in it, it would lie over the
+    -- glass's blur.
+    if not (ClientView.picturing and #self.client.glass > 0) then
+      ClientView.windowShadow(kind, x, y, w, h)
     end
 
     if Chrome.bar(self.client) > 0.0 then
@@ -418,25 +427,7 @@ export class FloatingWindow extends View
   -- The window with the keyboard casts a deeper one, as a Mac's does: it
   -- stands over the rest.
   static fn shadow(x: float, y: float, w: float, h: float, focused: boolean = false) -> nil
-    if not Palette.shadows or Palette.theme == "retro" then
-      return
-    end
-    local far = 12.0
-    local dark = Palette.floatShadow * 0.6
-    local drop = 3.0
-    if focused then
-      far = 24.0
-      dark = Palette.floatShadow * 1.2
-      drop = 8.0
-    end
-    local reach = Math.max(Math.floor(far * Palette.shadowReach + 0.5), 1)
-    Shadow.draw(dark, reach, Palette.radius, drop, x, y, w, h)
-    -- The shadow's rings start at its edge: lowered, the strip between
-    -- the window's foot and it is filled as dark as the edge, the round
-    -- corners matching (its top is under the window).
-    local r = Palette.radius
-    Graphics.setColor(0.0, 0.0, 0.0, dark)
-    Graphics.rectangle("fill", x, y + h - 2.0 * r, w, drop + 2.0 * r, r)
+    ClientView.floatShadow(x, y, w, h, focused)
   end
 end
 

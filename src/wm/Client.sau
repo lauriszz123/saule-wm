@@ -139,6 +139,10 @@ export class Client
   -- {x, y, w, h} in its pixels: what is behind the window shows there,
   -- blurred, through the app's see-through pixels.
   glass: table<table<integer>> = {}
+  -- The shadow it was last drawn with (`ClientView.windowShadow`): -1
+  -- none, 0 a tiled window's, 1 a floating one's, 2 the one with the
+  -- keyboard. A picture of it as it opens or goes has it drawn under it.
+  shadowKind: integer = -1
 
   -- Its app's strip pressed and dragged where none of its controls is:
   -- the window is to move with the pointer until it is let go.
@@ -332,6 +336,7 @@ export class Ghost
   -- whether its corners were square: the blur goes under the picture.
   glass: table<table<integer>> = {}
   square: boolean = false
+  shadow: integer = -1
 
   fn init(image: Canvas, x: float, y: float, width: float, height: float, at: float, toDock: boolean = false, app: string = "")
     self.image = image

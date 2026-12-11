@@ -181,8 +181,19 @@ export class ClientView extends View
       image = self.client.picture
     end
 
-    if not self.decorated and not plain then
-      ClientView.shadow(x, y, w, h)
+    -- In a picture of a window with glass, its shadow is left out: it is
+    -- drawn under the picture with the blur over it (`WindowMotion.show`),
+    -- as it is under a window in its place.
+    local glassy = image != nil and #self.client.glass > 0
+    if not self.decorated then
+      if plain then
+        self.client.shadowKind = -1
+      else
+        self.client.shadowKind = 0
+        if not (ClientView.picturing and glassy) then
+          ClientView.shadow(x, y, w, h)
+        end
+      end
     end
 
     -- Where its app made it glass, what is behind it first, its pixels
@@ -191,7 +202,6 @@ export class ClientView extends View
     -- Painted into a picture of the window (`ClientView.picturing`),
     -- there is nothing behind it to blur yet: the glass is put under the
     -- picture where it is shown (`WindowMotion.show`).
-    local glassy = image != nil and #self.client.glass > 0
     if glassy and not ClientView.picturing then
       ClientView.behind(self.client.glass, x, y, w, h, r)
     end
@@ -335,6 +345,39 @@ export class ClientView extends View
     end
     local reach = Math.max(Math.floor(2.0 * Palette.shadowReach + 0.5), 1)
     Shadow.draw(Palette.shadow, reach, Palette.radius, 0.0, x, y, w, h)
+  end
+
+  -- A window's shadow of `kind` (`Client.shadowKind`) round the window at
+  -- (`x`, `y`), `w` by `h`.
+  static fn windowShadow(kind: integer, x: float, y: float, w: float, h: float) -> nil
+    if kind == 0 then
+      ClientView.shadow(x, y, w, h)
+    elseif kind > 0 then
+      ClientView.floatShadow(x, y, w, h, kind == 2)
+    end
+  end
+
+  -- A floating window's shadow, deeper on the one with the keyboard.
+  static fn floatShadow(x: float, y: float, w: float, h: float, focused: boolean) -> nil
+    if not Palette.shadows or Palette.theme == "retro" then
+      return
+    end
+    local far = 12.0
+    local dark = Palette.floatShadow * 0.6
+    local drop = 3.0
+    if focused then
+      far = 24.0
+      dark = Palette.floatShadow * 1.2
+      drop = 8.0
+    end
+    local reach = Math.max(Math.floor(far * Palette.shadowReach + 0.5), 1)
+    Shadow.draw(dark, reach, Palette.radius, drop, x, y, w, h)
+    -- The shadow's rings start at its edge: lowered, the strip between
+    -- the window's foot and it is filled as dark as the edge, the round
+    -- corners matching (its top is under the window).
+    local r = Palette.radius
+    Graphics.setColor(0.0, 0.0, 0.0, dark)
+    Graphics.rectangle("fill", x, y + h - 2.0 * r, w, drop + 2.0 * r, r)
   end
 
   -- An app's window hides what is behind it.

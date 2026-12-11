@@ -165,9 +165,15 @@ export class WindowMotion extends View
     local gliding = now - client.glideAt < Palette.motion(WindowMotion.glide)
     local going = client.leaving or client.minimising
     local back = now - client.restoredAt < WindowMotion.tripOf(client)
-    if coming or gliding or back or (going and client.snapshot == nil) then
+    local moving = coming or gliding or back or (going and client.snapshot == nil)
+    if moving then
+      Repaint.request()
+    elseif el.data.scratch.moving == true then
+      -- One frame more once it is over: the window drawn in its place,
+      -- not left as the last picture of it on its way.
       Repaint.request()
     end
+    el.data.scratch.moving = moving
   end
 
   -- Slowing into place: 0 to 1 for a share of the time gone, 0 to 1.
@@ -240,7 +246,7 @@ export class WindowMotion extends View
     if (client.leaving or client.minimising) and client.snapshot == nil and t > 0.0 then
       local kept = WindowMotion.pictured(el, x, y, w, h, true)
       client.snapshot = kept
-      WindowMotion.show(kept, dx, dy, dw, dh, w, h, 1.0, 1.0, glass: client.glass, corner: ClientView.cornerOf(client))
+      WindowMotion.show(kept, dx, dy, dw, dh, w, h, 1.0, 1.0, glass: client.glass, corner: ClientView.cornerOf(client), shadow: client.shadowKind)
       return
     end
     if t <= 0.0 then
@@ -275,7 +281,7 @@ export class WindowMotion extends View
       size = WindowMotion.small + (1.0 - WindowMotion.small) * t
     end
     local image = WindowMotion.pictured(el, x, y, w, h, false)
-    WindowMotion.show(image, dx, dy, dw, dh, w, h, t, size, glass: client.glass, corner: ClientView.cornerOf(client))
+    WindowMotion.show(image, dx, dy, dw, dh, w, h, t, size, glass: client.glass, corner: ClientView.cornerOf(client), shadow: client.shadowKind)
   end
 
   -- The window `p` (0 to 1) of the way up from the middle of the foot of
@@ -296,9 +302,11 @@ export class WindowMotion extends View
     local image = WindowMotion.pictured(el, x, y, w, h, false)
     local glass: table<table<integer>> = {}
     local corner = Palette.radius
+    local shadow = -1
     if client != nil then
       glass = client!.glass
       corner = ClientView.cornerOf(client!)
+      shadow = client!.shadowKind
     end
     local fromX = WindowMotion.originX + WindowMotion.areaW / 2.0 - w / 2.0
     local fromY = WindowMotion.originY + WindowMotion.areaH - h / 2.0
@@ -329,7 +337,8 @@ export class WindowMotion extends View
       1.0 - left * left,
       size,
       glass: glass,
-      corner: corner
+      corner: corner,
+      shadow: shadow
     )
   end
 
@@ -409,17 +418,25 @@ export class WindowMotion extends View
     alpha: float,
     size: float,
     glass: table<table<integer>> = {},
-    corner: float = 0.0
+    corner: float = 0.0,
+    shadow: integer = -1
   ) -> nil
     local density = Display.scale()
     local m = WindowMotion.margin
-    -- Where the window has glass, what is behind it here, blurred, under
-    -- the picture (which was painted with nothing behind its glass).
+    -- Where the window has glass, its shadow and what is behind it here,
+    -- blurred, under the picture (painted with neither, `pictured`), in
+    -- the order they are under a window in its place.
     if #glass > 0 then
       local kx = w / ownW * size
       local ky = h / ownH * size
       local left = x + w / 2.0 - ownW * kx / 2.0
       local top = y + h / 2.0 - ownH * ky / 2.0
+      local was = Graphics.getOpacity()
+      Graphics.push("all")
+      Graphics.setOpacity(was * alpha)
+      ClientView.windowShadow(shadow, left, top, ownW * kx, ownH * ky)
+      Graphics.pop()
+      Graphics.setOpacity(was)
       ClientView.behind(glass, left, top, ownW * kx, ownH * ky, corner * Math.min(kx, ky), kx, ky, alpha)
     end
     Graphics.setBlendMode("premultiplied")
