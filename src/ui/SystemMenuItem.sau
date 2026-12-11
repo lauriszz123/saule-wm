@@ -192,7 +192,7 @@ export class MenuDrag
   -- Where each item that can be chosen was drawn, {x, y, w, h, pick}:
   -- a quick drag lets go over an item before it has heard the pointer
   -- come onto it (the menu built after the press, the moves gone by).
-  static spots: table<MenuPlace> = {}
+  static spots: table<MenuItemPlace> = {}
 
   -- A menu was opened by a press.
   static fn opened() -> nil
@@ -211,7 +211,7 @@ export class MenuDrag
     h: float
   ) -> nil
     if MenuDrag.held then
-      Table.insert(MenuDrag.spots, MenuPlace(x, y, w, h, pick))
+      Table.insert(MenuDrag.spots, MenuItemPlace(x, y, w, h, pick))
     end
   end
 
@@ -262,7 +262,7 @@ export class MenuDrag
 end
 
 -- Where an item that can be chosen was drawn, and what it does.
-class MenuPlace
+class MenuItemPlace
   x: float
   y: float
   w: float
