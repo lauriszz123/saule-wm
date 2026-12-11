@@ -160,7 +160,7 @@ export class MachineInfo
   -- Whether it is used as a tablet now: settings about windows, the menu
   -- bar and a pointer are not for it.
   fn tablet() -> boolean
-    return self.form == "tablet"
+    return self.form == "tablet" or self.form == "phone"
   end
 
   -- Whether the machine is a tablet, used as one or with a mouse: its

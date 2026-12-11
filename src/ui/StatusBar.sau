@@ -149,7 +149,8 @@ export class StatusBar extends View
       ink = Palette.onWallpaper()
     end
     local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
-      Clock(timeFirst: true, brief: front != nil and not session.splitStacked and session.splitPartner(front!) != nil, ink: ink)
+      -- A phone's is compact: the time alone, as an iPhone's.
+      Clock(timeFirst: true, brief: session.phone() or (front != nil and not session.splitStacked and session.splitPartner(front!) != nil), ink: ink)
       Spacer()
       StatusItems(session, still: true, ink: ink)
     end
@@ -167,7 +168,9 @@ export class StatusBar extends View
       )))
     end
     Table.insert(layers, row.padding(insets: inset).lazy())
-    if front != nil then
+    -- The ••• over each app, for Split View and Slide Over: none on a
+    -- phone, which has neither.
+    if front != nil and not session.phone() then
       Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: TabletApps.dotsRow(session, front!)))
     end
     return StatusBar.pulled(session, ZStack(children: layers).frame(height: Palette.barHeight))

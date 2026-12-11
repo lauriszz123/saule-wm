@@ -121,7 +121,7 @@ export class ShotTools extends View
       colour = Palette.white()
     end
     local high = 4.0
-    if System.form == "tablet" then
+    if System.touchForm() then
       high = 8.0
     end
     local word = Text(label).font(13.0).foregroundStyle(colour)

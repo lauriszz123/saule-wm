@@ -178,16 +178,25 @@ export class AppSwitcher extends View
     p.appH = TabletApps.appHeight(session)
     local top = Palette.barHeight + 8.0
     local foot = Dock.height + HomeBar.height + 16.0
+    -- A phone's: one row of large cards, as an iPhone's, and no Dock.
+    local phone = session.phone()
+    if phone then
+      foot = HomeBar.height + 16.0
+    end
     local room = p.high - top - foot
     p.cardH = (room - 2.0 * label - gap) / 2.0
     -- Shaped as an app filling the screen, whether the one in front has
     -- the keyboard up or not: the cards, and how many fit across, are
     -- the same however the switcher is opened.
     p.cardW = p.cardH * p.wide / (p.high - Palette.barHeight)
+    if phone then
+      p.cardW = p.wide * 0.7
+      p.cardH = Math.min(p.cardW * (p.high - Palette.barHeight) / p.wide, room - label)
+    end
     local groups = AppSwitcher.groups(session)
     local count = #groups
     local across = Math.max(Math.floor((p.wide - gap) / (p.cardW + gap)), 1)
-    local oneRow = count <= across
+    local oneRow = phone or count <= across
     local columns = count
     if not oneRow then
       -- Halved as a fraction: a whole number halved drops the half.
@@ -615,6 +624,8 @@ export class AppSwitcher extends View
     -- layer of its own, drawn again every frame, and its glass blurred
     -- from inside the layer came out black on the Iconia's chip.
     local home = session.onHomeScreen()
+    -- (A phone's Dock is the home screen's only.)
+    if not session.phone() then
     Table.insert(layers, Placed(
       child: Memo(stamp: Dock.stamp(session), child: Dock(session, key: "switcherDock")),
       place: fn() -> ZStackData
@@ -633,6 +644,7 @@ export class AppSwitcher extends View
       end,
       key: "switcherDockPlace"
     ))
+    end
 
     -- Along the foot, under the Dock: a swipe up from it goes home, as
     -- from an app.

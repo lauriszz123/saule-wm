@@ -139,7 +139,7 @@ export class Search
         -- A tablet's Settings has no Windows pane (its apps fill the
         -- screen).
         local windows = topic.pane == "Desktop & Windows"
-        if Search.about(topic, wanted) and not (windows and System.form == "tablet") then
+        if Search.about(topic, wanted) and not (windows and System.touchForm()) then
           Table.insert(out, SearchHit("setting", topic.pane, "Settings", nil, topic.pane))
         end
       end

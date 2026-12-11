@@ -590,8 +590,17 @@ export class Session
     return h > w
   end
 
+  -- The touch shell, as an iPad's (a phone's too, with `phone`'s
+  -- differences).
   fn tablet() -> boolean
-    return System.form == "tablet"
+    return System.touchForm()
+  end
+
+  -- A phone's shell, as an iPhone's: every app filling the screen, no
+  -- Split View or Slide Over, the Dock on the home screen only, a compact
+  -- status bar, and the app switcher a row of large cards.
+  fn phone() -> boolean
+    return System.form == "phone"
   end
 
   -- Whether the machine is a tablet, used as one or, with a mouse, as a
@@ -634,6 +643,9 @@ export class Session
 
   -- Whether the Dock is to be up in an app.
   fn dockWanted() -> boolean
+    if self.phone() then
+      return false
+    end
     if Session.dockInApps then
       return not self.dockHidden
     end
@@ -642,6 +654,9 @@ export class Session
 
   -- The finger has it `up` of the way up (0 to 1).
   fn holdDock(up: float) -> nil
+    if self.phone() then
+      return
+    end
     self.dockHeld = true
     self.dockUp = Math.clamp(up, 0.0, 1.0)
     self.dockUpSpeed = 0.0
@@ -1158,6 +1173,9 @@ export class Session
   -- `client` waits on the left for the next app chosen; the home screen
   -- comes to choose it from.
   fn startSplit(client: Client, stacked: boolean = false) -> nil
+    if self.phone() then
+      return
+    end
     self.splitStacked = stacked
     -- Already two: only the way they are laid out changes.
     if self.splitPartner(client) != nil then
@@ -1238,6 +1256,9 @@ export class Session
   -- `client` into Slide Over, over the app that was in front before it
   -- (out of Split View, the other staying in front).
   fn slideOverPane(client: Client) -> nil
+    if self.phone() then
+      return
+    end
     self.paneMenu = 0
     local partner = self.splitPartner(client)
     if partner != nil then

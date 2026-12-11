@@ -17,6 +17,7 @@
 -- asking does nothing. `SAULE_SYSTEM=folder` names another, for working
 -- on the bar with files written by hand.
 
+from shine import Window
 from Machine import Machine
 from Launcher import Launcher
 from Flight import Flight
@@ -133,6 +134,22 @@ export class System
   -- system says (an older saule-system said neither).
   static touch: boolean = true
   static pluggedKeyboard: boolean = false
+  -- Whether it is worked by touch as a tablet or a phone is, not with a
+  -- pointer: the touch shell (`Session.tablet`).
+  static fn touchForm() -> boolean
+    return System.form == "tablet" or System.form == "phone"
+  end
+
+  -- The screen's shorter side, in points (0 before there is a window).
+  static fn shortSide() -> float
+    local w, h = Window.getSize()
+    local short = w
+    if h < w then
+      short = h
+    end
+    return (short as float) / Window.getScale()
+  end
+
   -- The form asked for as this started (`SAULE_FORM`), whatever the
   -- machine is; nil to follow it.
   static local askedForm: string? = Os.getenv("SAULE_FORM")
@@ -359,14 +376,19 @@ export class System
       -- `SAULE_FORM` as this started says which whatever the machine is.
       local form = System.read(folder .. "/form")
       System.form = System.askedForm ?? System.value(form, "form")
-      if System.form != "tablet" then
+      if System.form != "tablet" and System.form != "phone" then
         System.form = "laptop"
+      end
+      System.pluggedKeyboard = System.value(form, "plugged-keyboard") == "yes"
+      -- A tablet small enough to be held in one hand, worked by touch
+      -- alone, is a phone: its screen's shorter side under 500 points.
+      if System.form == "tablet" and System.askedForm == nil and not System.pluggedKeyboard and System.shortSide() > 0.0 and System.shortSide() < 500.0 then
+        System.form = "phone"
       end
       -- Older saule-system said no device: the form was it.
       local device = System.value(form, "device")
       System.touch = System.value(form, "touch") != "no"
-      System.pluggedKeyboard = System.value(form, "plugged-keyboard") == "yes"
-      if System.askedForm == "tablet" or System.form == "tablet" or device == "tablet" then
+      if System.askedForm == "tablet" or System.askedForm == "phone" or System.form == "tablet" or System.form == "phone" or device == "tablet" then
         System.device = "tablet"
       else
         System.device = "computer"

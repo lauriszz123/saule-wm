@@ -1,6 +1,6 @@
 -- What kind of machine this is, for an app to lay itself out for: a
--- tablet, worked by touch with nothing else to count on, or a computer
--- with a keyboard and a pointer. As the window manager decides it:
+-- tablet or a phone, worked by touch with nothing else to count on, or a
+-- computer with a keyboard and a pointer. As the window manager decides it:
 -- `SAULE_FORM` where that is set, else the system's own reading of the
 -- machine (saule-linux's system/src/form.rs, in `/run/saule/system/form`
 -- or `SAULE_SYSTEM`). Read once; a machine does not change form.
@@ -12,21 +12,27 @@ export class DeviceForm
   -- what an app keeps its controls above.
   static homeBar: float = 24.0
 
-  -- "tablet" or "laptop".
+  -- "tablet", "phone" or "laptop".
   static fn current() -> string
     if DeviceForm.known != nil then
       return DeviceForm.known!
     end
     local form = Os.getenv("SAULE_FORM") ?? DeviceForm.read()
-    if form != "tablet" then
+    if form != "tablet" and form != "phone" then
       form = "laptop"
     end
     DeviceForm.known = form
     return form
   end
 
+  -- Worked by touch, as a tablet or a phone: no pointer, no menu bar.
   static fn tablet() -> boolean
-    return DeviceForm.current() == "tablet"
+    return DeviceForm.current() == "tablet" or DeviceForm.current() == "phone"
+  end
+
+  -- A phone: a small screen, every app filling it.
+  static fn phone() -> boolean
+    return DeviceForm.current() == "phone"
   end
 
   -- The form the system read, "" where it said none.

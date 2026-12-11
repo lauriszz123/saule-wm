@@ -364,7 +364,8 @@ export class Desktop extends View
     local appBar: View = Spacer()
     local keys: View = Spacer()
     -- The app's Dock, built always (`AppDock`).
-    if Dock.shown(session) then
+    -- None on a phone: its Dock is the home screen's only.
+    if Dock.shown(session) and not session.phone() then
       appDock = AppDock(session, key: "appDock")
     end
     if full != nil then

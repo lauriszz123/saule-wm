@@ -27,10 +27,17 @@ export class WindowManagerApp extends App
   fn body() -> Scene
     -- Key repeat off: the apps repeat held keys themselves, and repeating
     -- here too would type everything twice.
+    -- Run nested as a phone, a phone's screen (an iPhone's, in points).
+    local wide = 1024
+    local high = 600
+    if Os.getenv("SAULE_FORM") == "phone" then
+      wide = 390
+      high = 780
+    end
     return WindowGroup(
       title: "Saule Window Manager",
-      width: 1024,
-      height: 600,
+      width: wide,
+      height: high,
       keyRepeat: false
     ) do
       Desktop(self.session, self.apps)

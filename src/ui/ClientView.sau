@@ -154,7 +154,7 @@ export class ClientView extends View
     -- Filling the screen, it is square, with nothing round it.
     -- So is a tablet's app, but for one in Slide Over, a panel with its
     -- corners round.
-    local plain = self.client.fullscreen or (System.form == "tablet" and not self.client.overlaid)
+    local plain = self.client.fullscreen or (System.touchForm() and not self.client.overlaid)
     if plain then
       r = 0.0
     end
