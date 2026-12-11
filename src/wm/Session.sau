@@ -4407,6 +4407,13 @@ export class Session
             client!.moveAsked = true
           end
 
+        case WindowEventKind.Glass then
+          local client = self.find(ev.id)
+          if client != nil then
+            client!.glass = Compositor.glass(ev.id)
+            changed = Changed.Windows
+          end
+
         case WindowEventKind.TitleAction then
           local client = self.find(ev.id)
           local act = Session.titleAction

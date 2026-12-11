@@ -165,10 +165,21 @@ export class ClientView extends View
       ClientView.shadow(x, y, w, h)
     end
 
+    -- Where its app made it glass, what is behind it first, its pixels
+    -- over that as they are (premultiplied: see-through where it cleared
+    -- them).
+    local glassy = image != nil and #self.client.glass > 0
+    if glassy then
+      ClientView.behind(self.client, x, y, w, h, r)
+    end
+
     if image != nil then
       -- While the app catches up with a new size, its last frame can be
       -- bigger than the window: keep it inside.
       Graphics.push("all")
+      if glassy then
+        Graphics.setBlendMode("premultiplied")
+      end
       Graphics.intersectScissor(x, y, w, h)
       -- Shine tints an image with the current colour: white leaves it be.
       Graphics.setColor(1.0, 1.0, 1.0)
@@ -206,6 +217,52 @@ export class ClientView extends View
     end
     Graphics.setLineWidth(1.0)
     Graphics.rectangle("line", x + 0.5, y + 0.5, w - 1.0, h - 1.0, r)
+  end
+
+  -- What is behind `client`'s glass, in a window at (`x`, `y`), `w` by
+  -- `h`, its corners `r` round: blurred as the desktop's glass is, or,
+  -- where there is none (`Palette.windowGlass`), the window's own dark.
+  -- A part of it running to the window's corner is rounded with the
+  -- window; its other corners are square, the blur going on past them
+  -- out of sight.
+  static fn behind(client: Client, x: float, y: float, w: float, h: float, r: float) -> nil
+    local s = Display.scale()
+    local blurs = Palette.windowGlass()
+    for part in client.glass do
+      local gx = Math.max(x + (part[1] as float) / s, x)
+      local gy = Math.max(y + (part[2] as float) / s, y)
+      local gw = Math.min(x + ((part[1] + part[3]) as float) / s, x + w) - gx
+      local gh = Math.min(y + ((part[2] + part[4]) as float) / s, y + h) - gy
+      if gw > 0.0 and gh > 0.0 then
+        Graphics.push("all")
+        Graphics.intersectScissor(gx, gy, gw, gh)
+        if blurs then
+          local bx = gx
+          local by = gy
+          local bw = gw
+          local bh = gh
+          if gx > x + 0.5 then
+            bx -= r
+            bw += r
+          end
+          if gx + gw < x + w - 0.5 then
+            bw += r
+          end
+          if gy > y + 0.5 then
+            by -= r
+            bh += r
+          end
+          if gy + gh < y + h - 0.5 then
+            bh += r
+          end
+          Blur.draw(bx, by, bw, bh, Palette.glassBlur, r, 1.0, 0.0, "", true, Palette.glassSaturation)
+        else
+          Palette.windowBlank.apply()
+          Graphics.rectangle("fill", x, y, w, h, r)
+        end
+        Graphics.pop()
+      end
+    end
   end
 
   -- The app's pixels with only the bottom corners round: the top half

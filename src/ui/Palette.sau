@@ -1,6 +1,6 @@
 -- The window manager's colours and sizes, in one place.
 
-from uikit import Color, MotionPrefs, Sizes
+from uikit import Blur, Color, MotionPrefs, Sizes
 from "wmapi" import Fonts, Presets, Rgba, SystemLook
 
 export class Palette
@@ -429,6 +429,16 @@ export class Palette
       return Math.min(radius, 8.0)
     end
     return radius
+  end
+
+  -- Whether what is behind a window shows through the parts its app
+  -- made glass, blurred: not with Reduce transparency, under the solid
+  -- themes (Slate, Retro), or where nothing here can blur.
+  static fn windowGlass() -> boolean
+    if Palette.reduceTransparency or Palette.glassless or Palette.theme == "slate" then
+      return false
+    end
+    return Palette.glassBlur > 0.0 and Blur.ready()
   end
 
   static fn useLook(reduced: boolean, blur: float, tint: float, lockBlur: boolean) -> nil

@@ -135,6 +135,11 @@ export class Client
   -- What its app was last told of that strip (`Chrome.sync`), "" before.
   barTold: string = ""
 
+  -- The parts of it its app said are glass (`Compositor.glass`), each
+  -- {x, y, w, h} in its pixels: what is behind the window shows there,
+  -- blurred, through the app's see-through pixels.
+  glass: table<table<integer>> = {}
+
   -- Its app's strip pressed and dragged where none of its controls is:
   -- the window is to move with the pointer until it is let go.
   moveAsked: boolean = false
