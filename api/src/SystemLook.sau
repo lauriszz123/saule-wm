@@ -44,7 +44,8 @@
 --   warning, danger, link
 
 import shine
-from uikit import AppLoop, Backdrop, Color, Colors, MotionPrefs, TextStyle, Touch
+from DeviceForm import DeviceForm
+from uikit import AppLoop, Backdrop, Color, Colors, MotionPrefs, TextStyle, ToastLayer, Touch
 from Fonts import Fonts
 
 export class SystemLook
@@ -445,6 +446,11 @@ export class SystemLook
     Colors.surfaceLight = SystemLook.bar
     Colors.border = SystemLook.edge
     Colors.barLine = SystemLook.hairline
+    -- Toasts clear the home indicator along a tablet's foot.
+    ToastLayer.lift = 0.0
+    if DeviceForm.tablet() then
+      ToastLayer.lift = DeviceForm.homeBar
+    end
     Colors.rowLine = SystemLook.rule
     Colors.text = SystemLook.text
     Colors.textMuted = SystemLook.dimText

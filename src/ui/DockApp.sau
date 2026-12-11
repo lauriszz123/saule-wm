@@ -16,7 +16,7 @@ from uikit import *
 from wm import Program, Session
 from Palette import Palette
 from AppIcon import AppIcon
-from "systemui" import PressFace, Toast
+from "systemui" import PressFace
 from Glide import Glide
 from RemoveCross import RemoveCross
 
@@ -202,7 +202,7 @@ export class DockApp extends View
       end
     end
     session.keepInDock(name, false)
-    Toast.show(context, "Removed “" .. shown .. "” from the Dock", undo: fn()
+    showToast(context, "Removed “" .. shown .. "” from the Dock", onAction: fn()
       session.keepInDock(name, true)
       if at > 0 then
         session.moveInDock(name, at)
