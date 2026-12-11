@@ -281,7 +281,7 @@ class AppEvents implements WmAppEvents
   fn noticeAnswered(notice: integer, action: string, reply: string)
     local answered: (fn(string, string) -> nil)? = self.answers[notice]
     if answered != nil then
-      self.answers[notice] = nil
+      Table.removeKey(self.answers, notice)
       answered!(action, reply)
     end
   end
