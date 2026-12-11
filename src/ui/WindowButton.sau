@@ -2,6 +2,8 @@
 -- Mac's: close, minimise, zoom. Coloured on the window with the keyboard
 -- and under the pointer, grey otherwise; under the pointer it shows what
 -- it does. One that can't be used now stays grey and does nothing.
+-- Together in `WindowButtons`, the pointer over any of them shows it on
+-- all of them, fading in and out.
 
 import shine
 from uikit import *
@@ -23,6 +25,11 @@ export class WindowButton extends View
   -- How large the button is drawn, where it is pressed in more room than
   -- that (a Mac's 12-point circle in a 20-point target); nil for all of it.
   dot: float?
+
+  -- While `WindowButtons` paints its buttons: how far its fade under the
+  -- pointer has come, 0 to 1. Nil outside one, where each button goes by
+  -- the pointer over it alone.
+  static shown: float? = nil
 
   fn init(
     colour: Color,
@@ -74,13 +81,23 @@ export class WindowButton extends View
     local cx = x + el.size.width / 2.0
     local cy = y + el.size.height / 2.0
     local hovered = el.data.hovered and self.enabled
+    -- How much it shows what it does: as far as its row's fade has come,
+    -- or all at once on its own. Nothing where it can't be used.
+    local shown = 0.0
+    if self.enabled then
+      if WindowButton.shown != nil then
+        shown = WindowButton.shown!
+      elseif hovered then
+        shown = 1.0
+      end
+    end
 
     if Palette.theme == "retro" then
       self.box(cx, cy, s, hovered)
       return
     end
     if Palette.theme == "aqua" then
-      self.gel(cx, cy, s, hovered)
+      self.gel(cx, cy, s, shown)
       return
     end
     if Palette.theme == "slate" then
@@ -88,19 +105,25 @@ export class WindowButton extends View
       return
     end
 
-    if self.enabled and (self.lit or hovered) then
-      self.colour.apply()
-    else
-      Palette.idleButton.apply()
+    -- Its colour on the window with the keyboard; coming in with the
+    -- pointer on the others. Grey where it can't be used.
+    local fill = Palette.idleButton
+    if self.enabled then
+      if self.lit then
+        fill = self.colour
+      else
+        fill = Palette.idleButton.lerp(self.colour, shown)
+      end
     end
+    fill.apply()
     Graphics.circle("fill", cx, cy, s / 2.0)
 
-    if not hovered then
+    if shown <= 0.0 then
       return
     end
     -- The mark, dark, about half the button across.
     local d = s * 0.22
-    Graphics.setColor(0.0, 0.0, 0.0, 0.55)
+    Graphics.setColor(0.0, 0.0, 0.0, 0.55 * shown)
     Graphics.setLineWidth(Math.max(s * 0.11, 1.0))
     match self.mark
       case "close" then
@@ -189,11 +212,13 @@ export class WindowButton extends View
 
   -- The aqua theme's: a glossy bead of its colour, lighter at the bottom
   -- than the top, with a shine across its top; grey where it is not lit.
-  local fn gel(cx: float, cy: float, s: float, hovered: boolean) -> nil
+  local fn gel(cx: float, cy: float, s: float, shown: float) -> nil
     local r = s / 2.0
     local c = self.colour
-    if not (self.enabled and (self.lit or hovered)) then
+    if not self.enabled then
       c = Palette.gelIdle
+    elseif not self.lit then
+      c = Palette.gelIdle.lerp(self.colour, shown)
     end
     local dark = Color(c.r * 0.55, c.g * 0.55, c.b * 0.55)
     Graphics.setColor(1.0, 1.0, 1.0, 1.0)
@@ -208,8 +233,8 @@ export class WindowButton extends View
     Graphics.circle("line", cx, cy, r - 0.5)
     Graphics.setColor(1.0, 1.0, 1.0, 0.7)
     Graphics.ellipse("fill", cx, cy - r * 0.42, r * 0.58, r * 0.32)
-    if hovered then
-      Graphics.setColor(0.0, 0.0, 0.0, 0.45)
+    if shown > 0.0 then
+      Graphics.setColor(0.0, 0.0, 0.0, 0.45 * shown)
       Graphics.circle("fill", cx, cy + r * 0.12, r * 0.22)
     end
   end
@@ -251,5 +276,54 @@ export class WindowButton extends View
       case _ then
         return false
     end
+  end
+end
+
+-- A window's buttons together, as a Mac's: the pointer over any of them
+-- shows what each does on all of them, coming in and going again as a
+-- fade. One that can't be used now stays as it is.
+export class WindowButtons extends View
+  child: View
+
+  fn init(child: View, key: string? = nil)
+    self.super(key)
+    self.child = claimed(child) ?? child
+  end
+
+  fn body(context: BuildContext) -> View
+    return self.child
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local shown = motionOn(el.data.scratch, "shown", el.data.hovered == true, Palette.motion(Durations.hover))
+    if shown.step(dt) then
+      el.markNeedsPaint()
+    end
+  end
+
+  fn handleEvent(
+    el: Element,
+    event: PointerEvent,
+    x: float,
+    y: float,
+    inside: boolean
+  ) -> boolean
+    if event.kind == PointerKind.Move and inside != el.data.hovered then
+      el.data.hovered = inside
+      el.markNeedsPaint()
+    end
+    return false
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local was = WindowButton.shown
+    local shown = motionOn(el.data.scratch, "shown", el.data.hovered == true, Palette.motion(Durations.hover))
+    WindowButton.shown = shown.value
+    el.paintChildren(x, y)
+    WindowButton.shown = was
   end
 end

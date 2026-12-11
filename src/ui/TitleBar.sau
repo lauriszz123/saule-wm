@@ -11,7 +11,7 @@ import shine
 from uikit import *
 from wm import Client, Session
 from Palette import Palette
-from WindowButton import WindowButton
+from WindowButton import WindowButton, WindowButtons
 
 export class TitleBar extends View
   client: Client
@@ -50,7 +50,7 @@ export class TitleBar extends View
     local hide = Palette.minimiseButton
     -- Pressed anywhere in a target wider than the circle, the targets
     -- touching, so the circles stand where a Mac's do.
-    local buttons = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
+    local row = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
       show(TitleBar.button(Palette.closeButton, "close", lit, true, close))
       show(TitleBar.button(hide, "minimise", lit, true, away))
       show(
@@ -60,6 +60,8 @@ export class TitleBar extends View
         PinMark().frame(width: size, height: size).padding(insets: EdgeInsets.only(left: (Palette.buttonTarget - size) / 2.0))
       end
     end
+    -- The pointer over any of them shows what each does, on all three.
+    local buttons = WindowButtons(row)
 
     local colour = Palette.titleText
     if not lit then
