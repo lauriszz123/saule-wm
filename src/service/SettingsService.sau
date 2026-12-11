@@ -206,7 +206,6 @@ export class SettingsService implements WmSettings
     options.menuBarTitle = Palette.menuBarTitle
     options.dockSize = Dock.size
     options.dockAutohide = Dock.autohide
-    options.minimiseIntoApp = Dock.intoApp
     options.dockInApps = Session.dockInApps
     options.dockApps = String.join(",", self.session.dockOrder)
     local pages: table<string> = {}
@@ -374,7 +373,7 @@ export class SettingsService implements WmSettings
     Palette.keepOnScreen = options.keepOnScreen
     Palette.snapWindows = options.snapWindows
     Palette.menuBarTitle = options.menuBarTitle
-    Dock.configure(options.dockSize, options.dockAutohide, options.minimiseIntoApp)
+    Dock.configure(options.dockSize, options.dockAutohide)
     if options.dockInApps != Session.dockInApps then
       Session.dockInApps = options.dockInApps
       -- From the one way to the other, the Dock as the new way has it.

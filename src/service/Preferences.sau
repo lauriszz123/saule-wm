@@ -166,7 +166,6 @@ export class Preferences
       "menuBarTitle = " .. tostring(options.menuBarTitle),
       "dockSize = " .. options.dockSize,
       "dockAutohide = " .. tostring(options.dockAutohide),
-      "minimiseIntoApp = " .. tostring(options.minimiseIntoApp),
       "dockInApps = " .. tostring(options.dockInApps),
       "dockApps = " .. options.dockApps,
       "dockKept = " .. options.dockKept,
@@ -345,8 +344,6 @@ export class Preferences
         options.dockSize = value
       case "dockAutohide" then
         options.dockAutohide = value == "true"
-      case "minimiseIntoApp" then
-        options.minimiseIntoApp = value == "true"
       case "dockInApps" then
         options.dockInApps = value == "true"
       case "dockApps" then

@@ -153,7 +153,7 @@ export class WindowMotion extends View
           client.restoredAt = now
           Session.outOfIcon(
             client,
-            WindowMotion.dockIcon(client.dockApp, 100.0, 100.0, anyway: true) != nil,
+            WindowMotion.dockIcon(client.dockApp, 100.0, 100.0) != nil,
             WindowMotion.sizes()
           )
         end
@@ -258,7 +258,7 @@ export class WindowMotion extends View
       if client.outOfIcon then
         p = WindowMotion.smoothed(back)
       end
-      WindowMotion.fromDock(el, x, y, w, h, p, sized, app: client.dockApp, anyway: client.outOfIcon, client: client)
+      WindowMotion.fromDock(el, x, y, w, h, p, sized, app: client.dockApp, client: client)
       return
     end
     -- Out of its icon once: minimised later, it comes back as any does.
@@ -296,7 +296,6 @@ export class WindowMotion extends View
     p: float,
     sized: boolean,
     app: string = "",
-    anyway: boolean = false,
     client: Client? = nil
   ) -> nil
     local image = WindowMotion.pictured(el, x, y, w, h, false)
@@ -312,7 +311,7 @@ export class WindowMotion extends View
     local fromY = WindowMotion.originY + WindowMotion.areaH - h / 2.0
     local least = 0.12
     -- Out of its app's icon, where the Dock shows it, from the icon's size.
-    local icon = WindowMotion.dockIcon(app, w, h, anyway: anyway)
+    local icon = WindowMotion.dockIcon(app, w, h)
     if icon != nil then
       fromX = icon![1] - w / 2.0
       fromY = icon![2] - h / 2.0
@@ -345,11 +344,9 @@ export class WindowMotion extends View
   -- The middle of the Dock icon of `app` (lower case), and how small a
   -- `w` × `h` window is drawn to be the icon's size: what a window
   -- minimised goes into and comes back out of. Nil where the Dock does
-  -- not show it (hidden, or the app not in it), or where minimised
-  -- windows have places of their own (`Dock.intoApp` off), unless it is
-  -- `anyway` (a window opened out of the icon).
-  static fn dockIcon(app: string, w: float, h: float, anyway: boolean = false) -> table<float>?
-    if (not Dock.intoApp and not anyway) or app == "" or w <= 0.0 or h <= 0.0 then
+  -- not show it (hidden, or the app not in it).
+  static fn dockIcon(app: string, w: float, h: float) -> table<float>?
+    if app == "" or w <= 0.0 or h <= 0.0 then
       return nil
     end
     local place = AppIcon.at("dock:" .. app)
