@@ -18,6 +18,7 @@ from Palette import Palette
 from AppIcon import AppIcon
 from Glide import Glide
 from RemoveCross import RemoveCross
+from DockKeys import DockKeys
 
 export class DockApp extends View
   session: Session
@@ -125,6 +126,16 @@ export class DockApp extends View
     if self.place > 0 then
       local a, _ = Glide.at("dock:" .. self.program.path, 0, self.place as float, 0.0, true)
       x += (a - (self.place as float)) * (self.size + 8.0)
+    end
+    -- Where its middle is, for its menu opened from the keyboard; and
+    -- lit from it, the focus ring round the icon.
+    if self.place > 0 then
+      DockKeys.middles[self.place] = x + el.size.width / 2.0
+    end
+    if self.place > 0 and DockKeys.at == self.place and not self.editing() then
+      el.paintChildren(x, y)
+      FocusOutline.draw(x + self.iconLeft(el.size.width), y, self.size, self.size, self.size * 0.23, 1.0)
+      return
     end
     if not self.editing() or MotionPrefs.reduced then
       el.paintChildren(x, y)

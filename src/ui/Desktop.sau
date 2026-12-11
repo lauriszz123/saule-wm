@@ -8,6 +8,7 @@ from uikit import *
 from wm import Changed, Client, Direction, Flight, Keymap, Node, Power, Rotation, Session, SessionEnd, Split, System, TouchInput, OnScreen
 from Palette import Palette
 from MenuKeys import MenuKeys
+from DockKeys import DockKeys
 from Wallpaper import Wallpaper
 from StatusBar import StatusBar
 from ClientWindow import ClientWindow
@@ -645,6 +646,11 @@ export class Desktop extends View
     if menuShown and not session.locked and session.confirming == "" and MenuKeys.key(session, e) then
       return true
     end
+    -- The Dock with the keyboard (`DockKeys`): the arrows along it,
+    -- Return opens.
+    if not menuShown and not session.locked and session.confirming == "" and DockKeys.key(session, e) then
+      return true
+    end
     if session.locked or session.confirming != "" or session.menuOpen then
       return Desktop.overlayKey(session, e)
     end
@@ -818,6 +824,12 @@ export class Desktop extends View
       session.toggleLauncher()
     elseif Keys.pressed(e, Keymap.missionControl) and not session.tablet() then
       session.toggleMission()
+    elseif Keys.pressed(e, Keymap.menuBar) and not session.tablet() then
+      DockKeys.stop(session)
+      session.toggleMenu()
+      MenuKeys.at = 0
+    elseif Keys.pressed(e, Keymap.dock) and not session.tablet() then
+      DockKeys.start(session)
     elseif Keys.pressed(e, Keymap.float) then
       session.toggleFloating()
     elseif Keys.pressed(e, Keymap.resize) then

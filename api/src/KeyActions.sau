@@ -16,6 +16,8 @@ export class KeyActions
   static system: KeyAction[] = {
     KeyAction("launcher", "Open launcher"),
     KeyAction("missionControl", "Mission Control"),
+    KeyAction("menuBar", "Move focus to the menu bar"),
+    KeyAction("dock", "Move focus to the Dock"),
     KeyAction("lock", "Lock screen"),
     KeyAction("forceQuit", "Force quit app"),
     KeyAction("layout", "Switch keyboard layout"),

@@ -1,0 +1,98 @@
+-- The Dock from the keyboard, as a Mac's Control-F3 brings it: the
+-- first icon lit with a focus ring, Left and Right going along the icons
+-- (from the right where the language is written right to left), Return
+-- or Space opening the app lit as a click does, Up its menu, and Escape,
+-- or any other key, leaving it.
+--
+-- The Dock says which app stands where as it is built (`note`), and where
+-- each icon's middle is as it is drawn (`DockApp`).
+
+import shine
+from uikit import *
+from wm import Program, Session
+from MenuKeys import MenuKeys
+
+export class DockKeys
+  -- The icon lit (its place along the Dock, from 1), 0 for none.
+  static at: integer = 0
+
+  -- Each place's app, and the middle of its icon across the screen.
+  static programs: table<integer, Program> = {}
+  static middles: table<integer, float> = {}
+  static count: integer = 0
+
+  -- The Dock is being built: its apps follow, by place.
+  static fn begin() -> nil
+    DockKeys.programs = {}
+    DockKeys.count = 0
+  end
+
+  static fn note(place: integer, program: Program) -> nil
+    DockKeys.programs[place] = program
+    DockKeys.count = Math.max(DockKeys.count, place)
+  end
+
+  -- The keyboard to the Dock, its first icon lit.
+  static fn start(session: Session) -> nil
+    if DockKeys.count == 0 or not session.dock then
+      return
+    end
+    session.closeDockMenu()
+    DockKeys.at = 1
+    session.changed = true
+  end
+
+  static fn stop(session: Session) -> nil
+    if DockKeys.at != 0 then
+      DockKeys.at = 0
+      session.changed = true
+    end
+  end
+
+  -- A key while the Dock has the keyboard: true where it was the Dock's.
+  -- Any other key leaves it and goes on as it would.
+  static fn key(session: Session, e: KeyEvent) -> boolean
+    if DockKeys.at == 0 then
+      return false
+    end
+    if DockKeys.at > DockKeys.count then
+      DockKeys.stop(session)
+      return false
+    end
+    match e.key
+      case "escape" then
+        DockKeys.stop(session)
+        return true
+      case "return" then
+        return DockKeys.open(session)
+      case "space" then
+        return DockKeys.open(session)
+      case "up" then
+        local program: Program? = DockKeys.programs[DockKeys.at]
+        if program != nil then
+          session.openDockMenu(String.lower(program!.name), DockKeys.middles[DockKeys.at] ?? 0.0)
+          MenuKeys.at = 0
+        end
+        return true
+      case _ then
+        local along = e.along()
+        if along == 0 then
+          DockKeys.stop(session)
+          return false
+        end
+        DockKeys.at = Math.clamp(DockKeys.at + along, 1, DockKeys.count)
+        session.changed = true
+        return true
+    end
+  end
+
+  -- The app lit, opened or brought forward as a click on it does.
+  static local fn open(session: Session) -> boolean
+    local program: Program? = DockKeys.programs[DockKeys.at]
+    DockKeys.stop(session)
+    if program != nil then
+      session.dockOpen(program!, origin: "dock")
+    end
+    return true
+  end
+end

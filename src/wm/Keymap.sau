@@ -34,6 +34,10 @@ export class Keymap
   -- Every window spread out, as a Mac's Mission Control: Control and Up,
   -- whatever Mod is.
   static missionControl: table<string> = {"ctrl", "up"}
+  -- The keyboard to the menu bar and to the Dock, as a Mac's Control-F2
+  -- and Control-F3, whatever Mod is.
+  static menuBar: table<string> = {"ctrl", "f2"}
+  static dock: table<string> = {"ctrl", "f3"}
 
   -- The system menu's: lock the screen, force quit the window's app.
   static lock: table<string> = {"ctrl", "super", "q"}
@@ -164,6 +168,8 @@ export class Keymap
     return match name
       case "launcher" then Keymap.launcher
       case "missionControl" then Keymap.missionControl
+      case "menuBar" then Keymap.menuBar
+      case "dock" then Keymap.dock
       case "lock" then Keymap.lock
       case "forceQuit" then Keymap.forceQuit
       case "layout" then Keymap.layout
@@ -190,6 +196,10 @@ export class Keymap
         Keymap.launcher = keys
       case "missionControl" then
         Keymap.missionControl = keys
+      case "menuBar" then
+        Keymap.menuBar = keys
+      case "dock" then
+        Keymap.dock = keys
       case "lock" then
         Keymap.lock = keys
       case "forceQuit" then

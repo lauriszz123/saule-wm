@@ -18,6 +18,7 @@ from wm import Client, Program, Session
 from Palette import Palette
 from AppIcon import AppIcon
 from Transition import Transition
+from DockKeys import DockKeys
 from Pinstripes import Pinstripes
 from DockApp import DockApp, DockRaise
 
@@ -288,6 +289,7 @@ export class Dock extends View
       tostring(session.homeEditing),
       session.dockOffer,
       tostring(session.dockGapAt),
+      tostring(DockKeys.at),
     }
     for program in session.dockPrograms() do
       -- With the picture a Linux app ships as its icon, which may come
@@ -317,6 +319,7 @@ export class Dock extends View
     Dock.noteLeaving(session, open)
     local size = Dock.iconNow(session)
     local place = 0
+    DockKeys.begin()
     -- Room opening for an icon carried over it from the home screen
     -- (`Session.dockOffer`): before the app kept at `dockGapAt`, or after
     -- the last.
@@ -429,6 +432,7 @@ export class Dock extends View
   -- `DockApp`, which also has its menu and its dragging), `place` along
   -- the Dock.
   static fn app(session: Session, program: Program, place: integer, size: float) -> View
+    DockKeys.note(place, program)
     return DockApp(session, program, size, place, key: "app:" .. program.path)
   end
 
@@ -533,6 +537,7 @@ export class DockReveal extends View
     local wanted = y >= foot - 2.0
       or (DockReveal.revealed and y >= foot - Dock.height - 6.0)
       or (DockReveal.at > 0.0 and self.session.dockMenu != "")
+      or DockKeys.at > 0
     DockReveal.revealed = wanted
     local to = 0.0
     if wanted and Dock.shown(self.session) then
