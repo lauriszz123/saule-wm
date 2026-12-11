@@ -119,6 +119,9 @@ export class WmOptions
   -- "nothing"; and what the power button does, "ask" (Shut Down?),
   -- "sleep", "shutdown" or "nothing".
   dimOnBattery: boolean = true
+  -- What the menu bar says beside the battery: "percent", "time" (left,
+  -- or until full while charging) or "both".
+  batteryShows: string = "percent"
   powerSaving: string = "never"
   lidAction: string = "sleep"
   powerButton: string = "ask"

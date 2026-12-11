@@ -5,7 +5,7 @@
 
 import shine
 from uikit import *
-from wm import Changed, Client, Direction, Flight, Keymap, Node, Power, Rotation, Session, SessionEnd, Split, System, TouchInput, OnScreen
+from wm import Changed, Client, Direction, Flight, Keymap, Media, Node, Power, Rotation, Session, SessionEnd, Split, System, TouchInput, OnScreen
 from Palette import Palette
 from MenuKeys import MenuKeys
 from DockKeys import DockKeys
@@ -165,6 +165,8 @@ export class Desktop extends View
     -- The battery and the lid: the screen dimmed or not, the processor's
     -- speed, the lid locking the screen (see `Power`).
     Power.frame(self.session)
+    -- What the apps play, for Now Playing and the media keys.
+    Media.frame(self.session)
     -- The screen's size changed (a tablet turned, another display mode):
     -- everything is built again at it. Views here read the size as they
     -- are built (`Window.getSize`), and the size changes a frame after
@@ -772,6 +774,21 @@ export class Desktop extends View
       case "brightnessdown" then session.brightnessBy(-1)
       case "sleep" then session.sleep()
       case "printscreen" then session.screenshot()
+      -- What plays (or played last), played, paused or skipped; still the
+      -- app's own key when nothing is playing.
+      -- The keyboard's search key (a magnifier): Spotlight, as on a Mac.
+      case "search" then session.openSearch()
+      case "audioplay" then return Media.key(session, "playpause")
+      case "audiostop" then return Media.key(session, "playpause")
+      case "audionext" then return Media.key(session, "next")
+      case "audioprev" then return Media.key(session, "previous")
+      -- Shown, and still the app's: a field may want to know.
+      case "capslock" then
+        session.showLock("caps")
+        return false
+      case "numlock" then
+        session.showLock("num")
+        return false
       case "power" then
         -- A tablet's, pressed, turns the screen off, locked, and wakes it;
         -- held, asks whether to turn the tablet off or restart it, as an

@@ -50,6 +50,14 @@ export class Power
   static local busyAt: float = -10.0
   static busyEvery: float = 0.5
 
+  -- Low Power Mode switched by hand from the battery menu, over what
+  -- `saving` says: nil to go by it. Kept until the computer is plugged in
+  -- or unplugged, when the setting takes over again.
+  static local switched: boolean? = nil
+
+  -- What the menu bar says beside the battery (`WmOptions.batteryShows`).
+  static batteryShows: string = "percent"
+
   static fn configure(dimOnBattery: boolean, saving: string, lidAction: string, powerButton: string) -> nil
     Power.dimOnBattery = dimOnBattery
     Power.saving = Power.oneOf(saving, {"never", "battery", "always"}, "never")
@@ -71,13 +79,16 @@ export class Power
     -- plugged in, or the setting off, it is as bright as chosen. A share
     -- of the chosen brightness (`Session.syncLight`), never a brightness
     -- of its own: unplugged and plugged in again, it is as it was.
+    if Power.onBattery != nil and Power.onBattery! != battery then
+      Power.switched = nil
+    end
     session.batteryLight = 1.0
     if System.batteryRead and battery and Power.dimOnBattery then
       session.batteryLight = Power.batteryShare
     end
     Power.onBattery = battery
 
-    local hold = Power.saving == "always" or (Power.saving == "battery" and battery)
+    local hold = Power.lowPower()
     if System.saving != "none" and (Power.held == nil or Power.held! != hold) then
       Power.held = hold
       if hold then
@@ -128,7 +139,23 @@ export class Power
     end
   end
 
-  static local fn oneOf(value: string, choices: table<string>, otherwise: string) -> string
+  -- Whether Low Power Mode is on now: as switched in the battery menu,
+  -- or else as the setting has it for the power source.
+  static fn lowPower() -> boolean
+    if Power.switched != nil then
+      return Power.switched!
+    end
+    local battery = System.battery and not System.charging
+    return Power.saving == "always" or (Power.saving == "battery" and battery)
+  end
+
+  -- Low Power Mode on or off now, whatever the setting says, until the
+  -- power source changes.
+  static fn switchLowPower(on: boolean) -> nil
+    Power.switched = on
+  end
+
+  static fn oneOf(value: string, choices: table<string>, otherwise: string) -> string
     for choice in choices do
       if value == choice then
         return value

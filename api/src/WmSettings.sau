@@ -155,6 +155,23 @@ export extern interface WmSettings
   -- no longer be chosen); none to have only the app's own menu.
   fn setMenus(menus: table<BarMenu>)
 
+  -- What the app is playing, for Now Playing (the menu bar's sound menu,
+  -- Settings › Sound) and the keyboard's media keys: `state` "playing",
+  -- "paused" or "" when it plays nothing any more; whether it has a
+  -- track before and after. The buttons come back as
+  -- `WmAppEvents.mediaPressed`, once it listens (`listen`).
+  fn setPlaying(title: string, artist: string, state: string, previous: boolean, next: boolean)
+
+  -- What every app is playing, a line each, the one playing (or played
+  -- last) first: SOURCE, APP, STATE, TITLE, ARTIST, PREVIOUS, NEXT, tabs
+  -- between ("1" for a track before or after). SOURCE is what
+  -- `pressMedia` takes.
+  fn nowPlaying() -> table<string>
+
+  -- Press a button of what `source` (`nowPlaying`) plays: "playpause",
+  -- "next" or "previous".
+  fn pressMedia(source: string, button: string)
+
   -- The smallest the app's windows can be made and still be laid out as
   -- they should, in points: the window manager makes none smaller.
   fn setMinimumSize(width: float, height: float)

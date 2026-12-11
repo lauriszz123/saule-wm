@@ -15,12 +15,13 @@
 -- view, not the session: closing the panel forgets it.
 
 from uikit import *
-from wm import Notice, SeenNetwork, Session, System
+from wm import Media, Notice, Playing, Power, SeenNetwork, Session, SoundCard, System
 from Clock import Clock
 from Palette import Palette
 from StatusGlyph import StatusGlyph
 from StatusItems import StatusItems
 from SystemMenu import SystemMenu
+from MonthCalendar import MonthCalendar
 
 export class StatusPanel extends View
   session: Session
@@ -67,7 +68,7 @@ export class StatusPanel extends View
       case "network" then
         rows = StatusPanel.network(session, picked)
       case "battery" then
-        rows = StatusPanel.battery()
+        rows = StatusPanel.battery(session)
       case "notifications" then
         rows = StatusPanel.notifications(session)
       case _ then
@@ -163,13 +164,104 @@ export class StatusPanel extends View
       Toggle(value: System.muted, onChanged: silence)
     end
 
-    return {
+    local rows: table<View> = {
       StatusPanel.title("Sound"),
       Spacer().frame(height: 2.0),
       dial,
       Spacer().frame(height: 2.0),
       mute,
     }
+
+    -- Where the sound goes: the computer's speakers, headphones, a USB
+    -- or Bluetooth device, the one in use ticked, as a Mac's menu has.
+    if #System.outputs > 1 then
+      Table.insert(rows, SystemMenu.separator())
+      Table.insert(rows, StatusPanel.title("Output"))
+      for card in System.outputs do
+        Table.insert(rows, StatusPanel.output(session, card))
+      end
+    end
+
+    -- What the apps are playing: the one playing first.
+    local playing = Media.all()
+    if #playing > 0 then
+      Table.insert(rows, SystemMenu.separator())
+      Table.insert(rows, StatusPanel.title("Now Playing"))
+      local shown = 0
+      for each in playing do
+        if shown < StatusPanel.shownPlaying then
+          Table.insert(rows, StatusPanel.playing(session, each))
+          shown += 1
+        end
+      end
+    end
+    return rows
+  end
+
+  -- How many apps' Now Playing the sound menu has room for.
+  static shownPlaying: integer = 3
+
+  -- An output to play to, ticked where it is the one in use.
+  static fn output(session: Session, card: SoundCard) -> View
+    local tick: View = Spacer().frame(width: 16.0, height: 16.0)
+    if card.chosen then
+      tick = Icon(Icons.check, size: 16.0, color: Palette.text)
+    end
+    local row = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
+      show(tick)
+      Text(card.name).font(13.0).foregroundStyle(Palette.text).lineLimit(1)
+      Spacer()
+    end
+    local choose = fn()
+      System.setOutput(card.id)
+      session.refresh()
+    end
+    return HoverRow(row.padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 3.0)), choose, radius: 6.0)
+  end
+
+  -- An app playing: its track, who it is by and the app, and its
+  -- buttons: back, play or pause, forward, as it has them.
+  static fn playing(session: Session, playing: Playing) -> View
+    local about = playing.app
+    if playing.artist != "" and playing.app != "" then
+      about = playing.artist .. " · " .. playing.app
+    elseif playing.artist != "" then
+      about = playing.artist
+    end
+    local title = playing.title
+    if title == "" then
+      title = playing.app
+    end
+    local words = VStack(alignment: StackAlignment.Leading, spacing: 1.0) do
+      Text(title).font(13.0).bold().foregroundStyle(Palette.text).lineLimit(1)
+      show(StatusPanel.note(about).lineLimit(1))
+    end
+    local press = fn(button: string) -> Action
+      return fn()
+        Media.press(session, playing.source, button)
+      end
+    end
+    local buttons: table<View> = {}
+    if playing.previous then
+      Table.insert(buttons, StatusPanel.mediaButton(Icons.skipPrevious, press("previous")))
+    end
+    local middle = Icons.playArrow
+    if playing.state == "playing" then
+      middle = Icons.pause
+    end
+    Table.insert(buttons, StatusPanel.mediaButton(middle, press("playpause")))
+    if playing.next then
+      Table.insert(buttons, StatusPanel.mediaButton(Icons.skipNext, press("next")))
+    end
+    return HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
+      words.expanded()
+      HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 2.0, children: buttons)
+    end.padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 3.0))
+  end
+
+  static fn mediaButton(icon: integer, pressed: Action) -> View
+    local picture = Icon(icon, size: 20.0, color: Palette.text).padding(insets: EdgeInsets.all(3.0))
+    return HoverRow(picture, pressed, radius: 13.0)
   end
 
   -- Notification Centre: what was said, newest first, under the name of
@@ -201,7 +293,14 @@ export class StatusPanel extends View
         session.refresh()
       end)
     end
-    local rows: table<View> = {head, quiet, Divider(color: Palette.outline)}
+    -- The month on top, as a Mac's Notification Centre has its calendar.
+    local rows: table<View> = {
+      MonthCalendar(key: "calendar").centered(),
+      Divider(color: Palette.outline),
+      head,
+      quiet,
+      Divider(color: Palette.outline),
+    }
     if #session.history == 0 then
       Table.insert(rows, Spacer().frame(height: 6.0))
       Table.insert(rows, StatusPanel.note("No Notifications").centered())
@@ -272,11 +371,11 @@ export class StatusPanel extends View
   -- A word that does something when clicked, as a link does.
   static fn textButton(label: string, pressed: Action) -> View
     local word = Text(label).font(TextRole.Callout.size()).foregroundStyle(Palette.dimText)
-    return GestureArea(child: word.padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 1.0)), onTap: pressed)
+    return HoverRow(word.padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 1.0)), pressed, radius: 4.0)
   end
 
   -- The battery: how full, and whether it is filling.
-  static fn battery() -> table<View>
+  static fn battery(session: Session) -> table<View>
     local how = "On battery power"
     if System.charging and System.charge >= 100 then
       how = "Fully charged"
@@ -290,6 +389,21 @@ export class StatusPanel extends View
       show(StatusPanel.note(full .. " · " .. how))
     end
     local rows: table<View> = {line}
+    -- Low Power Mode, switched here whatever Settings has it do; the
+    -- setting takes over again when the power source changes.
+    if System.saving != "none" then
+      local switched = fn(on: boolean)
+        Power.switchLowPower(on)
+        session.refresh()
+      end
+      local power = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
+        show(StatusPanel.title("Low Power Mode"))
+        Spacer()
+        Toggle(value: Power.lowPower(), onChanged: switched)
+      end
+      Table.insert(rows, SystemMenu.separator())
+      Table.insert(rows, power)
+    end
     return rows
   end
 
@@ -416,10 +530,8 @@ export class StatusPanel extends View
       fill = Palette.confirmCancel
     end
     local inset = EdgeInsets.symmetric(horizontal: 4.0, vertical: 4.0)
-    return GestureArea(
-      child: row.padding(insets: inset).background(fill, 6.0),
-      onTap: choose
-    )
+    -- Lit under the pointer, as a Mac's Wi-Fi menu is.
+    return HoverRow(row.padding(insets: inset), choose, radius: 6.0, fill: fill)
   end
 
   -- The field for a network's password, under its row: Enter joins.

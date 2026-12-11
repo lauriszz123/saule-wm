@@ -137,6 +137,7 @@ export class Preferences
       "focusFollowsPointer = " .. tostring(options.focusFollowsPointer),
       "modKey = " .. options.modKey,
       "dimOnBattery = " .. tostring(options.dimOnBattery),
+      "batteryShows = " .. options.batteryShows,
       "powerSaving = " .. options.powerSaving,
       "lidAction = " .. options.lidAction,
       "powerButton = " .. options.powerButton,
@@ -286,6 +287,8 @@ export class Preferences
         options.modKey = value
       case "dimOnBattery" then
         options.dimOnBattery = value == "true"
+      case "batteryShows" then
+        options.batteryShows = value
       case "powerSaving" then
         options.powerSaving = value
       case "lidAction" then

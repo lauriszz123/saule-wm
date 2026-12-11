@@ -13,6 +13,9 @@ type DragStep = fn(Element, float, float) -> nil
 export class DragArea extends View
   -- The pointer's look over it and while dragging: "arrow" to leave it be.
   cursor: string
+  -- Its look while dragging, where that differs: a window carried by its
+  -- title bar is held in a closed hand ("grab"), as on a Mac.
+  held: string
 
   onStart: DragStep
   onMove: DragStep
@@ -25,10 +28,12 @@ export class DragArea extends View
     onStart: DragStep,
     onMove: DragStep,
     onEnd: DragStep? = nil,
+    held: string = "",
     key: string? = nil
   )
     self.super(key)
     self.cursor = cursor
+    self.held = held
     self.onStart = onStart
     self.onMove = onMove
     self.onEnd = onEnd
@@ -55,7 +60,9 @@ export class DragArea extends View
         if dragging then
           self.onMove(el, event.x, event.y)
         end
-        if (dragging or inside) and self.cursor != "arrow" then
+        if dragging and self.held != "" then
+          Cursors.request(self.held)
+        elseif (dragging or inside) and self.cursor != "arrow" then
           Cursors.request(self.cursor)
         end
         return false

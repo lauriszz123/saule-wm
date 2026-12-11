@@ -247,6 +247,50 @@ export class WmApp
     end
   end
 
+  -- What the app is playing now, for Now Playing and the media keys
+  -- (`WmSettings.setPlaying`): `state` "playing", "paused", or "" once
+  -- it plays nothing. `pressed` is given the buttons pressed there.
+  static fn playing(title: string, artist: string, state: string, previous: boolean, next: boolean, pressed: fn(string) -> nil) -> nil
+    local wm = WmApp.listening()
+    WmApp.events!.media = pressed
+    if wm == nil then
+      return
+    end
+    try
+      wm!.setPlaying(String.sub(title, 1, 200), String.sub(artist, 1, 200), state, previous, next)
+    catch e: Error
+      WmApp.wm = nil
+    end
+  end
+
+  -- What every app plays (`WmSettings.nowPlaying`); none where there is
+  -- no window manager.
+  static fn nowPlaying() -> table<string>
+    local wm = WmApp.connected()
+    if wm == nil then
+      return {}
+    end
+    try
+      return wm!.nowPlaying()
+    catch e: Error
+      WmApp.wm = nil
+      return {}
+    end
+  end
+
+  -- Press a button of what `source` plays (`WmSettings.pressMedia`).
+  static fn pressMedia(source: string, button: string) -> nil
+    local wm = WmApp.connected()
+    if wm == nil then
+      return
+    end
+    try
+      wm!.pressMedia(source, button)
+    catch e: Error
+      WmApp.wm = nil
+    end
+  end
+
   -- Show a notification for a few seconds.
   static fn notify(title: string, body: string) -> nil
     local wm = WmApp.connected()
@@ -267,6 +311,7 @@ class AppEvents implements WmAppEvents
   answers: table<integer, fn(string, string) -> nil>
   opens: (fn(table<string>) -> nil)? = nil
   drops: (fn(table<string>, float, float) -> nil)? = nil
+  media: (fn(string) -> nil)? = nil
 
   fn init()
     self.chosen = fn(id: string)
@@ -297,6 +342,13 @@ class AppEvents implements WmAppEvents
     local drops = self.drops
     if drops != nil then
       drops!(paths, x, y)
+    end
+  end
+
+  fn mediaPressed(button: string)
+    local media = self.media
+    if media != nil then
+      media!(button)
     end
   end
 end

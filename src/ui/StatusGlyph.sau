@@ -326,24 +326,29 @@ export class StatusGlyph extends View
         s = 1.0 + (over + 1.0) * u * u * u + over * u * u
       end
       local b = bh * 0.46 * s
-      Graphics.setColor(0.08, 0.08, 0.12, 0.95)
-      Graphics.polygon(
-        "fill",
-        {
-          cx + b * 0.25,
-          cy - b,
-          cx - b * 0.55,
-          cy + b * 0.12,
-          cx - b * 0.02,
-          cy + b * 0.12,
-          cx - b * 0.25,
-          cy + b,
-          cx + b * 0.55,
-          cy - b * 0.12,
-          cx + b * 0.02,
-          cy - b * 0.12,
-        }
-      )
+      local bolt: table<float> = {
+        cx + b * 0.25,
+        cy - b,
+        cx - b * 0.55,
+        cy + b * 0.12,
+        cx - b * 0.02,
+        cy + b * 0.12,
+        cx - b * 0.25,
+        cy + b,
+        cx + b * 0.55,
+        cy - b * 0.12,
+        cx + b * 0.02,
+        cy - b * 0.12,
+      }
+      -- White inside the cell, as an iPhone's and a Mac's are, edged in
+      -- the bar's dark so it reads over a full green cell as over an
+      -- empty one.
+      Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+      Graphics.polygon("fill", bolt)
+      Graphics.setColor(0.08, 0.08, 0.12, 0.55)
+      Graphics.setLineWidth(0.75)
+      Graphics.polygon("line", bolt)
+      Graphics.setLineWidth(1.0)
     end
   end
 

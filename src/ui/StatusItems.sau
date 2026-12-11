@@ -10,7 +10,7 @@
 -- computer (the window manager nested in another desktop).
 
 from uikit import *
-from wm import Layouts, Session, System
+from wm import Layouts, Power, Session, System
 from Palette import Palette
 from StatusGlyph import StatusGlyph
 
@@ -71,7 +71,7 @@ export class StatusItems extends View
       if System.charging then
         kind = "charging"
       end
-      local said = tostring(System.charge) .. "%"
+      local said = StatusItems.batterySaid()
       Table.insert(
         items,
         StatusItems.item(session, "battery", kind, System.charge, said, self.still, self.ink ?? Palette.text)
@@ -84,6 +84,24 @@ export class StatusItems extends View
       spacing: 2.0,
       children: items
     )
+  end
+
+  -- What the menu bar says beside the battery, as chosen in Settings:
+  -- its percentage, the time left (or until full while charging), or
+  -- both. The percentage stands in for a time the battery cannot tell.
+  static fn batterySaid() -> string
+    local percent = tostring(System.charge) .. "%"
+    local minutes = System.minutesLeft
+    if Power.batteryShows == "percent" or minutes < 0 or (System.charging and System.charge >= 100) then
+      return percent
+    end
+    local hours: integer = minutes / 60
+    local rest = minutes % 60
+    local time = tostring(hours) .. ":" .. String.format("%02d", rest)
+    if Power.batteryShows == "time" then
+      return time
+    end
+    return percent .. "  " .. time
   end
 
   static fn keyboard(session: Session) -> View

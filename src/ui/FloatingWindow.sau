@@ -176,7 +176,7 @@ export class FloatingWindow extends View
     if sides != "" then
       return DragArea(cursor, steps.start, steps.move)
     end
-    return DragArea(cursor, steps.start, steps.move, onEnd: steps.finish)
+    return DragArea(cursor, steps.start, steps.move, onEnd: steps.finish, held: "grab")
   end
 
   -- What a drag of the title bar (`sides` "") or of a side or corner does
@@ -475,6 +475,8 @@ class MoveArea extends View
         end
         if data.dragging then
           self.steps.move(el, event.x, event.y)
+          -- Carried in a closed hand, as by the title bar.
+          Cursors.request("grab")
         end
         return false
       case PointerKind.Up then

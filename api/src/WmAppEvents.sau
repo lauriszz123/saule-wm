@@ -24,4 +24,7 @@ export extern interface WmAppEvents
   -- one of this app's windows, at (`x`, `y`) in its points. Said only to
   -- an app that takes them (`WmSettings.takeDrops`).
   async fn dropped(paths: table<string>, x: float, y: float)
+  -- A button of what the app plays (`WmSettings.setPlaying`) pressed in
+  -- Now Playing or on the keyboard: "playpause", "next" or "previous".
+  async fn mediaPressed(button: string)
 end

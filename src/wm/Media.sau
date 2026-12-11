@@ -1,0 +1,201 @@
+-- What the person's apps are playing, for Now Playing (the menu bar's
+-- sound menu, Settings › Sound) and the keyboard's media keys.
+--
+-- Two kinds of app say so:
+--
+--   Saule apps, through `WmSettings.setPlaying` (`WmApp.playing`): their
+--   buttons go back to them as `WmAppEvents.mediaPressed`.
+--   Linux apps, as MPRIS players on their session bus, which the Wayland
+--   bridge writes to `linuxFile` (saule-linux's `wayland/src/media.rs`):
+--   their buttons go through init (`linux-media BUS BUTTON`).
+--
+-- The window manager's own sounds and the system's are not apps playing,
+-- and are never here.
+
+from Session import Session
+from Launcher import Launcher
+from System import System
+
+export class Playing
+  -- "app:PID" or "linux:BUS", for pressing its buttons (`Media.press`).
+  source: string
+  app: string
+  -- "playing", "paused" or "stopped".
+  state: string
+  title: string
+  artist: string
+  previous: boolean
+  next: boolean
+  -- When it was last seen playing (`Os.clock`), to put the one played
+  -- last first.
+  at: float
+
+  fn init(source: string, app: string, state: string, title: string, artist: string, previous: boolean, next: boolean)
+    self.source = source
+    self.app = app
+    self.state = state
+    self.title = title
+    self.artist = artist
+    self.previous = previous
+    self.next = next
+    self.at = 0.0
+    if state == "playing" then
+      self.at = Os.clock()
+    end
+  end
+
+  -- As `WmSettings.nowPlaying` gives it: a line, tabs between.
+  fn line() -> string
+    local before = "0"
+    if self.previous then
+      before = "1"
+    end
+    local after = "0"
+    if self.next then
+      after = "1"
+    end
+    return self.source .. "\t" .. self.app .. "\t" .. self.state .. "\t" .. self.title .. "\t" .. self.artist .. "\t" .. before .. "\t" .. after
+  end
+end
+
+export class Media
+  static linuxFile: string = "/tmp/saule-now-playing"
+
+  -- How often the Linux apps' file is read, in seconds.
+  static every: float = 1.0
+
+  static local apps: table<integer, Playing> = {}
+  static local linux: table<Playing> = {}
+  static local readAt: float = -10.0
+  static local linuxText: string = ""
+  -- When each source was last seen playing, kept across readings.
+  static local playedAt: table<string, float> = {}
+
+  -- Said again whenever what is playing changes: the views that show it
+  -- compare it.
+  static generation: integer = 0
+
+  -- Each frame: the Linux apps' file read again once a second, and the
+  -- apps that have gone forgotten.
+  static fn frame(session: Session) -> nil
+    local clock = Os.clock()
+    if clock - Media.readAt < Media.every then
+      return
+    end
+    Media.readAt = clock
+    local changed = false
+    local text = System.read(Media.linuxFile)
+    if text != Media.linuxText then
+      Media.linuxText = text
+      Media.linux = Media.parse(text)
+      changed = true
+    end
+    for pid, playing in Media.apps do
+      if not session.hasWindowOf(pid) then
+        Table.removeKey(Media.apps, pid)
+        changed = true
+      end
+    end
+    if changed then
+      Media.changed(session)
+    end
+  end
+
+  -- `linuxFile`'s lines: BUS, APP, STATE, TITLE, ARTIST, PREVIOUS, NEXT.
+  static fn parse(text: string) -> table<Playing>
+    local found: table<Playing> = {}
+    for line in String.split(text, "\n") do
+      local f = String.split(line, "\t")
+      if #f >= 7 and f[1] != "" then
+        local playing = Playing("linux:" .. f[1], f[2], f[3], f[4], f[5], f[6] == "1", f[7] == "1")
+        Table.insert(found, playing)
+      end
+    end
+    return found
+  end
+
+  -- What the app `pid` (called `app`) says it plays; `state` "" once it
+  -- plays nothing.
+  static fn set(session: Session, pid: integer, app: string, title: string, artist: string, state: string, previous: boolean, next: boolean) -> nil
+    if state == "" then
+      Table.removeKey(Media.apps, pid)
+    else
+      local kept = state
+      if kept != "playing" and kept != "paused" then
+        kept = "stopped"
+      end
+      Media.apps[pid] = Playing("app:" .. tostring(pid), app, kept, title, artist, previous, next)
+    end
+    Media.changed(session)
+  end
+
+  static local fn changed(session: Session) -> nil
+    for playing in Media.all() do
+      if playing.state == "playing" then
+        Media.playedAt[playing.source] = Os.clock()
+      end
+    end
+    Media.generation += 1
+    System.generation += 1
+    session.refresh()
+  end
+
+  -- Everything playing or paused: what plays first, then what played
+  -- last.
+  static fn all() -> table<Playing>
+    local every: table<Playing> = {}
+    for pid, playing in Media.apps do
+      Table.insert(every, playing)
+    end
+    for playing in Media.linux do
+      Table.insert(every, playing)
+    end
+    for playing in every do
+      playing.at = Media.playedAt[playing.source] ?? 0.0
+    end
+    Table.sort(every, fn(a: Playing, b: Playing) -> boolean
+      local aOn = a.state == "playing"
+      local bOn = b.state == "playing"
+      if aOn != bOn then
+        return aOn
+      end
+      return a.at > b.at
+    end)
+    return every
+  end
+
+  -- What the media keys work: what plays, else what played last.
+  static fn current() -> Playing?
+    local every = Media.all()
+    if #every == 0 then
+      return nil
+    end
+    return every[1]
+  end
+
+  -- Press `button` ("playpause", "next", "previous") of what `source`
+  -- plays.
+  static fn press(session: Session, source: string, button: string) -> nil
+    if button != "playpause" and button != "next" and button != "previous" then
+      return
+    end
+    if String.starts(source, "app:") then
+      local pid = (String.sub(source, 5) as integer?) ?? 0
+      session.tell(pid, fn(events)
+        events.mediaPressed(button)
+      end)
+    elseif String.starts(source, "linux:") then
+      Launcher.send("linux-media\t" .. String.sub(source, 7) .. "\t" .. button)
+    end
+  end
+
+  -- A media key: what plays (or played last) played, paused or skipped.
+  static fn key(session: Session, button: string) -> boolean
+    local playing = Media.current()
+    if playing == nil then
+      return false
+    end
+    Media.press(session, playing!.source, button)
+    return true
+  end
+end

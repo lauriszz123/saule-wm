@@ -12,7 +12,7 @@
 import shine
 from uikit import Color, Date, Display, Element, MotionPrefs, Repaint
 from "wmapi" import PackageUpdate, InstalledApp, BarMenu, BarMenuItem, FoundFile, SearchAgent, WmAppEvents, BluetoothDevice, MachineInfo, Presets, SoundOutput, StorageReport, SystemInfo, SystemLook, Fonts, WifiNetwork, WmOptions, WmService, WmSettings
-from wm import Alerts, AppInfo, Client, Hardware, Keymap, Launcher, Layouts, Machine, Pointer, Power, Program, Rotation, Session, Split, System, Zones
+from wm import Alerts, AppInfo, Client, Hardware, Keymap, Launcher, Layouts, Machine, Media, Pointer, Power, Program, Rotation, Session, Split, System, Zones
 from ui import Clock, Dock, Palette
 from log import Logger
 from GraphicsCard import GraphicsCard
@@ -168,6 +168,7 @@ export class SettingsService implements WmSettings
     options.keyboardLayouts = Layouts.written
     options.modKey = Keymap.chosenMod
     options.dimOnBattery = Power.dimOnBattery
+    options.batteryShows = Power.batteryShows
     options.powerSaving = Power.saving
     options.lidAction = Power.lidAction
     options.powerButton = Power.powerButton
@@ -344,6 +345,7 @@ export class SettingsService implements WmSettings
     self.session.dimTo = Math.clamp(options.dimTo, 5, 100)
     self.session.dimBlur = options.dimBlur
     Power.configure(options.dimOnBattery, options.powerSaving, options.lidAction, options.powerButton)
+    Power.batteryShows = Power.oneOf(options.batteryShows, {"percent", "time", "both"}, "percent")
     Palette.useLook(options.reduceTransparency, options.glassBlur, options.glassTint, options.lockBlur)
     Palette.tintWindows()
     Palette.shadows = options.windowShadows
@@ -973,6 +975,39 @@ export class SettingsService implements WmSettings
       return Compositor.pid(id) ?? 0
     end)
     self.session.changed = true
+  end
+
+  fn setPlaying(title: string, artist: string, state: string, previous: boolean, next: boolean)
+    local pid, app = self.caller()
+    if pid == 0 then
+      return
+    end
+    local name = self.session.appNameOf(pid)
+    if name == "" then
+      name = app
+    end
+    Media.set(
+      self.session,
+      pid,
+      String.sub(name, 1, 60),
+      String.sub(String.trim(title), 1, 200),
+      String.sub(String.trim(artist), 1, 200),
+      state,
+      previous,
+      next
+    )
+  end
+
+  fn nowPlaying() -> table<string>
+    local lines: table<string> = {}
+    for playing in Media.all() do
+      Table.insert(lines, playing.line())
+    end
+    return lines
+  end
+
+  fn pressMedia(source: string, button: string)
+    Media.press(self.session, source, button)
   end
 
   fn setMenus(menus: table<BarMenu>)

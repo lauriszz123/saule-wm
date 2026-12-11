@@ -1861,6 +1861,30 @@ export class Session
     self.sync()
   end
 
+  -- Whether the process `pid` has a window open.
+  fn hasWindowOf(pid: integer) -> boolean
+    for client in self.clients do
+      if Compositor.pid(client.id) == pid then
+        return true
+      end
+    end
+    return false
+  end
+
+  -- What the app `pid` is called: what it said of itself, else the
+  -- program it was started as; "" where neither is known.
+  fn appNameOf(pid: integer) -> string
+    local info: AppInfo? = self.apps[pid]
+    if info != nil then
+      return info!.name
+    end
+    local program = Launcher.programOf(pid)
+    if program != nil then
+      return program!.name
+    end
+    return ""
+  end
+
   -- What `client`'s app is called: what it said of itself, else the
   -- program it was started as, else its window's title.
   fn appName(client: Client) -> string
@@ -3831,6 +3855,12 @@ export class Session
   local fn flash(what: string) -> nil
     self.hud = what
     self.hudAt = Os.clock()
+  end
+
+  -- Caps Lock or Num Lock (`which`, "caps" or "num") pressed: whether it
+  -- is now on or off, for a moment, as a Mac shows Caps Lock.
+  fn showLock(which: string) -> nil
+    self.flash(which)
   end
 
   -- Each frame: what a key changed has been on the screen long enough.

@@ -525,7 +525,7 @@ export class TabletPanel extends View
     -- under them the apps an iPad keeps here, those that are installed.
     local dark = Palette.dark
     local turning = Rotation.locked
-    local saving = Power.saving == "always" or (Power.saving == "battery" and System.battery and not System.charging)
+    local saving = Power.lowPower()
     local second: table<View> = {
       TabletPanel.lit("rotationLock", turning, Palette.red, fn()
         Rotation.locked = not turning
@@ -533,11 +533,7 @@ export class TabletPanel extends View
         session.refresh()
       end),
       TabletPanel.lit("lowPower", saving, Palette.yellow, fn()
-        if saving then
-          Power.saving = "never"
-        else
-          Power.saving = "always"
-        end
+        Power.switchLowPower(not saving)
         session.lookChanged = true
         session.refresh()
       end),
@@ -570,7 +566,7 @@ export class TabletPanel extends View
     end
 
     if System.battery then
-      local rows = StatusPanel.battery()
+      local rows = StatusPanel.battery(session)
       Table.insert(column, TabletPanel.card(VStack(alignment: StackAlignment.Fill, children: rows)))
     end
 

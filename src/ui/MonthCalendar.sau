@@ -1,0 +1,171 @@
+-- The month, at the top of Notification Centre, as a Mac's: its name
+-- and year with arrows to the months before and after, the weekdays'
+-- initials, and the days, today in a red circle. Clicking the name goes
+-- back to this month. Under them, the events of the day (today's, or
+-- the one clicked), from Calendar's file.
+
+from uikit import *
+from Palette import Palette
+
+export class MonthCalendar extends View
+  -- How big a day is, in points.
+  static cell: float = 26.0
+
+  fn init(key: string? = nil)
+    self.super(key)
+  end
+
+  -- Today is another day by midnight: built again then.
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local today = Date.today().toString()
+    if today != ((el.data.scratch.today as string?) ?? "") then
+      el.data.scratch.today = today
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local bag = context.data().scratch
+    local away = (bag.away as integer?) ?? 0
+    local today = Date.today()
+    local month = today.startOfMonth().addMonths(away)
+    local step = fn(by: integer) -> Action
+      return fn()
+        bag.away = away + by
+        context.markNeedsBuild()
+      end
+    end
+    local back = fn()
+      bag.away = 0
+      bag.picked = nil
+      context.markNeedsBuild()
+    end
+    local pickedDay = (bag.picked as Date?) ?? today
+    local picked = pickedDay.toString()
+    local pick = fn(date: Date) -> Action
+      return fn()
+        bag.picked = date
+        context.markNeedsBuild()
+      end
+    end
+
+    local name = Text(Date.monthName(month.month) .. " " .. tostring(month.year))
+      .font(13.0)
+      .bold()
+      .foregroundStyle(Palette.text)
+    local head = HStack(alignment: StackAlignment.Center, spacing: Space.s1) do
+      HoverRow(name.padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 2.0)), back, radius: 5.0)
+      Spacer()
+      show(MonthCalendar.arrow(Icons.chevronLeft, step(-1)))
+      show(MonthCalendar.arrow(Icons.chevronRight, step(1)))
+    end
+
+    local initials: table<View> = {}
+    for i = 0, 6 do
+      local day = Date.weekdayName((i + Locale.firstWeekday()) % 7)
+      local letter = Text(String.sub(day, 1, 1)).font(11.0).foregroundStyle(Palette.dimText)
+      Table.insert(initials, letter.centered().frame(width: MonthCalendar.cell))
+    end
+
+    local rows: table<View> = {head, HStack(spacing: 0.0, children: initials)}
+    local first = month.startOfMonth()
+    local start = first.addDays(-Locale.intoWeek(first))
+    for row = 0, 5 do
+      local cells: table<View> = {}
+      for column = 0, 6 do
+        local date = start.addDays(row * 7 + column)
+        local shown = MonthCalendar.day(date, date.month == month.month, date.equals(today), date.toString() == picked)
+        Table.insert(cells, GestureArea(child: shown, onTap: pick(date)))
+      end
+      Table.insert(rows, HStack(spacing: 0.0, children: cells))
+    end
+    for line in MonthCalendar.events(pickedDay, today) do
+      Table.insert(rows, line)
+    end
+    return VStack(alignment: StackAlignment.Leading, spacing: 2.0, children: rows)
+      .accessibility(role: AccessRole.Group, label: Date.monthName(month.month) .. " " .. tostring(month.year))
+  end
+
+  -- Where Calendar keeps its events: a line each, the day ("2026-12-11"),
+  -- the time ("09:30") or "-" for all day, and the title, between tabs.
+  static fn kept() -> string
+    local home = Os.getenv("SAULE_PERSON_HOME") ?? Os.getenv("HOME") ?? "."
+    local data = Os.getenv("XDG_DATA_HOME") ?? (home .. "/.local/share")
+    return data .. "/saule/calendar.tsv"
+  end
+
+  -- The day's events as rows under the month: its name, then each event,
+  -- the all-day ones first, then by time; a word when there are none.
+  static fn events(date: Date, today: Date) -> table<View>
+    local day = date.toString()
+    local found: table<table<string>> = {}
+    local file = Io.open(MonthCalendar.kept(), IoMode.Read)
+    if file != nil then
+      local text = file!.read("a") ?? ""
+      file!.close()
+      for line in String.split(text, "\n") do
+        local parts = String.split(line, "\t")
+        if #parts >= 3 and parts[1] == day and String.trim(parts[3]) != "" then
+          local time = String.trim(parts[2])
+          if time == "-" or time == "" then
+            time = "All Day"
+          end
+          Table.insert(found, {time, String.trim(parts[3])})
+        end
+      end
+    end
+    -- "All Day" before any time, the times in order ("09:30" < "14:00").
+    Table.sort(found, (a: table<string>, b: table<string>) => (a[1] == "All Day" and b[1] != "All Day") or (a[1] != "All Day" and b[1] != "All Day" and a[1] < b[1]))
+
+    local title = "Today"
+    if not date.equals(today) then
+      title = Date.weekdayName(date.weekday()) .. " " .. tostring(date.day) .. " " .. Date.monthName(date.month)
+    end
+    local rows: table<View> = {
+      Spacer().frame(height: 6.0),
+      Text(title).font(TextRole.Subheadline.size()).foregroundStyle(Palette.dimText),
+    }
+    if #found == 0 then
+      Table.insert(rows, Text("No Events").font(12.0).foregroundStyle(Palette.dimText))
+      return rows
+    end
+    for event in found do
+      local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+        Spacer().frame(width: 3.0, height: 14.0).background(Palette.red, 1.5)
+        Text(event[2]).font(12.0).foregroundStyle(Palette.text).lineLimit(1).expanded()
+        Text(event[1]).font(11.0).foregroundStyle(Palette.dimText)
+      end
+      Table.insert(rows, row.frame(width: MonthCalendar.cell * 7.0))
+    end
+    return rows
+  end
+
+  static fn day(date: Date, inMonth: boolean, today: boolean, picked: boolean) -> View
+    local ink = Palette.text
+    if not inMonth then
+      ink = Palette.dimText.withAlpha(0.5)
+    end
+    if today then
+      ink = Colors.white
+    end
+    local number = Text(tostring(date.day)).font(12.0).foregroundStyle(ink).centered()
+    local size = MonthCalendar.cell - 4.0
+    local fill: Color? = nil
+    if picked then
+      fill = Palette.text.withAlpha(0.16)
+    end
+    if today then
+      fill = Palette.red
+    end
+    return number.frame(width: size, height: size).background(fill, size / 2.0).padding(2.0)
+  end
+
+  static fn arrow(icon: integer, pressed: Action) -> View
+    local picture = Icon(icon, size: 16.0, color: Palette.dimText).padding(insets: EdgeInsets.all(2.0))
+    return HoverRow(picture, pressed, radius: 5.0)
+  end
+end

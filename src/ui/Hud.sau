@@ -1,7 +1,7 @@
 -- What a key just changed, shown for a moment near the bottom of the
 -- screen as a Mac shows it: the volume or the screen's brightness as a
 -- picture and a bar filled as far as it is, or the keyboard layout by
--- name.
+-- name, or whether Caps Lock or Num Lock is now on.
 --
 --                  ┌──────────────────────────┐
 --                  │ 🔊  ▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱ │
@@ -12,6 +12,7 @@
 -- away again.
 
 from uikit import *
+from shine import Keyboard
 from wm import Layouts, Session, System
 from Palette import Palette
 from StatusGlyph import StatusGlyph
@@ -71,13 +72,16 @@ export class Hud extends View
 
   -- What is shown, as text.
   static fn stamp(what: string) -> string
-    return what .. " " .. tostring(System.volume) .. " " .. tostring(System.muted) .. " " .. tostring(System.brightness) .. " " .. Layouts.code()
+    return what .. " " .. tostring(Keyboard.isLocked("caps")) .. tostring(Keyboard.isLocked("num")) .. " " .. tostring(System.volume) .. " " .. tostring(System.muted) .. " " .. tostring(System.brightness) .. " " .. Layouts.code()
   end
 
   static fn content(what: string) -> View
     if what == "layout" then
       local name = Text(Layouts.name(Layouts.code())).font(14.0)
       return name.foregroundStyle(Palette.text).centered()
+    end
+    if what == "caps" or what == "num" then
+      return Hud.lock(what)
     end
     if what == "brightness" then
       local sun = SunLogo(Palette.text).frame(width: 20.0, height: 20.0)
@@ -91,6 +95,28 @@ export class Hud extends View
     end
     return Hud.level(speaker.frame(width: 24.0, height: 20.0), amount)
   end
+
+  -- Caps Lock or Num Lock: its picture, its name, and On or Off.
+  static fn lock(what: string) -> View
+    local name = "Caps Lock"
+    local picture = Hud.capsLock
+    if what == "num" then
+      name = "Num Lock"
+      picture = Hud.numLock
+    end
+    local state = "Off"
+    if Keyboard.isLocked(what) then
+      state = "On"
+    end
+    return HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
+      Icon(picture, size: 22.0, color: Palette.text)
+      Text(name .. " " .. state).font(14.0).foregroundStyle(Palette.text)
+    end.centered()
+  end
+
+  -- Material Icons' keyboard_capslock and dialpad.
+  static capsLock: integer = 58136
+  static numLock: integer = 57532
 
   -- A picture, and a bar filled to `percent`.
   static fn level(picture: View, percent: integer) -> View

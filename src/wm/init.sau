@@ -21,6 +21,7 @@ export from Layouts import *
 export from Hardware import *
 export from Session import *
 export from Power import *
+export from Media import *
 export from Rotation import *
 export from Alerts import *
 export from Flight import *
