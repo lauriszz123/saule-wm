@@ -318,7 +318,8 @@ export class Desktop extends View
       if session.splitPending != nil then
         Desktop.splitChooser(session)
       end
-      Memo(stamp: HomeGrid.stamp(session), child: HomeGrid(session, key: "homeGrid"), key: "homeGrid").expanded()
+      -- Names over the wallpaper read over any of it (`Legible`).
+      Legible(strength: 1.0, child: Memo(stamp: HomeGrid.stamp(session), child: HomeGrid(session, key: "homeGrid"), key: "homeGrid")).expanded()
       if Dock.shown(session) then
         -- Not drawn while the switcher's Dock stands over it, in the
         -- same place: that one's glass blurs what is behind it, and
@@ -1213,12 +1214,12 @@ export class Desktop extends View
     -- Built as the screen wakes, not while it is dark.
     if session.tabletDevice() then
       if session.locked and not session.screenOff then
-        return TabletLock(session, key: "tabletLock")
+        return Legible(strength: 1.0, child: TabletLock(session, key: "tabletLock"))
       end
       return Spacer()
     end
     local content = fn() -> View
-      return LockScreen(session)
+      return Legible(strength: 1.0, child: LockScreen(session))
     end
     return Transition(shown, content, Durations.slow, 1.0, blur: Palette.lockBlur)
   end

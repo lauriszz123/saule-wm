@@ -168,7 +168,13 @@ export class StatusBar extends View
         fade: Palette.barHeight * Palette.barFade
       )))
     end
-    Table.insert(layers, row.padding(insets: inset).lazy())
+    -- Its text has a shadow over the wallpaper, and as much of one as
+    -- the glass over an app lets show through.
+    local legible = 1.0
+    if front != nil then
+      legible = Backdrop.legibility(Palette.barTint.a)
+    end
+    Table.insert(layers, Legible(strength: legible, child: row.padding(insets: inset).lazy()))
     -- The ••• over each app, for Split View and Slide Over: none on a
     -- phone, which has neither.
     if front != nil and not session.phone() then
