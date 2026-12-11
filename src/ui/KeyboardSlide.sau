@@ -19,14 +19,13 @@ from wm import Session, TouchInput
 from HomeBar import HomeBar
 from Palette import Palette
 from TouchKeyboard import TouchKeyboard
-from "systemui" import Pace
 
 export class KeyboardSlide extends View
   session: Session
 
   -- How long it takes up or down (seconds), and the longest a frame
   -- counts for.
-  static time: float = Pace.travel
+  static time: float = Durations.slow
   static frame: float = 1.0 / 30.0
 
   fn init(session: Session, key: string? = nil)
@@ -71,8 +70,8 @@ export class KeyboardSlide extends View
       scratch.from = at
       scratch.along = 0.0
     end
-    local along = ((scratch.along as float?) ?? 0.0) + Math.min(dt, KeyboardSlide.frame) / (KeyboardSlide.time * Pace.pace())
-    if along >= 1.0 or Pace.reduced() then
+    local along = ((scratch.along as float?) ?? 0.0) + Math.min(dt, KeyboardSlide.frame) / (KeyboardSlide.time * MotionPrefs.pace)
+    if along >= 1.0 or MotionPrefs.reduced then
       along = 1.0
     end
     scratch.along = along

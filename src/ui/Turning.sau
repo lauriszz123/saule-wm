@@ -19,7 +19,6 @@ import shine
 from uikit import *
 from wm import Rotation, Session
 from Palette import Palette
-from "systemui" import Pace
 
 export class Turning extends View
   session: Session
@@ -57,7 +56,7 @@ export class Turning extends View
     if Turning.busy() then
       return false
     end
-    if Pace.reduced() or dark then
+    if MotionPrefs.reduced or dark then
       return Rotation.turnTo(way)
     end
     Turning.want = way

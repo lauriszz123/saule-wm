@@ -18,7 +18,6 @@ from wm import Flight, Session
 from Palette import Palette
 from ClientView import ClientView
 from AppIcon import AppIcon
-from "systemui" import Pace
 
 export class AppZoom extends View
   session: Session
@@ -64,7 +63,7 @@ export class AppZoom extends View
     local at = session.zoomAt
     local to = session.zoomTo
     -- Reduce motion: there at once, no zoom.
-    if Math.abs(to - at) > 0.003 and not Pace.reduced() then
+    if Math.abs(to - at) > 0.003 and not MotionPrefs.reduced then
       -- No more than a short frame's step: after a long one (the
       -- screen built afresh) it goes on from where it was, not most of
       -- the way there at once.

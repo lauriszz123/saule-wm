@@ -33,7 +33,6 @@ from Transition import Transition
 from Palette import Palette
 from AppIcon import AppIcon
 from Dock import Dock
-from "systemui" import Pace
 
 export class WindowMotion extends View
   client: Client
@@ -45,8 +44,8 @@ export class WindowMotion extends View
   content: fn() -> View
 
   -- How long coming, going and gliding take, in seconds.
-  static appear: float = Pace.arrive
-  static leave: float = Pace.leave
+  static appear: float = Durations.base
+  static leave: float = Durations.away(Durations.base)
   static glide: float = 0.26
 
   -- How long a window with nothing drawn yet is waited for.

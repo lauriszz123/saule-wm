@@ -20,7 +20,6 @@ from AppIcon import AppIcon
 from Transition import Transition
 from Pinstripes import Pinstripes
 from DockApp import DockApp, DockRaise
-from "systemui" import Pace
 
 export class Dock extends View
   session: Session
@@ -139,13 +138,13 @@ export class Dock extends View
 
   -- Sliding, from a change of `autohide`.
   static fn sliding() -> boolean
-    return Os.clock() - Dock.switchedAt < Pace.of(Dock.slide)
+    return Os.clock() - Dock.switchedAt < MotionPrefs.time(Dock.slide)
   end
 
   -- How far below its place it is drawn while it slides: going down out
   -- of sight once set to hide, coming up into its place once set to stay.
   static fn slidDown() -> float
-    local p = Math.clamp((Os.clock() - Dock.switchedAt) / Pace.of(Dock.slide), 0.0, 1.0)
+    local p = Math.clamp((Os.clock() - Dock.switchedAt) / MotionPrefs.time(Dock.slide), 0.0, 1.0)
     local left = 1.0 - p
     local eased = 1.0 - left * left * left
     local away = Dock.height + 8.0
@@ -547,8 +546,8 @@ export class DockReveal extends View
     if to > at then
       time = DockReveal.coming
     end
-    local step = Math.min(dt, 1.0 / 30.0) / Pace.of(time)
-    if Pace.reduced() then
+    local step = Math.min(dt, 1.0 / 30.0) / MotionPrefs.time(time)
+    if MotionPrefs.reduced then
       step = 1.0
     end
     local was = at
@@ -582,7 +581,7 @@ export class DockReveal extends View
       return Spacer()
     end
     local moving = Motion(child: Dock(self.session), dy: fn() -> float
-      if Pace.reduced() then
+      if MotionPrefs.reduced then
         return 0.0
       end
       return (1.0 - DockReveal.eased()) * Dock.height
@@ -607,7 +606,7 @@ export class DockGap extends SingleChildView
   before: boolean
 
   -- How long it takes to open or close (seconds).
-  static time: float = Pace.arrive
+  static time: float = Durations.base
 
   fn init(session: Session, child: View, before: boolean, key: string? = nil)
     self.super(child, key)
@@ -634,8 +633,8 @@ export class DockGap extends SingleChildView
       end
       return
     end
-    local step = Math.min(dt, 1.0 / 30.0) / (DockGap.time * Pace.pace())
-    if Pace.reduced() then
+    local step = Math.min(dt, 1.0 / 30.0) / (DockGap.time * MotionPrefs.pace)
+    if MotionPrefs.reduced then
       step = 1.0
     end
     if to > at then
@@ -739,7 +738,7 @@ export class DockSlot extends SingleChildView
   fn tick(el: Element, dt: float) -> nil
     local state = el.data.scratch
     if state.p == nil then
-      if self.grows and not Pace.reduced() then
+      if self.grows and not MotionPrefs.reduced then
         state.p = 0.0
       else
         state.p = 1.0
@@ -758,8 +757,8 @@ export class DockSlot extends SingleChildView
       end
       return
     end
-    local step = Math.min(dt, 1.0 / 30.0) / Pace.of(DockSlot.time)
-    if Pace.reduced() then
+    local step = Math.min(dt, 1.0 / 30.0) / MotionPrefs.time(DockSlot.time)
+    if MotionPrefs.reduced then
       step = 1.0
     end
     if wanted > p then
@@ -782,7 +781,7 @@ export class DockSlot extends SingleChildView
     end
     local inner = child!.layout(constraints.loosen())
     local e = DockSlot.opened((el.data.scratch.p as float?) ?? 1.0)
-    if el.data.scratch.p == nil and self.grows and not Pace.reduced() then
+    if el.data.scratch.p == nil and self.grows and not MotionPrefs.reduced then
       e = 0.0
     end
     child!.offset = Offset(self.gap * e, 0.0)
@@ -791,7 +790,7 @@ export class DockSlot extends SingleChildView
 
   fn paint(el: Element, x: float, y: float) -> nil
     local p = (el.data.scratch.p as float?) ?? 1.0
-    if el.data.scratch.p == nil and self.grows and not Pace.reduced() then
+    if el.data.scratch.p == nil and self.grows and not MotionPrefs.reduced then
       p = 0.0
     end
     local e = DockSlot.opened(p)

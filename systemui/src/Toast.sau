@@ -10,8 +10,6 @@
 
 from uikit import *
 from "wmapi" import DeviceForm, SystemLook
-from Metrics import Metrics
-from Pace import Pace
 from Pressable import PressFace
 
 export class Toast
@@ -106,12 +104,12 @@ class ToastPill extends View
     local bag: table = context.data().scratch
     local handle = self.handle
     local words = Text(self.message)
-      .font(Metrics.body)
+      .font(TextRole.Body.size())
       .foregroundStyle(SystemLook.text)
       .lineLimit(2)
     local undo = self.undo
     local action = self.action
-    local row = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: Metrics.apart) do
+    local row = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: Space.s3) do
       show(words)
       if undo != nil then
         ToastAction(action, fn()
@@ -122,8 +120,8 @@ class ToastPill extends View
       end
     end
     local card = row
-      .padding(insets: EdgeInsets.symmetric(horizontal: Metrics.wide, vertical: 10.0))
-      .background(SystemLook.sheet, Metrics.cardCorner(), border: SystemLook.edge)
+      .padding(insets: EdgeInsets.symmetric(horizontal: Space.s4, vertical: 10.0))
+      .background(SystemLook.sheet, Radius.lg(), border: SystemLook.edge)
     local held = GestureArea(
       child: card,
       onHover: fn(inside: boolean)
@@ -152,7 +150,7 @@ class ToastAction extends View
 
   fn body(context: BuildContext) -> View
     local bag: table = context.data().scratch
-    local word = Text(self.label).font(Metrics.body).foregroundStyle(SystemLook.accent)
+    local word = Text(self.label).font(TextRole.Body.size()).foregroundStyle(SystemLook.accent)
     return GestureArea(
       child: PressFace(word.padding(4.0), bag, 0.92, nil, flag: "sunk"),
       onTap: self.pressed,

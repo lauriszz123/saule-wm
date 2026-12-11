@@ -7,7 +7,6 @@
 
 from uikit import *
 from "wmapi" import SystemLook
-from Metrics import Metrics
 
 export class SearchField extends View
   value: string
@@ -37,17 +36,17 @@ export class SearchField extends View
     local field = TextField(
       value: self.value,
       placeholder: self.placeholder,
-      style: TextStyle(SystemLook.text, Metrics.detail),
-      placeholderStyle: TextStyle(SystemLook.dimText, Metrics.detail),
+      style: TextStyle(SystemLook.text, TextRole.Callout.size()),
+      placeholderStyle: TextStyle(SystemLook.dimText, TextRole.Callout.size()),
       background: SystemLook.well,
       border: SystemLook.edge,
       focusBorder: SystemLook.accent,
       padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
-      radius: Metrics.controlCorner(),
+      radius: Radius.md(),
       width: self.width,
       node: self.node,
       onChanged: self.onChanged
     )
-    return field.frame(width: self.width, height: Metrics.controlHeight + 2.0)
+    return field.frame(width: self.width, height: Sizes.control() + 2.0)
   end
 end

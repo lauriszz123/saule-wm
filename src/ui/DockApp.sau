@@ -16,7 +16,7 @@ from uikit import *
 from wm import Program, Session
 from Palette import Palette
 from AppIcon import AppIcon
-from "systemui" import Pace, PressFace, Toast
+from "systemui" import PressFace, Toast
 from Glide import Glide
 from RemoveCross import RemoveCross
 
@@ -120,7 +120,7 @@ export class DockApp extends View
       local a, _ = Glide.at("dock:" .. self.program.path, 0, self.place as float, 0.0, true)
       x += (a - (self.place as float)) * (self.size + 8.0)
     end
-    if not self.editing() or Pace.reduced() then
+    if not self.editing() or MotionPrefs.reduced then
       el.paintChildren(x, y)
       if self.crossed() then
         RemoveCross.draw(x + self.iconLeft(el.size.width), y)
@@ -183,7 +183,7 @@ export class DockApp extends View
   -- The app called `name` pressed: its icon jumps once and comes back,
   -- unless it is already jumping.
   static fn jump(name: string) -> nil
-    if DockApp.jumpFrom[name] != nil or Pace.reduced() then
+    if DockApp.jumpFrom[name] != nil or MotionPrefs.reduced then
       return
     end
     DockApp.jumpFrom[name] = Os.clock()
@@ -214,7 +214,7 @@ export class DockApp extends View
   -- in the air, it comes back down from where it is, quickly, and shoots
   -- up again, faster; on the ground, it shoots straight up, faster.
   static fn jumpAgain(name: string) -> nil
-    if Pace.reduced() then
+    if MotionPrefs.reduced then
       return
     end
     -- On the ground (pressed in and let out, switching to it): straight
@@ -291,7 +291,7 @@ export class DockApp extends View
     -- jumps once.
     local name = self.program.name
     local started = self.session.startedAt(name)
-    if started != nil and not self.session.tablet() and not Pace.reduced() then
+    if started != nil and not self.session.tablet() and not MotionPrefs.reduced then
       DockApp.jumpFrom[name] = started!
       DockApp.jumpOnce[name] = false
     end
@@ -578,7 +578,7 @@ export class DockDots extends View
     -- A step of a frame at most: the first after the window manager has
     -- sat still for half a second must not take the whole way at once.
     local step = Math.min(1.0, Math.min(dt, 1.0 / 30.0) * DockDots.ease)
-    if Pace.reduced() then
+    if MotionPrefs.reduced then
       step = 1.0
     end
     local moved = false

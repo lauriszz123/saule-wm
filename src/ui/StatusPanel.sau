@@ -18,7 +18,7 @@ from uikit import *
 from wm import Notice, SeenNetwork, Session, System
 from Clock import Clock
 from Palette import Palette
-from "systemui" import Hairline, Metrics
+from "systemui" import Hairline
 from StatusGlyph import StatusGlyph
 from StatusItems import StatusItems
 from SystemMenu import SystemMenu
@@ -79,7 +79,7 @@ export class StatusPanel extends View
     local list = VStack(
       alignment: fill,
       sizing: StackSize.Fit,
-      spacing: Metrics.tight,
+      spacing: Space.s1,
       children: rows
     )
     local inset = EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0)
@@ -125,17 +125,17 @@ export class StatusPanel extends View
       text: Palette.text,
       textMuted: Palette.dimText,
       primary: Palette.accent,
-      body: TextStyle(Palette.text, Metrics.body)
+      body: TextStyle(Palette.text, TextRole.Body.size())
     )
   end
 
   -- In bold, as a Mac's Control Centre heads its modules.
   static fn title(text: string) -> Text
-    return Text(text, style: TextStyle(Palette.text, Metrics.body, Palette.boldFace()))
+    return Text(text, style: TextStyle(Palette.text, TextRole.Body.size(), Palette.boldFace()))
   end
 
   static fn note(text: string) -> Text
-    return Text(text).font(Metrics.detail).foregroundStyle(Palette.dimText)
+    return Text(text).font(TextRole.Callout.size()).foregroundStyle(Palette.dimText)
   end
 
   -- Sound: a slider for how loud, and silence as a switch beside its name.
@@ -158,7 +158,7 @@ export class StatusPanel extends View
       System.setMuted(next)
       session.refresh()
     end
-    local mute = HStack(alignment: StackAlignment.Center, spacing: Metrics.near) do
+    local mute = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
       show(StatusPanel.note("Mute"))
       Spacer()
       Toggle(value: System.muted, onChanged: silence)
@@ -183,7 +183,7 @@ export class StatusPanel extends View
     local clearAll = fn()
       session.clearHistory(0)
     end
-    local head = HStack(alignment: StackAlignment.Center, spacing: Metrics.near) do
+    local head = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
       show(StatusPanel.title("Notifications"))
       Spacer()
       if #session.history > 0 then
@@ -192,7 +192,7 @@ export class StatusPanel extends View
     end
     -- Do Not Disturb: banners and their sound held back, the
     -- notifications still kept here.
-    local quiet = HStack(alignment: StackAlignment.Center, spacing: Metrics.near) do
+    local quiet = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
       StatusGlyph("moon", 0, Palette.text).frame(width: 16.0, height: 16.0)
       show(StatusPanel.note("Do Not Disturb"))
       Spacer()
@@ -228,7 +228,7 @@ export class StatusPanel extends View
         name = "Saule"
       end
       Table.insert(rows, Spacer().frame(height: 2.0))
-      Table.insert(rows, Text(name).font(Metrics.caption).foregroundStyle(Palette.dimText))
+      Table.insert(rows, Text(name).font(TextRole.Subheadline.size()).foregroundStyle(Palette.dimText))
       for notice in session.history do
         if notice.app == app and left > 0 then
           left -= 1
@@ -256,7 +256,7 @@ export class StatusPanel extends View
       said = "Notification"
     end
     local top = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
-      Text(said).font(Metrics.body).foregroundStyle(Palette.text).lineLimit(1).expanded()
+      Text(said).font(TextRole.Body.size()).foregroundStyle(Palette.text).lineLimit(1).expanded()
       show(StatusPanel.note(Clock.timeOf(notice.stamp)))
       show(StatusPanel.textButton("×", clear))
     end
@@ -272,7 +272,7 @@ export class StatusPanel extends View
 
   -- A word that does something when clicked, as a link does.
   static fn textButton(label: string, pressed: Action) -> View
-    local word = Text(label).font(Metrics.detail).foregroundStyle(Palette.dimText)
+    local word = Text(label).font(TextRole.Callout.size()).foregroundStyle(Palette.dimText)
     return GestureArea(child: word.padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 1.0)), onTap: pressed)
   end
 
@@ -285,7 +285,7 @@ export class StatusPanel extends View
       how = "Charging"
     end
     local full = tostring(System.charge) .. "%"
-    local line = HStack(alignment: StackAlignment.Center, spacing: Metrics.near) do
+    local line = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
       show(StatusPanel.title("Battery"))
       Spacer()
       show(StatusPanel.note(full .. " · " .. how))
@@ -305,7 +305,7 @@ export class StatusPanel extends View
         picked.set("")
         session.refresh()
       end
-      local head = HStack(alignment: StackAlignment.Center, spacing: Metrics.near) do
+      local head = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
         show(StatusPanel.title("Wi-Fi"))
         Spacer()
         Toggle(value: System.wifiOn(), onChanged: switched)
@@ -331,7 +331,7 @@ export class StatusPanel extends View
       elseif System.cable then
         how = "Obtaining IP address…"
       end
-      local cable = HStack(alignment: StackAlignment.Center, spacing: Metrics.near) do
+      local cable = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
         show(StatusPanel.title("Ethernet"))
         Spacer()
         show(StatusPanel.note(how))
@@ -399,9 +399,9 @@ export class StatusPanel extends View
     if joined then
       mark = "✓"
     end
-    local name = Text(network.name).font(Metrics.body).foregroundStyle(Palette.text)
+    local name = Text(network.name).font(TextRole.Body.size()).foregroundStyle(Palette.text)
     local row = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
-      Text(mark).font(Metrics.detail).foregroundStyle(Palette.text).frame(width: 12.0)
+      Text(mark).font(TextRole.Callout.size()).foregroundStyle(Palette.text).frame(width: 12.0)
       name.lineLimit(1).expanded()
       if asks then
         StatusGlyph("lock", 0, Palette.dimText).frame(width: 12.0, height: 14.0)
@@ -427,8 +427,8 @@ export class StatusPanel extends View
   static fn password(session: Session, name: string, picked: Binding) -> View
     return TextField(
       placeholder: "Password",
-      style: TextStyle(Palette.text, Metrics.body),
-      placeholderStyle: TextStyle(Palette.dimText, Metrics.body),
+      style: TextStyle(Palette.text, TextRole.Body.size()),
+      placeholderStyle: TextStyle(Palette.dimText, TextRole.Body.size()),
       background: Palette.confirmCancel,
       border: Palette.clear,
       focusBorder: Palette.accent,

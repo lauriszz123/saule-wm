@@ -6,7 +6,7 @@
 from uikit import *
 from wm import Notice, Session
 from Palette import Palette
-from "systemui" import Metrics, Pressable
+from "systemui" import Pressable
 from Transition import Transition
 from AppIcon import AppIcon
 from SunLogo import SunLogo
@@ -38,7 +38,7 @@ export class Notices extends View
     local stack = VStack(
       alignment: StackAlignment.Fill,
       sizing: StackSize.Fit,
-      spacing: Metrics.near,
+      spacing: Space.s2,
       children: cards
     )
     local column = VStack(alignment: StackAlignment.Fill) do
@@ -73,10 +73,10 @@ export class Notices extends View
     if hidden then
       said = "Notification"
     end
-    local title = Text(said, style: TextStyle(Palette.text, Metrics.body, Palette.boldFace()))
-    local head = HStack(alignment: StackAlignment.Center, spacing: Metrics.near) do
+    local title = Text(said, style: TextStyle(Palette.text, TextRole.Body.size(), Palette.boldFace()))
+    local head = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
       title.lineLimit(1).expanded()
-      Text("now").font(Metrics.caption).foregroundStyle(Palette.dimText)
+      Text("now").font(TextRole.Subheadline.size()).foregroundStyle(Palette.dimText)
     end
     local parts: table<View> = {head}
     if notice.body != "" and not hidden then
@@ -144,8 +144,8 @@ export class Notices extends View
       end
       local field = TextField(
         placeholder: notice.reply,
-        style: TextStyle(Palette.text, Metrics.body),
-        placeholderStyle: TextStyle(Palette.dimText, Metrics.body),
+        style: TextStyle(Palette.text, TextRole.Body.size()),
+        placeholderStyle: TextStyle(Palette.dimText, TextRole.Body.size()),
         background: Palette.washFaint,
         border: Palette.clear,
         focusBorder: Palette.accent,
@@ -160,7 +160,7 @@ export class Notices extends View
           send()
         end
       )
-      return HStack(alignment: StackAlignment.Center, spacing: Metrics.near) do
+      return HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
         field.expanded()
         Notices.button("Send", true, send)
       end
@@ -177,7 +177,7 @@ export class Notices extends View
         session.startReply(notice)
       end))
     end
-    return HStack(alignment: StackAlignment.Center, spacing: Metrics.near, children: buttons)
+    return HStack(alignment: StackAlignment.Center, spacing: Space.s2, children: buttons)
   end
 
   -- A button on a banner: a word on a pill of glass, or of the accent

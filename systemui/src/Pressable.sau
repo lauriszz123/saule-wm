@@ -11,7 +11,6 @@
 
 import shine
 from uikit import *
-from Pace import Pace
 
 export class Pressable extends View
   child: View
@@ -120,8 +119,8 @@ export class PressFace extends View
   -- How quickly it sinks, and the spring it comes back on: how stiff,
   -- and how much each swing is damped.
   static sink: float = 30.0
-  static stiffness: float = Pace.stiffness
-  static damping: float = Pace.damping
+  static stiffness: float = Springs.stiffness
+  static damping: float = Springs.damping
 
   fn init(
     child: View,
@@ -166,7 +165,7 @@ export class PressFace extends View
         return
       end
     end
-    if Pace.reduced() then
+    if MotionPrefs.reduced then
       local next = 0.0
       if down then
         next = 1.0

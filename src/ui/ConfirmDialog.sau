@@ -8,7 +8,6 @@
 from uikit import *
 from wm import Session
 from Palette import Palette
-from "systemui" import Metrics
 from SunLogo import SunLogo
 from AppIcon import AppIcon
 
@@ -79,8 +78,8 @@ export class ConfirmDialog extends View
     local fill = StackAlignment.Fill
     local row = HStack(alignment: fill, spacing: 10.0, children: buttons)
 
-    local heading = Text(title).font(Metrics.heading).foregroundStyle(Palette.text)
-    local text = Text(question).font(Metrics.detail).foregroundStyle(Palette.dimText)
+    local heading = Text(title).font(TextRole.Title3.size()).foregroundStyle(Palette.text)
+    local text = Text(question).font(TextRole.Callout.size()).foregroundStyle(Palette.dimText)
     local said = text.multilineTextAlignment(TextAlign.Center).lineLimit(3)
     -- An app to delete shows its own icon, as an iPad's question does.
     local logo: View = SunLogo(Palette.text).frame(width: 46.0, height: 46.0)
@@ -140,7 +139,7 @@ export class ConfirmDialog extends View
 
   -- One of the two buttons: its title in the middle of a rounded pill.
   static fn button(title: string, fill: Color, pressed: Action) -> View
-    local label = Text(title).font(Metrics.body).foregroundStyle(Palette.text)
+    local label = Text(title).font(TextRole.Body.size()).foregroundStyle(Palette.text)
     local shown = label.centered().background(fill, 7.0)
     return GestureArea(child: shown, onTap: pressed)
   end

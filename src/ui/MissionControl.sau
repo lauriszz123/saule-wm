@@ -24,7 +24,6 @@ from Palette import Palette
 from Dock import Dock
 from Wallpaper import Wallpaper
 from WindowPicture import WindowPicture
-from "systemui" import Pace
 
 export class MissionControl extends View
   session: Session
@@ -61,7 +60,7 @@ export class MissionControl extends View
       return
     end
     local step = dt / MissionControl.duration
-    if Pace.reduced() then
+    if MotionPrefs.reduced then
       step = 1.0
     end
     if target > at then

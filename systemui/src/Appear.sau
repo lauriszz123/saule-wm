@@ -22,7 +22,6 @@
 -- show.
 
 from uikit import *
-from Pace import Pace
 
 export class Appear extends View
   child: View
@@ -38,7 +37,7 @@ export class Appear extends View
     self.super(key)
     self.child = claimed(child) ?? child
     self.id = id
-    self.rise = rise ?? Pace.rise
+    self.rise = rise ?? Space.s2
   end
 
   fn body(context: BuildContext) -> View
@@ -73,7 +72,7 @@ export class Presence extends View
     if not has then
       id = ""
     end
-    return Swap.build(context, self.content, id, Pace.rise, self.fade)
+    return Swap.build(context, self.content, id, Space.s2, self.fade)
   end
 
   -- How far what holds `context` has gone: a function of 1 while it is
@@ -212,7 +211,7 @@ class Phase extends View
     if self.animate then
       start = 0.0
     end
-    local made = motionIn(bag, "shown", Pace.arrive, Pace.enter, start)
+    local made = motionIn(bag, "shown", Durations.base, Easings.enter, start)
     if not self.animate then
       -- What a `Sheet` in it reads to know how far it has gone.
       bag.presence = made
@@ -231,8 +230,8 @@ class Phase extends View
     end
     if self.leaving and bag.left != true then
       bag.left = true
-      shown.duration = Pace.leave
-      shown.setEasing(Pace.exit)
+      shown.duration = Durations.away(Durations.base)
+      shown.setEasing(Easings.exit)
       shown.reverse()
     end
     if shown.step(Math.min(dt, 0.05)) then

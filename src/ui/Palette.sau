@@ -1,8 +1,7 @@
 -- The window manager's colours and sizes, in one place.
 
-from uikit import Color
+from uikit import Color, MotionPrefs, Sizes
 from "wmapi" import Fonts, Presets, Rgba, SystemLook
-from "systemui" import Pace
 
 export class Palette
   -- The accent and the wallpaper, by name (see wmapi's `Presets`): what
@@ -551,7 +550,7 @@ export class Palette
   -- motion reduced, next to nothing, so that it is over at once. The
   -- same for the window manager as for every app: systemui's `Pace`.
   static fn motion(seconds: float) -> float
-    return Pace.of(seconds)
+    return MotionPrefs.time(seconds)
   end
 
   -- Use the wallpaper called `name`, of any kind. `Wallpaper` sees the

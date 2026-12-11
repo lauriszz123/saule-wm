@@ -14,7 +14,6 @@
 from uikit import *
 from wm import Layouts, Session, System
 from Palette import Palette
-from "systemui" import Metrics
 from StatusGlyph import StatusGlyph
 from StatusItems import StatusItems
 from SunLogo import SunLogo
@@ -102,7 +101,7 @@ export class Hud extends View
       filled.background(Palette.text, Hud.bar / 2.0)
       rest.background(Palette.washFirm, Hud.bar / 2.0)
     end
-    return HStack(alignment: StackAlignment.Center, spacing: Metrics.apart) do
+    return HStack(alignment: StackAlignment.Center, spacing: Space.s3) do
       show(picture)
       show(bar)
     end

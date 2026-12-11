@@ -8,13 +8,12 @@
 --
 -- It answers the pointer: under it the pill lightens, held it darkens,
 -- and lit or let go it fades between the two rather than switching
--- (`Pace.touch`, `Pace.change`). With `icon` it shows that symbol (one
+-- (`Durations.hover`, `Durations.fast`). With `icon` it shows that symbol (one
 -- of uikit's `Icons`) in place of its word, and says the word when the
 -- pointer rests on it.
 
 from uikit import *
 from "wmapi" import SystemLook
-from Pace import Pace
 from Pressable import PressFace
 from FocusRing import FocusRing
 
@@ -80,12 +79,12 @@ export class BarButton extends View
 
   -- The three motions, each aimed at its flag, at the pace now chosen.
   static fn motions(bag: table, hovered: boolean, pressed: boolean, on: boolean) -> table<AnimationController>
-    local hover = motionOn(bag, "hover", hovered, Pace.touch)
-    local press = motionOn(bag, "press", pressed, Pace.touch * 0.6)
-    local lit = motionOn(bag, "lit", on, Pace.change, Pace.move)
-    hover.duration = Pace.touch
-    press.duration = Pace.touch * 0.6
-    lit.duration = Pace.change
+    local hover = motionOn(bag, "hover", hovered, Durations.hover)
+    local press = motionOn(bag, "press", pressed, Durations.hover * 0.6)
+    local lit = motionOn(bag, "lit", on, Durations.fast, Easings.move)
+    hover.duration = Durations.hover
+    press.duration = Durations.hover * 0.6
+    lit.duration = Durations.fast
     return {hover, press, lit}
   end
 

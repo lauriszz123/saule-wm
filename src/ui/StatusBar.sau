@@ -22,7 +22,7 @@ from uikit import *
 -- `Client` too: `session.focused` is one, and its fields need the type.
 from wm import Client, Session, System
 from Palette import Palette
-from "systemui" import Hairline, Metrics
+from "systemui" import Hairline
 from Pinstripes import Pinstripes
 from Clock import Clock
 from SunLogo import SunLogo
@@ -84,7 +84,7 @@ export class StatusBar extends View
       -- with an ellipsis: a long one (a web page's) had pushed the clock,
       -- the battery and the volume off the bar.
       if Palette.menuBarTitle and title != "" then
-        Text(title).font(Metrics.body).foregroundStyle(Palette.dimText).lineLimit(1).expanded()
+        Text(title).font(TextRole.Body.size()).foregroundStyle(Palette.dimText).lineLimit(1).expanded()
       else
         Spacer()
       end
@@ -265,13 +265,13 @@ export class StatusBar extends View
 
   -- Resize mode's pill, and how to get out of it.
   static fn resizing() -> View
-    local label = Text("Resize").font(Metrics.detail).foregroundStyle(Palette.text)
+    local label = Text("Resize").font(TextRole.Callout.size()).foregroundStyle(Palette.text)
     local inset = EdgeInsets.symmetric(horizontal: 7.0, vertical: 1.0)
     local pill = label.padding(insets: inset)
     local hint = Text("Use the arrow keys to resize. Press Esc when done.")
     return HStack(spacing: 6.0) do
       pill.background(Palette.resizeMode, 5.0)
-      hint.font(Metrics.detail).foregroundStyle(Palette.dimText)
+      hint.font(TextRole.Callout.size()).foregroundStyle(Palette.dimText)
     end
   end
 
@@ -285,7 +285,7 @@ export class StatusBar extends View
       text = Palette.text
     end
 
-    local label = Text(tostring(number), style: TextStyle(text, Metrics.detail, Palette.boldFace()))
+    local label = Text(tostring(number), style: TextStyle(text, TextRole.Callout.size(), Palette.boldFace()))
     local inset = EdgeInsets.symmetric(horizontal: 7.0, vertical: 1.0)
     return label.padding(insets: inset).background(fill, 5.0)
   end

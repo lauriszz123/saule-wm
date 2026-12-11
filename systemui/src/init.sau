@@ -11,8 +11,6 @@
 -- What only one app has stays in that app; what two have is the
 -- system's, and comes here.
 
-export from Pace import *
-export from Metrics import *
 export from Hairline import *
 export from Appear import *
 export from Pressable import *

@@ -12,7 +12,6 @@
 
 from uikit import *
 from "wmapi" import SystemLook
-from Metrics import Metrics
 from Hairline import Hairline
 
 export class Group extends View
@@ -59,17 +58,17 @@ export class Group extends View
 
     local heading = self.heading
     local note = self.note
-    local title = Text(heading).font(Metrics.detail).foregroundStyle(SystemLook.dimText)
+    local title = Text(heading).font(TextRole.Callout.size()).foregroundStyle(SystemLook.dimText)
     local gap = 6.0
     if self.prominent then
-      title = Text(heading).font(Metrics.heading).foregroundStyle(SystemLook.text)
+      title = Text(heading).font(TextRole.Title3.size()).foregroundStyle(SystemLook.text)
       gap = 8.0
     end
     return VStack(alignment: fill, spacing: gap) do
       if heading != "" then
         title.padding(insets: EdgeInsets.only(left: 4.0))
       end
-      card.background(SystemLook.card, Metrics.cardCorner())
+      card.background(SystemLook.card, Radius.lg())
       if note != "" then
         Group.note(note)
       end
@@ -83,7 +82,7 @@ export class Group extends View
     if warning then
       colour = SystemLook.warning
     end
-    local text = Text(words).font(Metrics.caption).foregroundStyle(colour)
+    local text = Text(words).font(TextRole.Subheadline.size()).foregroundStyle(colour)
     return text.padding(insets: EdgeInsets.only(left: 4.0, right: 4.0))
   end
 end

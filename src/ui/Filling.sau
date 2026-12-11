@@ -18,7 +18,6 @@
 import shine
 from uikit import *
 from wm import Client, Session
-from "systemui" import Pace
 
 export class Filling extends View
   session: Session
@@ -54,7 +53,7 @@ export class Filling extends View
   -- it is to be done at once (motion reduced, or already in the middle
   -- of one), false where it is done once the screen has been captured.
   static fn begin(client: Client, on: boolean) -> boolean
-    if Pace.reduced() or Filling.busy() then
+    if MotionPrefs.reduced or Filling.busy() then
       return true
     end
     Filling.phase = "capture"
@@ -89,7 +88,7 @@ export class Filling extends View
       end
       return false
     end
-    Filling.at = Math.min(1.0, Filling.at + Math.min(dt, 1.0 / 30.0) / Pace.of(Filling.fadeTime))
+    Filling.at = Math.min(1.0, Filling.at + Math.min(dt, 1.0 / 30.0) / MotionPrefs.time(Filling.fadeTime))
     if Filling.at >= 1.0 then
       Filling.phase = ""
       Filling.client = nil

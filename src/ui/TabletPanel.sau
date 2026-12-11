@@ -29,7 +29,7 @@ from StatusPanel import StatusPanel
 from Pull import Pull
 from AppIcon import AppIcon
 from StatusBar import StatusBar
-from "systemui" import Hairline, Metrics, Pressable
+from "systemui" import Hairline, Pressable
 from ControlCards import ControlCards
 from SwipeAway import SwipeAway
 from NoticeStack import NoticeStack
@@ -380,14 +380,14 @@ export class TabletPanel extends View
       Table.insert(column, Text("No Notifications").font(17.0).foregroundStyle(Palette.dimText).centered())
     else
       local clearAll = GestureArea(
-        child: Text("Clear All").font(Metrics.heading).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 10.0)),
+        child: Text("Clear All").font(TextRole.Title3.size()).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 10.0)),
         onTap: fn()
           opened.set("")
           session.clearHistory(0)
         end
       )
       Table.insert(column, HStack(alignment: StackAlignment.Center, children: {
-        Text("Notifications", style: TextStyle(Palette.text, Metrics.title, Palette.boldFace())),
+        Text("Notifications", style: TextStyle(Palette.text, TextRole.Title1.size(), Palette.boldFace())),
         Spacer().expanded(),
         clearAll,
       }))
@@ -772,7 +772,7 @@ export class TabletPanel extends View
       Text(title, style: TextStyle(Palette.text, 17.0, Palette.boldFace())).lineLimit(1)
       Text(said).font(14.0).foregroundStyle(Palette.dimText).lineLimit(1)
     end
-    local label = HStack(alignment: StackAlignment.Center, spacing: Metrics.near) do
+    local label = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
       words.expanded()
       if more then
         StatusGlyph("chevron", 0, Palette.dimText).frame(width: 14.0, height: 18.0)
@@ -802,7 +802,7 @@ export class TabletPanel extends View
       if back != nil then
         show(back!)
       end
-      Text(title, style: TextStyle(Palette.text, Metrics.title, Palette.boldFace())).lineLimit(1).expanded()
+      Text(title, style: TextStyle(Palette.text, TextRole.Title1.size(), Palette.boldFace())).lineLimit(1).expanded()
       if switch != nil then
         show(switch!)
       end
@@ -901,7 +901,7 @@ export class TabletPanel extends View
     end
     return VStack(alignment: StackAlignment.Fill, spacing: 10.0) do
       show(TabletPanel.heading(session, "Bluetooth", switch))
-      VStack(alignment: StackAlignment.Fill, spacing: Metrics.tight, children: rows).clipped().expanded()
+      VStack(alignment: StackAlignment.Fill, spacing: Space.s1, children: rows).clipped().expanded()
       show(TabletPanel.rule())
       show(TabletPanel.settingsRow(session, "Bluetooth Settings", "Bluetooth"))
     end

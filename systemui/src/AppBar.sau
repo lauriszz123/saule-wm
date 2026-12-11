@@ -1,11 +1,11 @@
 -- The bar across the top of an app's window, as every app has it: as
--- high as every other's (`Metrics.barHeight`), its buttons in a row with
+-- high as every other's (`Sizes.bar()`), its buttons in a row with
 -- the same space at its ends, on the look's bar colour, and a hairline
 -- along its foot between it and the window.
 --
 --   AppBar() do
 --     BarButton("Today", today)
---     Text(month).font(Metrics.heading).centered().expanded()
+--     Text(month).font(TextRole.Title3.size()).centered().expanded()
 --     BarButton("New Event", compose, icon: Icons.add)
 --   end
 --
@@ -13,13 +13,12 @@
 
 from uikit import *
 from "wmapi" import SystemLook
-from Metrics import Metrics
 from Hairline import Hairline
 
 export class AppBar extends View
   children: table<View>
 
-  -- How high it is (`Metrics.barHeight` when nil), how far apart what
+  -- How high it is (`Sizes.bar()` when nil), how far apart what
   -- is in it stands, and how far in from the window's sides.
   height: float?
   spacing: float
@@ -58,7 +57,7 @@ export class AppBar extends View
     )
     local inset = EdgeInsets.symmetric(horizontal: self.inset)
     local bar = row.padding(insets: inset).frame(
-      height: self.height ?? Metrics.barHeight
+      height: self.height ?? Sizes.bar()
     )
     local filled = bar.background(self.fill ?? SystemLook.bar)
     if not self.rule then

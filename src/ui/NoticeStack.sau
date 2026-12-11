@@ -16,7 +16,6 @@ from uikit import *
 from wm import Session, Notice
 from Clock import Clock
 from Palette import Palette
-from "systemui" import Metrics
 from AppIcon import AppIcon
 from SunLogo import SunLogo
 from SwipeAway import SwipeAway
@@ -93,7 +92,7 @@ export class NoticeStack extends View
     end
 
     local less = GestureArea(
-      child: Text("Show Less").font(Metrics.heading).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+      child: Text("Show Less").font(TextRole.Title3.size()).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
       onTap: fn()
         opened.set("")
       end
@@ -106,7 +105,7 @@ export class NoticeStack extends View
       end
     )
     local head = HStack(alignment: StackAlignment.Center, children: {
-      Text(name, style: TextStyle(Palette.text, Metrics.title, Palette.boldFace())).lineLimit(1).expanded(),
+      Text(name, style: TextStyle(Palette.text, TextRole.Title1.size(), Palette.boldFace())).lineLimit(1).expanded(),
       less,
       clear,
     })
@@ -186,17 +185,17 @@ export class NoticeStack extends View
     else
       icon = AppIcon(notice.app)
     end
-    local head = HStack(alignment: StackAlignment.Center, spacing: Metrics.near, children: {
+    local head = HStack(alignment: StackAlignment.Center, spacing: Space.s2, children: {
       icon.frame(width: 20.0, height: 20.0),
-      Text(String.upper(app)).font(Metrics.detail).foregroundStyle(Palette.dimText).lineLimit(1).expanded(),
-      Text(Clock.timeOf(notice.stamp)).font(Metrics.body).foregroundStyle(Palette.dimText),
+      Text(String.upper(app)).font(TextRole.Callout.size()).foregroundStyle(Palette.dimText).lineLimit(1).expanded(),
+      Text(Clock.timeOf(notice.stamp)).font(TextRole.Body.size()).foregroundStyle(Palette.dimText),
     })
     local words: table<View> = {
       head,
       Text(said, style: TextStyle(Palette.text, 16.0, Palette.boldFace())).lineLimit(1),
     }
     if notice.body != "" and not hidden then
-      Table.insert(words, Text(notice.body).font(Metrics.heading).foregroundStyle(Palette.text).lineLimit(3))
+      Table.insert(words, Text(notice.body).font(TextRole.Title3.size()).foregroundStyle(Palette.text).lineLimit(3))
     end
     if more > 0 then
       local said = "1 more notification"
@@ -206,14 +205,14 @@ export class NoticeStack extends View
       local share = saysMore ?? fn() -> float
         return 1.0
       end
-      local line = Text(said).font(Metrics.body).foregroundStyle(Palette.dimText)
+      local line = Text(said).font(TextRole.Body.size()).foregroundStyle(Palette.dimText)
       Table.insert(words, Fold(child: Motion(child: line, opacity: fn() -> float
         local s = share()
         return s * s
       end), share: share, full: 17.0))
     end
     local inset = EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0)
-    local shown = VStack(alignment: StackAlignment.Fill, spacing: Metrics.tight, children: words)
+    local shown = VStack(alignment: StackAlignment.Fill, spacing: Space.s1, children: words)
     return Motion(child: shown, opacity: ink).padding(insets: inset).background(Palette.tabletField, 16.0)
   end
 end

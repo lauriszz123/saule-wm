@@ -10,7 +10,7 @@
 -- room for windows at all.
 
 import shine
-from uikit import Color, Date, Display, Element, Repaint
+from uikit import Color, Date, Display, Element, MotionPrefs, Repaint
 from "wmapi" import PackageUpdate, InstalledApp, BarMenu, BarMenuItem, FoundFile, SearchAgent, WmAppEvents, BluetoothDevice, MachineInfo, Presets, SoundOutput, StorageReport, SystemInfo, SystemLook, Fonts, WifiNetwork, WmOptions, WmService, WmSettings
 from wm import Alerts, AppInfo, Client, Hardware, Keymap, Launcher, Layouts, Machine, Pointer, Power, Program, Rotation, Session, Split, System, Zones
 from ui import Clock, Dock, Palette
@@ -19,7 +19,6 @@ from GraphicsCard import GraphicsCard
 from HostInfo import HostInfo
 from Preferences import Preferences
 from Storage import Storage
-from "systemui" import Pace
 
 export class SettingsService implements WmSettings
   static local log: Logger = Logger("wm.settings")
@@ -186,9 +185,9 @@ export class SettingsService implements WmSettings
       options.shadowSize = "large"
     end
     options.animationSpeed = "normal"
-    if Pace.pace() > 1.1 then
+    if MotionPrefs.pace > 1.1 then
       options.animationSpeed = "slower"
-    elseif Pace.pace() < 0.9 then
+    elseif MotionPrefs.pace < 0.9 then
       options.animationSpeed = "faster"
     end
     options.clock24 = Clock.twentyFour

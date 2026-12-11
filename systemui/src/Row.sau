@@ -8,7 +8,6 @@
 
 from uikit import *
 from "wmapi" import SystemLook
-from Metrics import Metrics
 
 export class Row extends View
   children: table<View>
@@ -20,7 +19,7 @@ export class Row extends View
 
   fn init(label: string, control: View, key: string? = nil)
     self.super(key)
-    local text = Text(label).font(Metrics.body).foregroundStyle(SystemLook.text)
+    local text = Text(label).font(TextRole.Body.size()).foregroundStyle(SystemLook.text)
     self.children = claimedAll({text, control})
   end
 
@@ -32,7 +31,7 @@ export class Row extends View
       said = "—"
     end
     local words = Text(said)
-      .font(Metrics.body)
+      .font(TextRole.Body.size())
       .foregroundStyle(SystemLook.dimText)
       .lineLimit(2)
       .multilineTextAlignment(TextAlign.Right)
@@ -60,7 +59,7 @@ export class Row extends View
 
     -- Side by side, both in the middle of the row's height.
     if lw + Row.gap + cw <= room then
-      local height = Math.max(Metrics.formRowHeight, Math.max(lh, ch) + 8.0)
+      local height = Math.max(Sizes.formRow(), Math.max(lh, ch) + 8.0)
       label.offset = Offset(inset, (height - lh) / 2.0)
       control.offset = Offset(width - inset - cw, (height - ch) / 2.0)
       return Size(width, height)

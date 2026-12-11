@@ -9,7 +9,6 @@ from uikit import *
 from wm import Session
 from Palette import Palette
 from StatusBar import StatusBar
-from "systemui" import Pace
 
 export class BarReveal extends View
   session: Session
@@ -56,8 +55,8 @@ export class BarReveal extends View
     if to > at then
       time = BarReveal.coming
     end
-    local step = Math.min(dt, 1.0 / 30.0) / Pace.of(time)
-    if Pace.reduced() then
+    local step = Math.min(dt, 1.0 / 30.0) / MotionPrefs.time(time)
+    if MotionPrefs.reduced then
       step = 1.0
     end
     local was = at
@@ -88,7 +87,7 @@ export class BarReveal extends View
       return Spacer()
     end
     local moving = Motion(child: StatusBar(self.session), dy: fn() -> float
-      if Pace.reduced() then
+      if MotionPrefs.reduced then
         return 0.0
       end
       return -(1.0 - BarReveal.eased()) * Palette.barHeight

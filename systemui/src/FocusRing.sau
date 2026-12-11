@@ -2,7 +2,7 @@
 -- accent shows round it while it has the keyboard (as a Mac draws one),
 -- and Return or Space does what a click does.
 --
---   FocusRing(button, onActivate: pressed, radius: Metrics.controlCorner())
+--   FocusRing(button, onActivate: pressed, radius: Radius.md())
 --
 -- A control answering other keys (a segmented control's arrows) is given
 -- them as `onKey`, which is asked first.
@@ -14,7 +14,6 @@
 import shine
 from uikit import *
 from "wmapi" import SystemLook
-from Pace import Pace
 
 export class FocusRing extends View
   child: View
@@ -54,7 +53,7 @@ export class FocusRing extends View
 
   fn tick(el: Element, dt: float) -> nil
     local bag: table = el.data.scratch
-    local ring = motionOn(bag, "ring", bag.focused == true, Pace.touch)
+    local ring = motionOn(bag, "ring", bag.focused == true, Durations.focus)
     if ring.step(dt) then
       el.markNeedsPaint()
     end

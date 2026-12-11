@@ -9,14 +9,13 @@
 --     fn(choice: string) options.appearance = choice end
 --   )
 --
--- Choosing another slides the thumb across to it (`Pace.change`), as
+-- Choosing another slides the thumb across to it (`Durations.fast`), as
 -- far and as wide as the segment it goes to, rather than one lighting as
 -- the other goes out; under the pointer a segment's word brightens.
 
 import shine
 from uikit import *
 from "wmapi" import SystemLook
-from Pace import Pace
 from FocusRing import FocusRing
 
 export class Segmented extends View
@@ -138,7 +137,7 @@ class SegmentLabel extends View
       el.data.scratch,
       "hover",
       el.data.hovered == true,
-      Pace.touch
+      Durations.hover
     )
     if hover.step(dt) then
       el.markNeedsBuild()
@@ -151,7 +150,7 @@ class SegmentLabel extends View
       data.scratch,
       "hover",
       data.hovered == true,
-      Pace.touch
+      Durations.hover
     ).value
     local ink = SystemLook.dimText.lerp(SystemLook.text, 0.6 * hoverAt)
     if self.chosen then
@@ -237,13 +236,13 @@ class SegmentThumb extends SingleChildView
     local fromW = (bag.fromW as float?) ?? toW
     local share = 1.0
     if bag.sliding == true then
-      share = ((bag.slid as float?) ?? 0.0) / Pace.of(Pace.change)
+      share = ((bag.slid as float?) ?? 0.0) / MotionPrefs.time(Durations.fast)
       if share >= 1.0 then
         share = 1.0
         bag.sliding = false
       end
     end
-    local eased = Pace.settle(share)
+    local eased = Easings.settle(share)
     local tx = fromX + (toX - fromX) * eased
     local tw = fromW + (toW - fromW) * eased
     bag.nowX = tx

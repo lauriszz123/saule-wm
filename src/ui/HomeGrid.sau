@@ -30,7 +30,7 @@ from wm import Program, Session
 from Palette import Palette
 from HomeTile import HomeTile
 from AppIcon import AppIcon
-from "systemui" import Pace, Pressable
+from "systemui" import Pressable
 from Fling import Fling
 from RemoveCross import RemoveCross
 from Dock import Dock
@@ -629,7 +629,7 @@ class PageStrip extends View
     local dx = (finger.dx as float?) ?? 0.0
     if dx == 0.0 and pos != target then
       local next = pos + (target - pos) * Math.min(dt * PageStrip.glide, 1.0)
-      if Math.abs(next - target) < 0.001 or Pace.reduced() then
+      if Math.abs(next - target) < 0.001 or MotionPrefs.reduced then
         next = target
       end
       finger.pos = next

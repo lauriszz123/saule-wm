@@ -26,7 +26,6 @@
 import shine
 from uikit import *
 from Palette import Palette
-from "systemui" import Pace
 
 export class StatusGlyph extends View
   kind: string
@@ -66,7 +65,7 @@ export class StatusGlyph extends View
     local scratch = el.data.scratch
     -- Plugged in, where it was seen on the battery before: the sweep.
     local seen = (scratch.kind as string?) ?? ""
-    if self.kind == "charging" and seen != "" and seen != "charging" and not Pace.reduced() then
+    if self.kind == "charging" and seen != "" and seen != "charging" and not MotionPrefs.reduced then
       scratch.plugAt = Os.clock()
     end
     scratch.kind = self.kind

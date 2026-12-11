@@ -22,7 +22,7 @@ from uikit import *
 -- `Client` too: `session.focused` is one, and its fields need the type.
 from wm import Client, Keymap, Session, System
 from Palette import Palette
-from "systemui" import Hairline, Metrics
+from "systemui" import Hairline
 from SystemMenuItem import SystemMenuItem
 
 export class SystemMenu extends View
@@ -128,6 +128,6 @@ export class SystemMenu extends View
   -- A hairline between groups of items.
   static fn separator(thickness: float = 1.0) -> View
     local line = Hairline(inset: 10.0, colour: Palette.rule(), thickness: thickness)
-    return line.padding(insets: EdgeInsets.symmetric(vertical: Metrics.tight))
+    return line.padding(insets: EdgeInsets.symmetric(vertical: Space.s1))
   end
 end

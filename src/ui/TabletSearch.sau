@@ -18,7 +18,7 @@ import shine
 from uikit import *
 from wm import SearchHit, Session, TouchInput
 from Palette import Palette
-from "systemui" import Hairline, Metrics
+from "systemui" import Hairline
 from LauncherRow import LauncherRow
 from LauncherView import LauncherView
 from SearchGlyph import SearchGlyph
@@ -193,7 +193,7 @@ export class TabletSearch extends View
   end
 
   static fn heading(title: string) -> View
-    local text = Text(title).font(Metrics.heading).foregroundStyle(Palette.dimText)
+    local text = Text(title).font(TextRole.Title3.size()).foregroundStyle(Palette.dimText)
     return text.padding(insets: EdgeInsets.symmetric(horizontal: 4.0))
   end
 

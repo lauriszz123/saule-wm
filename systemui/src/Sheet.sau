@@ -13,8 +13,6 @@
 
 from uikit import *
 from "wmapi" import DeviceForm, SystemLook
-from Metrics import Metrics
-from Pace import Pace
 from Appear import Presence
 
 export class Sheet extends View
@@ -60,7 +58,7 @@ export class Sheet extends View
   -- Coming in: the window dims, and the card fades in moving a little
   -- (`shown`). Started the first time it is drawn.
   fn tick(el: Element, dt: float) -> nil
-    local shown = motionIn(el.data.scratch, "shown", Pace.arrive, Pace.enter)
+    local shown = motionIn(el.data.scratch, "shown", Durations.base, Easings.enter)
     if el.data.scratch.begun != true then
       el.data.scratch.begun = true
       shown.forward()
@@ -93,7 +91,7 @@ export class Sheet extends View
     local holdKeys = self.holdKeys
     local card = self.content.padding(18.0).background(
       SystemLook.sheet,
-      Metrics.sheetCorner(),
+      Radius.xl(),
       border: SystemLook.edge
     )
     local nothing = fn()

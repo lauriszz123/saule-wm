@@ -13,8 +13,6 @@
 
 from uikit import *
 from "wmapi" import SystemLook
-from Metrics import Metrics
-from Pace import Pace
 from Pressable import PressFace
 from FocusRing import FocusRing
 from ContextMenu import ContextMenu
@@ -71,13 +69,13 @@ export class SourceRow extends View
       el.data.scratch,
       "hover",
       el.data.hovered == true,
-      Pace.touch
+      Durations.hover
     )
     local picked = motionOn(
       el.data.scratch,
       "picked",
       self.selected,
-      Pace.change
+      Durations.fast
     )
     local moved = hover.step(dt)
     if picked.step(dt) then
@@ -94,13 +92,13 @@ export class SourceRow extends View
       data.scratch,
       "hover",
       data.hovered == true,
-      Pace.touch
+      Durations.hover
     ).value
     local pickedAt = motionOn(
       data.scratch,
       "picked",
       self.selected,
-      Pace.change
+      Durations.fast
     ).value
 
     -- The faint ground under the pointer, then the chosen colour over it
@@ -117,7 +115,7 @@ export class SourceRow extends View
     local name = Text(self.title).font(self.size).foregroundStyle(
       SystemLook.text
     ).lineLimit(1)
-    local main = HStack(alignment: StackAlignment.Center, spacing: Metrics.near) do
+    local main = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
       if glyph != nil then
         show(glyph!.frame(width: size, height: size))
       end
@@ -141,7 +139,7 @@ export class SourceRow extends View
       end
     )
     local trailing = self.trailing
-    local row = HStack(alignment: StackAlignment.Center, spacing: Metrics.tight) do
+    local row = HStack(alignment: StackAlignment.Center, spacing: Space.s1) do
       show(pressed.expanded())
       if trailing != nil and not compact then
         show(trailing!)
@@ -150,12 +148,12 @@ export class SourceRow extends View
     local inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: self.pad)
     local laid = row.padding(insets: inset).background(
       ground,
-      Metrics.rowCorner()
+      Radius.md()
     )
     -- Held, it sinks a little and springs back as it is let go.
     local sunk = PressFace(laid, data.scratch, Touch.pick(0.97, 0.95), nil, flag: "sunk")
     -- Reached with Tab too, and chosen with Return or Space.
-    local reached = FocusRing(sunk, onActivate: self.onTap, radius: Metrics.rowCorner())
+    local reached = FocusRing(sunk, onActivate: self.onTap, radius: Radius.md())
     local shown: View = reached
     if self.menu != nil then
       shown = ContextMenu(reached, items: self.menu!)

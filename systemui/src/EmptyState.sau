@@ -6,7 +6,6 @@
 
 from uikit import *
 from "wmapi" import SystemLook
-from Metrics import Metrics
 
 export class EmptyState extends View
   title: string
@@ -33,21 +32,21 @@ export class EmptyState extends View
     local column = VStack(
       alignment: StackAlignment.Center,
       sizing: StackSize.Fit,
-      spacing: Metrics.tight
+      spacing: Space.s1
     ) do
       if icon != nil then
         Icon(icon!, size: 36.0, color: SystemLook.faintText)
-        Spacer().frame(height: Metrics.tight)
+        Spacer().frame(height: Space.s1)
       end
-      Text(self.title).font(Metrics.heading).foregroundStyle(SystemLook.dimText).multilineTextAlignment(
+      Text(self.title).font(TextRole.Title3.size()).foregroundStyle(SystemLook.dimText).multilineTextAlignment(
         TextAlign.Center
       )
       if detail != "" then
-        Text(detail).font(Metrics.detail).foregroundStyle(SystemLook.faintText).multilineTextAlignment(
+        Text(detail).font(TextRole.Callout.size()).foregroundStyle(SystemLook.faintText).multilineTextAlignment(
           TextAlign.Center
         ).lineLimit(3)
       end
     end
-    return column.padding(Metrics.section).centered()
+    return column.padding(Space.s6).centered()
   end
 end
