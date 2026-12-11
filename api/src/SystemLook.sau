@@ -455,6 +455,16 @@ export class SystemLook
     Colors.text = SystemLook.text
     Colors.textMuted = SystemLook.dimText
     Colors.primary = deep
+    Colors.danger = SystemLook.danger
+    Colors.warning = SystemLook.warning
+    Colors.card = SystemLook.card
+    Colors.control = SystemLook.button
+    Colors.controlOn = SystemLook.buttonOn
+    Colors.field = SystemLook.well
+    Colors.page = SystemLook.page
+    Colors.chosen = SystemLook.chosen
+    Colors.tertiary = SystemLook.faintText
+    Colors.light = SystemLook.light
     Colors.roundness = SystemLook.corner(8.0) / 8.0
 
     -- Increase contrast: what is written and drawn, made to stand out
