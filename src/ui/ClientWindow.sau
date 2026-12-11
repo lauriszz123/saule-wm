@@ -73,6 +73,8 @@ export class ClientWindow extends View
     return Focus(
       node: node,
       wantsText: true,
+      -- The app keeps the keyboard through a click on the bar or the Dock.
+      keepsKeyboard: true,
       onKeyDown: fn(e: KeyEvent) -> boolean
         return ClientWindow.forwardKey(session, id, e, true)
       end,
