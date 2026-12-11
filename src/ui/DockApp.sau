@@ -15,6 +15,7 @@ import shine
 from uikit import *
 from wm import Program, Session
 from Palette import Palette
+from SystemMenuItem import MenuDrag
 from AppIcon import AppIcon
 from Glide import Glide
 from RemoveCross import RemoveCross
@@ -56,7 +57,8 @@ export class DockApp extends View
 
   -- Whether it has a cross: moving, and kept in the Dock.
   fn crossed() -> boolean
-    return self.editing() and self.session.inDock(String.lower(self.program.name)) and self.session.dockDragging == ""
+    local name = String.lower(self.program.name)
+    return self.editing() and self.session.inDock(name) and not Session.fixedInDock(name, self.session.tablet()) and self.session.dockDragging == ""
   end
 
   fn body(context: BuildContext) -> View
@@ -211,6 +213,9 @@ export class DockApp extends View
   -- The app called `name` (lower case) taken off the Dock, and said,
   -- with an Undo that puts it back where it was.
   static fn takeOff(session: Session, name: string, context: BuildContext) -> nil
+    if Session.fixedInDock(name, session.tablet()) then
+      return
+    end
     local at = session.dockIndex(name)
     local shown = name
     for program in session.dockPrograms() do
@@ -400,6 +405,7 @@ export class DockApp extends View
         end
         if event.button == 2 then
           session.openDockMenu(name, event.x - x + el.size.width / 2.0)
+          MenuDrag.opened()
           return true
         end
         if event.button != 1 then
@@ -456,7 +462,7 @@ export class DockApp extends View
         end
         scratch.moved = true
         scratch.down = false
-        local lifted = up > DockApp.lift and session.inDock(name)
+        local lifted = up > DockApp.lift and session.inDock(name) and not Session.fixedInDock(name, session.tablet())
         session.dragInDock(name, lifted)
         -- Along the Dock a slot at a time: an icon and the room after it.
         if not lifted then
@@ -474,6 +480,12 @@ export class DockApp extends View
         return true
 
       case PointerKind.Up then
+        -- The right button that opened its menu let go: over an item,
+        -- that item chosen.
+        if event.button == 2 then
+          MenuDrag.released()
+          return false
+        end
         if not data.dragging then
           return false
         end

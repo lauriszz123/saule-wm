@@ -187,6 +187,9 @@ export class Dock extends View
       Dock.icon = Dock.chosen * Dock.fingerScale
     end
     Dock.height = Dock.icon + 24.0
+    -- What the system says in a toast (an app taken off the Dock) stands
+    -- above the Dock, not behind it at the screen's foot.
+    ToastLayer.lift = Dock.height + 8.0
   end
 
   fn init(session: Session, key: string? = nil)

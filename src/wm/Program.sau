@@ -25,6 +25,20 @@ export class Program
     return program
   end
 
+  -- The Dock's Apps (`AppsView`): not a program, the glass with every
+  -- app on it, kept in a computer's Dock among the apps.
+  static appsPath: string = "saule:apps"
+
+  static fn apps() -> Program
+    local program = Program(Program.appsPath)
+    program.name = "Apps"
+    return program
+  end
+
+  fn isApps() -> boolean
+    return self.path == Program.appsPath
+  end
+
   static fn nameOf(path: string) -> string
     local parts = String.split(path, "/")
     local file = parts[#parts]

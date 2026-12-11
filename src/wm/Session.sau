@@ -474,6 +474,7 @@ export class Session
     self.split = Split.Horizontal
     self.resizing = false
     self.launching = false
+    self.appsOpen = false
     self.menuOpen = false
     self.settingUp = Machine.needsSetup()
     -- A computer with a password starts at its login screen; one being
@@ -1940,6 +1941,11 @@ export class Session
   -- The Dock's icon for `program` was clicked: its window comes forward
   -- if it has one, and otherwise it is started.
   fn dockOpen(program: Program, origin: string = "") -> nil
+    if program.isApps() then
+      self.showApps(not self.appsOpen)
+      return
+    end
+    self.appsOpen = false
     self.lowerDock()
     -- On a tablet, from an icon: the app zooms out of it, the home screen
     -- staying under it until it has (`AppZoom`).
@@ -1996,12 +2002,51 @@ export class Session
     return name != "about"
   end
 
+  -- The apps that stay in the Dock, moved about in it but never taken
+  -- off: Files, and on a computer Apps (`AppsView`).
+  static fn fixedInDock(name: string, tablet: boolean) -> boolean
+    return name == "files" or (name == "apps" and not tablet)
+  end
+
   fn dockPrograms() -> table<Program>
+    -- The apps kept in the Dock in order, with those that stay there
+    -- (`fixedInDock`) where a fresh Dock has them when they are missing:
+    -- Files first, Apps after it.
+    local keptNames = fn() -> table<string>
+      local out: table<string> = {}
+      for name in self.dockKept do
+        Table.insert(out, name)
+      end
+      local has = fn(name: string) -> boolean
+        for each in out do
+          if each == name then
+            return true
+          end
+        end
+        return false
+      end
+      if not has("files") then
+        Table.insert(out, "files", 1)
+      end
+      if Session.fixedInDock("apps", self.tablet()) and not has("apps") then
+        local at = 1
+        for i = 1, #out do
+          if out[i] == "files" then
+            at = i + 1
+          end
+        end
+        Table.insert(out, "apps", at)
+      end
+      return out
+    end
     local all: table<Program> = {}
     for program in self.programs() do
       if Session.dockable(String.lower(program.name)) then
         Table.insert(all, program)
       end
+    end
+    if Session.fixedInDock("apps", self.tablet()) then
+      Table.insert(all, Program.apps())
     end
     -- And the Linux apps: those with a window open, and those kept here,
     -- where no app here has their name.
@@ -2037,14 +2082,38 @@ export class Session
         Table.insert(out, program)
       end
     end
+    -- The order as arranged, with Files and Apps where a fresh Dock has
+    -- them when it was arranged before they stayed in it.
+    local order: table<string> = {}
+    local ordered: table<string, boolean> = {}
     for name in self.dockOrder do
+      Table.insert(order, name)
+      ordered[name] = true
+    end
+    if #order > 0 then
+      for name in keptNames() do
+        if Session.fixedInDock(name, self.tablet()) and ordered[name] != true then
+          local at = 1
+          if name == "apps" then
+            for i = 1, #order do
+              if order[i] == "files" then
+                at = i + 1
+              end
+            end
+          end
+          Table.insert(order, name, at)
+          ordered[name] = true
+        end
+      end
+    end
+    for name in order do
       for program in all do
         if String.lower(program.name) == name and self.inDock(name) then
           add(program)
         end
       end
     end
-    for name in self.dockKept do
+    for name in keptNames() do
       for program in all do
         if String.lower(program.name) == name then
           add(program)
@@ -2079,6 +2148,9 @@ export class Session
 
   -- Whether the app called `name` (lower case) is kept in the Dock.
   fn inDock(name: string) -> boolean
+    if Session.fixedInDock(name, self.tablet()) then
+      return true
+    end
     for kept in self.dockKept do
       if kept == name then
         return true
@@ -2089,6 +2161,9 @@ export class Session
 
   -- Keep the app called `name` in the Dock, or take it off.
   fn keepInDock(name: string, keep: boolean) -> nil
+    if not keep and Session.fixedInDock(name, self.tablet()) then
+      return
+    end
     local rest: table<string> = {}
     for kept in self.dockKept do
       if kept != name then
@@ -2157,6 +2232,10 @@ export class Session
   -- The menu of the app called `name`, its middle at `x`: over the Dock,
   -- or, given `y` (an icon's foot on a tablet's home screen), under it.
   fn openDockMenu(name: string, x: float, y: float = 0.0) -> nil
+    -- Apps has no menu: nothing to quit, and it stays in the Dock.
+    if name == "apps" and Session.fixedInDock(name, self.tablet()) then
+      return
+    end
     self.dockMenu = name
     self.dockMenuX = x
     self.dockMenuY = y
@@ -2685,6 +2764,7 @@ export class Session
     end
     self.shooting = mode
     self.launching = false
+    self.appsOpen = false
     self.menuOpen = false
     self.appMenuOpen = false
     self.dockMenu = ""
@@ -2957,9 +3037,30 @@ export class Session
     self.sync()
   end
 
+  -- Every app on glass over the desktop (`AppsView`), from the Dock's
+  -- Apps: opened, or closed when it is open.
+  appsOpen: boolean = false
+
+  fn showApps(open: boolean) -> nil
+    if open == self.appsOpen then
+      return
+    end
+    self.appsOpen = open
+    -- Over everything else that hangs open: that goes.
+    if open then
+      self.launching = false
+      self.menuOpen = false
+      self.appMenuOpen = false
+      self.panel = ""
+      self.dockMenu = ""
+    end
+    self.sync()
+  end
+
   -- Open the launcher, or close it when it is open. It takes over from
   -- resize mode.
   fn toggleLauncher() -> nil
+    self.appsOpen = false
     self.launching = not self.launching
     self.resizing = false
     -- The files are looked for by the search agent: started now, so it
@@ -2975,6 +3076,7 @@ export class Session
 
   fn closeLauncher() -> nil
     self.launching = false
+    self.appsOpen = false
     self.sync()
   end
 
@@ -2985,7 +3087,7 @@ export class Session
     local asking = self.confirming != ""
     local over = self.locked or self.settingUp or self.panel != "" or self.replying != 0 or self.missionControl
     local menus = self.menuOpen or self.appMenuOpen or self.about != nil or self.dockMenu != "" or self.shooting != ""
-    return self.launching or menus or over or asking
+    return self.launching or self.appsOpen or menus or over or asking
   end
 
   -- The setup's next page; after its last, it has been through and
@@ -3032,6 +3134,7 @@ export class Session
     end
     self.menuOpen = false
     self.launching = false
+    self.appsOpen = false
     self.sync()
   end
 
@@ -3053,6 +3156,7 @@ export class Session
       self.panel = name
       self.menuOpen = false
       self.launching = false
+      self.appsOpen = false
       self.searching = false
       if name == "notifications" then
         self.dismissAll()
@@ -3097,6 +3201,7 @@ export class Session
     self.panel = name
     self.menuOpen = false
     self.launching = false
+    self.appsOpen = false
     self.searching = false
     self.sync()
   end
@@ -3499,6 +3604,7 @@ export class Session
     self.about = nil
     self.panel = ""
     self.launching = false
+    self.appsOpen = false
     self.resizing = false
     self.locked = true
     self.password = ""
@@ -3982,6 +4088,7 @@ export class Session
   fn openMission() -> nil
     self.missionControl = true
     self.launching = false
+    self.appsOpen = false
     self.menuOpen = false
     self.appMenuOpen = false
     self.panel = ""
@@ -4327,7 +4434,14 @@ export class Session
             height,
             ev.resizable
           )
-          client.wantedBy(Compositor.pid(ev.id) ?? 0)
+          local pid = Compositor.pid(ev.id) ?? 0
+          client.wantedBy(pid)
+          client.first = true
+          for other in self.clients do
+            if pid != 0 and (Compositor.pid(other.id) ?? -1) == pid then
+              client.first = false
+            end
+          end
           Session.log.info(
             "window opened",
             {

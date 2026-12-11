@@ -81,6 +81,7 @@ export class AppIcon extends View
   static fn colour(name: string) -> Color
     return match String.lower(name)
       case "files" then Color(0.20, 0.55, 0.96)
+      case "apps" then Color(0.36, 0.40, 0.92)
       case "terminal" then Color(0.16, 0.17, 0.20)
       case "editor" then Color(0.93, 0.93, 0.95)
       case "settings" then Color(0.48, 0.50, 0.56)
@@ -200,6 +201,7 @@ export class AppIcon extends View
     Graphics.setColor(1.0, 1.0, 1.0)
     match String.lower(name)
       case "files" then AppIcon.files(left, top, s)
+      case "apps" then AppIcon.apps(left, top, s)
       case "terminal" then AppIcon.terminal(left, top, s)
       case "editor" then AppIcon.editor(left, top, s)
       case "settings" then AppIcon.settings(left, top, s)
@@ -214,6 +216,18 @@ export class AppIcon extends View
       case "web" then AppIcon.web(left, top, s)
       case "app store" then AppIcon.appStore(left, top, s)
       case _ then AppIcon.letter(name, left, top, s)
+    end
+  end
+
+  -- Nine small squares, three by three: every app.
+  static fn apps(x: float, y: float, s: float) -> nil
+    local box = s * 0.15
+    local gap = s * 0.07
+    local edge = (s - 3.0 * box - 2.0 * gap) / 2.0
+    for row = 0, 2 do
+      for col = 0, 2 do
+        Graphics.rectangle("fill", x + edge + (col as float) * (box + gap), y + edge + (row as float) * (box + gap), box, box, box * 0.3)
+      end
     end
   end
 

@@ -86,7 +86,9 @@ export class DockMenu extends View
         end))
         Table.insert(items, DockMenu.separator(session))
       end
-      if session.inDock(name) then
+      if Session.fixedInDock(name, session.tablet()) then
+        -- Files stays in the Dock: moved about, never taken off.
+      elseif session.inDock(name) then
         Table.insert(items, DockMenu.item(session, "Remove from Dock", {}, true, fn()
           DockApp.takeOff(session, name, context)
         end))

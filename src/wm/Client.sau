@@ -57,6 +57,11 @@ export class Client
   -- the screen the first time it shows (see `FloatingLayer`).
   placed: boolean
 
+  -- The first window of its app (no other of the same process open as
+  -- it came): opened large (`FloatingLayer.fit`). Another, a dialog or
+  -- a second window, keeps the size it asked for.
+  first: boolean = false
+
   -- A floating window made to fill the screen (its title bar
   -- double-clicked), keeping its own place and size to go back to.
   zoomed: boolean = false

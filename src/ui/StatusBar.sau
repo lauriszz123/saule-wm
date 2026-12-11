@@ -22,6 +22,7 @@ from uikit import *
 -- `Client` too: `session.focused` is one, and its fields need the type.
 from wm import Client, Session, System
 from Palette import Palette
+from SystemMenuItem import MenuDrag
 from Pinstripes import Pinstripes
 from Clock import Clock
 from SunLogo import SunLogo
@@ -232,10 +233,18 @@ export class StatusBar extends View
     local logo = SunLogo(Palette.text).frame(width: 18.0, height: 18.0)
     local inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: 2.0)
     local shown = logo.padding(insets: inset).background(fill, 5.0)
+    -- Open on the press, as a Mac's menus: let go over an item, it is
+    -- chosen (`MenuDrag`).
     local open = fn()
       session.toggleMenu()
+      if session.menuOpen then
+        MenuDrag.opened()
+      end
     end
-    return GestureArea(child: shown, onTap: open)
+    local release = fn()
+      MenuDrag.released()
+    end
+    return GestureArea(child: shown, onTapDown: open, onTapUp: release)
       .accessibility(role: AccessRole.MenuItem, label: "System", expanded: session.menuOpen)
   end
 

@@ -27,6 +27,9 @@ from wm import Search, SearchHit, Session
 from Palette import Palette
 from LauncherRow import LauncherRow
 from SearchGlyph import SearchGlyph
+import shine
+from wm import Program
+from AppIcon import AppIcon
 
 export class LauncherView extends View
   session: Session
@@ -291,5 +294,235 @@ export class LauncherView extends View
       end.frame(width: 110.0)
       Text(value).font(TextRole.Callout.size()).foregroundStyle(Palette.text).lineLimit(1).expanded()
     end.padding(insets: EdgeInsets.symmetric(horizontal: 12.0))
+  end
+end
+
+-- Every app, on glass over the desktop, after a Mac's Apps: a large
+-- panel in the middle of the screen, the windows blurred behind its grid
+-- of icons with their names under them, and a search field above that
+-- narrows the grid as it is typed in. A screen too small for the panel
+-- (a netbook's) has the glass over all of it instead. A click
+-- on an icon opens the app (or brings it back where it is open), Enter
+-- opens the first that matches, and Escape or a click beside the icons
+-- closes it. Opened from the Dock's Apps; a computer's only, a tablet
+-- having its home screen.
+--
+--                      ╭─────────────╮
+--                      │ 🔍 Search   │
+--                      ╰─────────────╯
+--        ▣        ▣        ▣        ▣        ▣        ▣        ▣
+--     Calendar  Clock   Editor    Files    Preview  Settings   Web
+
+
+export class AppsView extends View
+  session: Session
+
+  -- How many icons to a row, how big each icon is, and the room each
+  -- takes with its name.
+  static columns: integer = 7
+  static icon: float = 72.0
+  static cellWidth: float = 116.0
+  static cellHeight: float = 112.0
+  -- The panel: its room round the grid, its corners, and the room it
+  -- leaves at the screen's edges at the least, or it fills the screen.
+  static inset: float = 28.0
+  static corner: float = 26.0
+  static margin: float = 48.0
+  static panelHeight: float = 640.0
+
+  -- The panel's width: the grid's and its room.
+  static fn panelWidth() -> float
+    return (AppsView.columns as float) * AppsView.cellWidth + 2.0 * AppsView.inset
+  end
+
+  -- The screen, in points.
+  static fn screen() -> Size
+    local wide: integer, high: integer = Window.getSize()
+    local s = Display.scale()
+    return Size((wide as float) / s, (high as float) / s)
+  end
+
+  -- Whether the screen is too small for the panel, the glass filling it.
+  static fn fills() -> boolean
+    local screen = AppsView.screen()
+    local room = 2.0 * AppsView.margin
+    return screen.width < AppsView.panelWidth() + room or screen.height < AppsView.panelHeight + Palette.barHeight + room
+  end
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  -- The apps listed: those whose name has `typed` in it, any case.
+  static fn matching(session: Session, typed: string) -> table<Program>
+    local out: table<Program> = {}
+    local want = String.lower(typed)
+    for program in session.programs() do
+      local name = String.lower(program.name)
+      if Session.dockable(name) and (want == "" or String.contains(name, want)) then
+        Table.insert(out, program)
+      end
+    end
+    return out
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local query = context.state("query", "")
+    local typed = String.trim(query.text())
+    local apps = AppsView.matching(session, typed)
+
+    local open = fn(program: Program)
+      session.showApps(false)
+      session.dockOpen(program)
+    end
+
+    local field = TextField(
+      placeholder: "Search",
+      style: TextStyle(Palette.text, 15.0),
+      placeholderStyle: TextStyle(Palette.dimText, 15.0),
+      background: Palette.clear,
+      border: Palette.clear,
+      focusBorder: Palette.clear,
+      padding: EdgeInsets.zero(),
+      autofocus: true,
+      onChanged: fn(text: string)
+        query.set(text)
+      end,
+      onSubmitted: fn(text: string)
+        if #apps > 0 then
+          open(apps[1])
+        end
+      end
+    )
+    local search = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
+      SearchGlyph(Palette.dimText).frame(width: 15.0, height: 15.0)
+      field.expanded()
+    end
+    local pill = search.padding(insets: EdgeInsets.symmetric(horizontal: 12.0))
+      .frame(width: 260.0, height: 32.0)
+      .background(Palette.workspace, 16.0, border: Palette.launcherOutline)
+
+    local tiles: table<View> = {}
+    for program in apps do
+      Table.insert(tiles, AppsTile(program, open, key: "app:" .. program.path))
+    end
+    local shown: View = Text("No Results").font(TextRole.Title3.size()).foregroundStyle(Palette.dimText)
+    local fills = AppsView.fills()
+    -- Filling the screen, as many to a row as its width has room for.
+    local columns = AppsView.columns
+    if fills then
+      local fit = Math.floor((AppsView.screen().width - 2.0 * Space.s4) / AppsView.cellWidth)
+      if fit < columns then
+        columns = Math.max(fit, 3)
+      end
+    end
+    if #tiles > 0 then
+      local grid = Grid(children: tiles, columns: columns, spacing: 0.0, runSpacing: 0.0)
+      local width = (columns as float) * AppsView.cellWidth
+      shown = ScrollView(child: grid.frame(width: width), showBar: false)
+    end
+
+    local keys = fn(e: KeyEvent) -> boolean
+      if e.key == "escape" then
+        session.showApps(false)
+        return true
+      end
+      return false
+    end
+    -- A press on the field is the field's; anywhere else beside the
+    -- icons closes the glass.
+    local nothing = fn()
+    end
+    local close = fn()
+      session.showApps(false)
+    end
+    -- Filling the screen, the glass under the bar, its top kept clear of
+    -- it; as a panel, its own room round the field and the grid.
+    local top = AppsView.inset
+    if fills then
+      top = Palette.barHeight + Space.s6
+    end
+    local column = VStack(alignment: StackAlignment.Center, spacing: Space.s6) do
+      Spacer().frame(height: top)
+      GestureArea(child: pill, onTap: nothing)
+      shown.expanded()
+    end
+    local listened = KeyboardListener(onKeyDown: keys, child: column)
+    if fills then
+      local glass = Backdrop(
+        child: listened,
+        blur: Palette.launcherBlur,
+        saturation: Palette.glassSaturation,
+        tint: Palette.black(0.30)
+      )
+      return GestureArea(child: glass, onTap: close)
+        .accessibility(role: AccessRole.Group, label: "Apps", modal: true)
+    end
+    -- The panel: a click on it beside the icons does nothing, one beside
+    -- it closes it.
+    local glass = Backdrop(
+      child: listened,
+      blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
+      tint: Palette.launcher,
+      radius: AppsView.corner
+    )
+    local panel = glass.background(nil, AppsView.corner, border: Palette.launcherOutline)
+      .frame(width: AppsView.panelWidth(), height: AppsView.panelHeight)
+    local held = GestureArea(child: panel, onTap: nothing)
+      .accessibility(role: AccessRole.Group, label: "Apps", modal: true)
+    local placed = VStack(alignment: StackAlignment.Center) do
+      Spacer().frame(height: Palette.barHeight)
+      Spacer()
+      show(held)
+      Spacer()
+    end
+    return GestureArea(child: placed, onTap: close)
+  end
+end
+
+-- One app on the glass: its icon and its name under it, darkened while
+-- pressed.
+class AppsTile extends View
+  program: Program
+  onOpen: fn(Program) -> nil
+
+  fn init(program: Program, onOpen: fn(Program) -> nil, key: string? = nil)
+    self.super(key)
+    self.program = program
+    self.onOpen = onOpen
+  end
+
+  fn body(context: BuildContext) -> View
+    local pressed = context.state("pressed", false)
+    local program = self.program
+    local icon = AppIcon(program.name).frame(width: AppsView.icon, height: AppsView.icon)
+    local name = Text(program.name).font(TextRole.Callout.size()).foregroundStyle(Palette.text)
+      .lineLimit(1)
+    local tile = VStack(alignment: StackAlignment.Center, spacing: Space.s2) do
+      show(icon)
+      show(name)
+    end
+    local seen: View = tile
+    if pressed.flag() then
+      seen = tile.opacity(0.6)
+    end
+    local open = self.onOpen
+    local cell = seen.padding(insets: EdgeInsets.symmetric(horizontal: Space.s1))
+      .frame(width: AppsView.cellWidth, height: AppsView.cellHeight)
+    return GestureArea(
+      child: cell,
+      onTap: fn()
+        open(program)
+      end,
+      onTapDown: fn()
+        pressed.set(true)
+      end,
+      onTapUp: fn()
+        pressed.set(false)
+      end
+    ).accessibility(role: AccessRole.Button, label: program.name)
   end
 end

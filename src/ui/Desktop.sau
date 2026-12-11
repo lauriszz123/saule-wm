@@ -22,6 +22,7 @@ from WindowMotion import WindowMotion
 from GhostLayer import GhostLayer
 from Switcher import Switcher
 from LauncherView import LauncherView
+from LauncherView import AppsView
 from Transition import Transition
 from SystemMenu import SystemMenu
 from ConfirmDialog import ConfirmDialog
@@ -457,6 +458,7 @@ export class Desktop extends View
     -- the lock screen over everything. Each comes and goes with a motion,
     -- so their layers are always there (see `Transition`).
     local launcher = Desktop.cover(Desktop.launcher(session), "launcher")
+    local apps = Desktop.cover(Desktop.apps(session), "apps")
     local menu = Desktop.cover(Desktop.menu(session), "menu")
     local confirm = Desktop.cover(Desktop.question(session), "confirm")
     local panel = Desktop.cover(Desktop.panel(session), "panel")
@@ -506,6 +508,7 @@ export class Desktop extends View
       Table.insert(layers, Desktop.cover(MissionControl(session, key: "missionControl"), "mission"))
     end
     for layer in {
+      apps,
       Desktop.cover(Notices(session), "notices"),
       launcher,
       menu,
@@ -987,6 +990,18 @@ export class Desktop extends View
     end
     local bar = Palette.launcherTop + Palette.launcherRadius
     return Transition(shown, content, Durations.surface, 0.96, anchorY: bar)
+  end
+
+  -- Every app on glass (`AppsView`), fading in and settling from a
+  -- little larger, as a Mac's Apps does.
+  static fn apps(session: Session) -> View
+    local shown = fn() -> boolean
+      return session.appsOpen
+    end
+    local content = fn() -> View
+      return AppsView(session)
+    end
+    return Transition(shown, content, Durations.surface, 1.04)
   end
 
   -- The system menu, fading in and out as a Mac's menus do: quickly, and

@@ -97,16 +97,20 @@ export class SystemMenuItem extends View
     local shown = row.padding(insets: inset).background(fill, 5.0)
 
     -- The pointer moved onto it takes over from the keyboard.
-    local hover = fn(on: boolean)
-      hovered.set(on)
-      if on and MenuKeys.at != 0 then
-        MenuKeys.at = 0
-        context.markNeedsBuild()
-      end
-    end
     local pick = fn()
       if self.enabled then
         self.onPick()
+      end
+    end
+    local title = self.title
+    local hover = fn(on: boolean)
+      hovered.set(on)
+      if self.enabled then
+        MenuDrag.hovered(title, pick, on)
+      end
+      if on and MenuKeys.at != 0 then
+        MenuKeys.at = 0
+        context.markNeedsBuild()
       end
     end
     local ticked: boolean? = nil
@@ -147,5 +151,52 @@ class Tick extends View
     Graphics.line(x + w * 0.12, y + h * 0.55, x + w * 0.40, y + h * 0.82)
     Graphics.line(x + w * 0.40, y + h * 0.82, x + w * 0.90, y + h * 0.20)
     Graphics.setLineWidth(1.0)
+  end
+end
+
+-- A menu of the bar opened by a press that is still held, as a Mac's
+-- open: let go over one of its items, and that item is chosen; let go
+-- where it was pressed (a click), and the menu stays open to be clicked
+-- in. The items say which of them the pointer is over as it moves.
+
+export class MenuDrag
+  -- The press that opened a menu is still down.
+  static held: boolean = false
+
+  -- What the item under the pointer does, and its title: nil over none.
+  static over: (fn() -> nil)? = nil
+  static overTitle: string = ""
+
+  -- A menu was opened by a press.
+  static fn opened() -> nil
+    MenuDrag.held = true
+    MenuDrag.over = nil
+    MenuDrag.overTitle = ""
+  end
+
+  -- The pointer came onto the item called `title` that does `pick`
+  -- (`on`), or left it.
+  static fn hovered(title: string, pick: fn() -> nil, on: boolean) -> nil
+    if on then
+      MenuDrag.over = pick
+      MenuDrag.overTitle = title
+    elseif MenuDrag.overTitle == title then
+      MenuDrag.over = nil
+      MenuDrag.overTitle = ""
+    end
+  end
+
+  -- The press that opened the menu was let go: the item under it chosen.
+  static fn released() -> nil
+    if not MenuDrag.held then
+      return
+    end
+    MenuDrag.held = false
+    local pick = MenuDrag.over
+    MenuDrag.over = nil
+    MenuDrag.overTitle = ""
+    if pick != nil then
+      pick!()
+    end
   end
 end

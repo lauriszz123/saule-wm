@@ -5,7 +5,7 @@
 
 import shine
 from uikit import *
-from wm import Client, Pointer, Session
+from wm import Client, Keymap, Pointer, Session
 from ClientView import ClientView
 from Keys import Keys
 
@@ -131,6 +131,33 @@ export class ClientWindow extends View
   -- A key let go always reaches the app: one held back could be a key it
   -- saw pressed (while Settings recorded, or before Mod went down), and
   -- would stay down for it, repeating, for good.
+  -- The keys Mod passes to the app as Command, windowed: copy, paste,
+  -- cut, undo; Shift with Z only, redo.
+  static commandKeys: table<string, boolean> = {c: true, v: true, x: true, z: true}
+
+  static fn commandKey(session: Session, e: KeyEvent) -> boolean
+    if not session.windowed or session.resizing or session.recordingKeys() then
+      return false
+    end
+    if ClientWindow.commandKeys[e.key] != true or not Keys.modHeld(e) then
+      return false
+    end
+    -- Nothing held but Mod (and Shift).
+    local ctrl = false
+    local alt = false
+    for name in Keymap.mod do
+      if name == "ctrl" then
+        ctrl = true
+      elseif name == "alt" then
+        alt = true
+      end
+    end
+    if (e.ctrl and not ctrl) or (e.alt and not alt) then
+      return false
+    end
+    return not e.shift or e.key == "z"
+  end
+
   static fn forwardKey(
     session: Session,
     id: integer,
@@ -142,6 +169,19 @@ export class ClientWindow extends View
     -- app's, down or up.
     if ClientWindow.machineKeys[e.key] == true then
       return false
+    end
+    -- Windowed, a Mac's keys: Mod with C, V, X, Z (Shift+Z) is the
+    -- app's copy, paste, cut, undo and redo, as Command's, ahead of any
+    -- shortcut of the window manager's on them (tiled, Mod+V is its).
+    -- The app is told the Super key is down, and has the key with it.
+    if down and ClientWindow.commandKey(session, e) then
+      Compositor.sendKey(id, "lgui", true, false, false, false)
+      -- Shift too, for redo: pressed after Mod, it was held back.
+      if e.shift then
+        Compositor.sendKey(id, "lshift", true, true, false, false)
+      end
+      Compositor.sendKey(id, e.key, true, e.shift, false, false)
+      return true
     end
     local ours = Keys.modHeld(e) or (e.ctrl and e.alt) or Keys.isShortcut(e)
     local held = ours or session.resizing
