@@ -98,8 +98,9 @@ export class WmOptions
   tapToClick: boolean = true
 
   -- A trackpad's, too: a touch straight after a tap drags what was
-  -- tapped, and a scroll let go of while moving carries on, slowing.
-  tapAndDrag: boolean = true
+  -- tapped (off unless turned on, as on a Mac), and a scroll let go of
+  -- while moving carries on, slowing.
+  tapAndDrag: boolean = false
   trackpadInertia: boolean = true
 
   -- Left alone: after how many seconds without a key or the pointer the

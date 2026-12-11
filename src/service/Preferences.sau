@@ -126,7 +126,9 @@ export class Preferences
         options.trackpadNaturalScrolling
       ),
       "tapToClick = " .. tostring(options.tapToClick),
-      "tapAndDrag = " .. tostring(options.tapAndDrag),
+      -- Kept as `tapToDrag` since it went off by default: a file that
+      -- says `tapAndDrag` had it on only because it was on then.
+      "tapToDrag = " .. tostring(options.tapAndDrag),
       "trackpadInertia = " .. tostring(options.trackpadInertia),
       "dimAfter = " .. tostring(options.dimAfter),
       "lockAfter = " .. tostring(options.lockAfter),
@@ -265,7 +267,7 @@ export class Preferences
         options.trackpadNaturalScrolling = value == "true"
       case "tapToClick" then
         options.tapToClick = value == "true"
-      case "tapAndDrag" then
+      case "tapToDrag" then
         options.tapAndDrag = value == "true"
       case "trackpadInertia" then
         options.trackpadInertia = value == "true"

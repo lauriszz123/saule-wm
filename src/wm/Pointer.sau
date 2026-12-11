@@ -44,9 +44,10 @@ export class Pointer
   static padNatural: boolean = true
   static tapToClick: boolean = true
 
-  -- A touch straight after a tap drags, and a scroll let go of while
-  -- moving carries on.
-  static tapAndDrag: boolean = true
+  -- A touch straight after a tap drags (off, as on a Mac: a tap and a
+  -- quick touch to move the pointer on was taken for a drag), and a
+  -- scroll let go of while moving carries on.
+  static tapAndDrag: boolean = false
   static inertia: boolean = true
 
   static fn configureTrackpad(
@@ -54,7 +55,7 @@ export class Pointer
     scrollSpeed: float,
     natural: boolean,
     tapToClick: boolean,
-    tapAndDrag: boolean = true,
+    tapAndDrag: boolean = false,
     inertia: boolean = true
   ) -> nil
     Pointer.padSpeed = Math.clamp(speed, 0.25, 3.0)
