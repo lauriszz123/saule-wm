@@ -118,7 +118,29 @@ export class SystemMenuItem extends View
       ticked = self.checked
     end
     local said = Semantics(role: AccessRole.MenuItem, label: self.title, checked: ticked, disabled: not self.enabled)
-    return Accessible(said, GestureArea(child: shown, onTap: pick, onHover: hover))
+    local held: View = GestureArea(child: shown, onTap: pick, onHover: hover)
+    if self.enabled then
+      held = MenuSpot(title, pick, held)
+    end
+    return Accessible(said, held)
+  end
+end
+
+-- Where an item of the menu was drawn last, for a press let go over it
+-- before the pointer was seen to come onto it (`MenuDrag.released`).
+class MenuSpot extends SingleChildView
+  title: string
+  pick: fn() -> nil
+
+  fn init(title: string, pick: fn() -> nil, child: View)
+    self.super(child, nil)
+    self.title = title
+    self.pick = pick
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    MenuDrag.drawn(self.pick, x, y, el.size.width, el.size.height)
+    el.paintChildren(x, y)
   end
 end
 
@@ -167,11 +189,45 @@ export class MenuDrag
   static over: (fn() -> nil)? = nil
   static overTitle: string = ""
 
+  -- Where each item that can be chosen was drawn, {x, y, w, h, pick}:
+  -- a quick drag lets go over an item before it has heard the pointer
+  -- come onto it (the menu built after the press, the moves gone by).
+  static spots: table<MenuPlace> = {}
+
   -- A menu was opened by a press.
   static fn opened() -> nil
     MenuDrag.held = true
     MenuDrag.over = nil
     MenuDrag.overTitle = ""
+    MenuDrag.spots = {}
+  end
+
+  -- An item that does `pick` was drawn at `x`, `y`, `w` by `h`.
+  static fn drawn(
+    pick: fn() -> nil,
+    x: float,
+    y: float,
+    w: float,
+    h: float
+  ) -> nil
+    if MenuDrag.held then
+      Table.insert(MenuDrag.spots, MenuPlace(x, y, w, h, pick))
+    end
+  end
+
+  -- The item drawn under the pointer, nil where there is none.
+  static fn under() -> (fn() -> nil)?
+    local rawX: float, rawY: float = Mouse.getPos()
+    local px: float = Display.toLogical(rawX)
+    local py: float = Display.toLogical(rawY)
+    local found: (fn() -> nil)? = nil
+    for spot in MenuDrag.spots do
+      local across = px >= spot.x and px < spot.x + spot.w
+      if across and py >= spot.y and py < spot.y + spot.h then
+        found = spot.pick
+      end
+    end
+    return found
   end
 
   -- The pointer came onto the item called `title` that does `pick`
@@ -193,10 +249,31 @@ export class MenuDrag
     end
     MenuDrag.held = false
     local pick = MenuDrag.over
+    if pick == nil then
+      pick = MenuDrag.under()
+    end
+    MenuDrag.spots = {}
     MenuDrag.over = nil
     MenuDrag.overTitle = ""
     if pick != nil then
       pick!()
     end
+  end
+end
+
+-- Where an item that can be chosen was drawn, and what it does.
+class MenuPlace
+  x: float
+  y: float
+  w: float
+  h: float
+  pick: fn() -> nil
+
+  fn init(x: float, y: float, w: float, h: float, pick: fn() -> nil)
+    self.x = x
+    self.y = y
+    self.w = w
+    self.h = h
+    self.pick = pick
   end
 end
