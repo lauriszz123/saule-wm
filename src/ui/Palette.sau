@@ -108,6 +108,9 @@ export class Palette
   -- The aqua theme's bead where it is not lit: a glossy grey.
   static gelIdle: Color = Color(0.70, 0.71, 0.74)
   static buttonSize: float = 12.0
+  -- Where a window button is pressed: wider than its circle, the
+  -- three targets touching (a Mac's circles, in more room to hit).
+  static buttonTarget: float = 20.0
 
   -- How high the band of lines across a retro title bar is, which its
   -- title and boxes stand clear of.

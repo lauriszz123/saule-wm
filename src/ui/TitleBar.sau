@@ -43,14 +43,16 @@ export class TitleBar extends View
     end
     local size = Palette.buttonSize
     local hide = Palette.minimiseButton
-    local buttons = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+    -- Pressed anywhere in a target wider than the circle, the targets
+    -- touching, so the circles stand where a Mac's do.
+    local buttons = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
       show(TitleBar.button(Palette.closeButton, "close", lit, true, close))
       show(TitleBar.button(hide, "minimise", lit, true, away))
       show(
         TitleBar.button(Palette.zoomButton, "zoom", lit, client.resizable, tile)
       )
       if client.onTop then
-        PinMark().frame(width: size, height: size)
+        PinMark().frame(width: size, height: size).padding(insets: EdgeInsets.only(left: (Palette.buttonTarget - size) / 2.0))
       end
     end
 
@@ -80,6 +82,8 @@ export class TitleBar extends View
     end
 
     local top = (Palette.titleHeight - size) / 2.0
+    local reach = Palette.buttonTarget
+    local targetTop = (Palette.titleHeight - reach) / 2.0
     -- Slate: Windows' caption buttons, made a Mac's: the thin marks and
     -- the fills under the pointer (close red) of Windows, wider than
     -- high, at the left in a Mac's order (close, minimise, maximise),
@@ -136,7 +140,7 @@ export class TitleBar extends View
     return ZStack(alignment: Alignment.center()) do
       show(self.mover)
       show(middle)
-      Positioned(left: 10.0, top: top, child: buttons)
+      Positioned(left: 10.0 - (reach - size) / 2.0, top: targetTop, child: buttons)
     end
   end
 
@@ -166,7 +170,13 @@ export class TitleBar extends View
     if Palette.theme == "slate" then
       return Tooltip(child: button, message: said, delay: 0.6)
     end
-    return Tooltip(child: button.frame(width: size, height: size), message: said, delay: 0.6)
+    -- Retro's boxes are pressed where they are drawn, as they were.
+    if Palette.theme == "retro" then
+      return Tooltip(child: button.frame(width: size, height: size), message: said, delay: 0.6)
+    end
+    local reach = Palette.buttonTarget
+    local roomy = WindowButton(colour, mark, lit, enabled, press, dot: size)
+    return Tooltip(child: roomy.frame(width: reach, height: reach), message: said, delay: 0.6)
   end
 end
 

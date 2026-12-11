@@ -20,12 +20,17 @@ export class WindowButton extends View
   enabled: boolean
   onPress: Action
 
+  -- How large the button is drawn, where it is pressed in more room than
+  -- that (a Mac's 12-point circle in a 20-point target); nil for all of it.
+  dot: float?
+
   fn init(
     colour: Color,
     mark: string,
     lit: boolean,
     enabled: boolean,
     onPress: Action,
+    dot: float? = nil,
     key: string? = nil
   )
     self.super(key)
@@ -34,6 +39,7 @@ export class WindowButton extends View
     self.lit = lit
     self.enabled = enabled
     self.onPress = onPress
+    self.dot = dot
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
@@ -41,7 +47,7 @@ export class WindowButton extends View
   end
 
   fn paint(el: Element, x: float, y: float) -> nil
-    local s = Math.min(el.size.width, el.size.height)
+    local s = self.dot ?? Math.min(el.size.width, el.size.height)
     local cx = x + el.size.width / 2.0
     local cy = y + el.size.height / 2.0
     local hovered = el.data.hovered and self.enabled
