@@ -46,7 +46,7 @@ export class WindowMotion extends View
   -- How long coming, going and gliding take, in seconds.
   static appear: float = Durations.base
   static leave: float = Durations.away(Durations.base)
-  static glide: float = 0.26
+  static glide: float = Durations.base
 
   -- How long a window with nothing drawn yet is waited for.
   static patience: float = 0.6
@@ -99,7 +99,7 @@ export class WindowMotion extends View
   -- How long a window opened out of its Dock icon takes to grow to its
   -- place: longer than one brought back, so that it is seen to leave the
   -- icon while the app is still starting, as a Mac's is.
-  static outOfIcon: float = 0.5
+  static outOfIcon: float = Durations.slow
 
   -- How long `client`'s way up out of the Dock takes.
   static fn tripOf(client: Client) -> float

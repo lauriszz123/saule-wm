@@ -22,9 +22,6 @@ from AppIcon import AppIcon
 export class AppZoom extends View
   session: Session
 
-  -- How quickly it moves: about a third of a second, quick at first and
-  -- settling, as a spring with no bounce.
-  static rate: float = 8.0
   -- How long an app may take to show a window before the zoom gives up
   -- (the home screen stays).
   static patience: float = 5.0
@@ -73,7 +70,7 @@ export class AppZoom extends View
       -- No more than a short frame's step: after a long one (the
       -- screen built afresh) it goes on from where it was, not most of
       -- the way there at once.
-      session.zoomAt = at + (to - at) * Math.min(Math.min(dt, 0.04) * AppZoom.rate, 1.0)
+      session.zoomAt = at + (to - at) * Math.min(Math.min(dt, 0.04) * MotionPrefs.rate(Durations.slow), 1.0)
     else
       session.zoomAt = to
     end

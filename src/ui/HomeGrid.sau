@@ -606,8 +606,6 @@ class PageStrip extends View
   pages: table<View>
   finger: table<string, any>
 
-  -- How quickly it glides to its page.
-  static glide: float = 12.0
 
   -- What is in it stands where the screen says, in every language: not
   -- mirrored where the language is written right to left.
@@ -647,7 +645,7 @@ class PageStrip extends View
     local pos = (finger.pos as float?) ?? target
     local dx = (finger.dx as float?) ?? 0.0
     if dx == 0.0 and pos != target then
-      local next = pos + (target - pos) * Math.min(dt * PageStrip.glide, 1.0)
+      local next = pos + (target - pos) * Math.min(dt * MotionPrefs.rate(Durations.track), 1.0)
       if Math.abs(next - target) < 0.001 or MotionPrefs.reduced then
         next = target
       end

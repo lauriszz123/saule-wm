@@ -3,6 +3,7 @@
 
 import shine
 from log import Logger
+from uikit import Durations, MotionPrefs
 from Client import Client, Ghost
 from Direction import Direction
 from Launcher import Launcher
@@ -291,7 +292,7 @@ export class Session
   -- Windows that have closed, fading away where they were (see `Ghost`),
   -- and for how long, in seconds.
   ghosts: table<Ghost>
-  static ghostTime: float = 0.18
+  static ghostTime: float = Durations.away(Durations.base)
 
   -- When the windows were last switched between tiled and windowed: the
   -- windows glide from where they were to where they now are, for a
@@ -2452,7 +2453,7 @@ export class Session
         notice.leftAt = now
         changed = true
       end
-      if notice.leaving and now - notice.leftAt >= Notice.fade then
+      if notice.leaving and now - notice.leftAt >= MotionPrefs.time(Notice.fade) then
         changed = true
       else
         Table.insert(kept, notice)

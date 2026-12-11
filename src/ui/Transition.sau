@@ -18,7 +18,7 @@
 --   Transition(
 --     shown: fn() return session.launching end,
 --     content: fn() return LauncherView(session) end,
---     duration: 0.16,
+--     duration: Durations.surface,
 --     startScale: 0.96,      -- grows into place
 --     anchorY: 146.0         -- about the search bar, not the middle
 --   )
@@ -228,12 +228,17 @@ export class Transition extends View
 
   -- How far it has come, 0 to 1, heading in or out as `shown` says.
   local fn motion(scratch: table) -> AnimationController
-    -- Reduced, it is over as soon as it starts (`Palette.motion`).
+    -- Reduced, it is over as soon as it starts (`Palette.motion`); going,
+    -- it is quicker than coming, as everything is (`Durations.away`).
+    local shown = self.shown()
     local duration = Palette.motion(self.duration)
+    if not shown then
+      duration = Palette.motion(Durations.away(self.duration))
+    end
     if self.arrives and scratch.shown == nil then
       motionOn(scratch, "shown", false, duration)
     end
-    local motion = motionOn(scratch, "shown", self.shown(), duration)
+    local motion = motionOn(scratch, "shown", shown, duration)
     motion.duration = duration
     return motion
   end

@@ -22,7 +22,7 @@ from wm import Client, Session
 export class Filling extends View
   session: Session
 
-  static fadeTime: float = 0.3
+  static fadeTime: float = Durations.base
   static patience: float = 0.6
   -- How much the picture grows (or shrinks) as it fades.
   static zoom: float = 0.04

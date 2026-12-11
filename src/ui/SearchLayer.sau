@@ -18,8 +18,6 @@ from TouchKeyboard import TouchKeyboard
 export class SearchLayer extends View
   session: Session
 
-  -- How quickly it comes and goes: the larger, the quicker.
-  static ease: float = 12.0
 
   fn init(session: Session, key: string? = nil)
     self.super(key)
@@ -40,7 +38,7 @@ export class SearchLayer extends View
       end
       local reveal = session.searchReveal
       if Math.abs(target - reveal) > 0.002 then
-        session.searchReveal = reveal + (target - reveal) * Math.min(dt * SearchLayer.ease, 1.0)
+        session.searchReveal = reveal + (target - reveal) * Math.min(dt * MotionPrefs.rate(Durations.track), 1.0)
       elseif reveal != target then
         session.searchReveal = target
         if target == 0.0 then

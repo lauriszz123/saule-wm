@@ -133,7 +133,7 @@ export class Dock extends View
   -- it slides down out of sight or up into its place for (`DockSlide`);
   -- not as the window manager starts, already set.
   static switchedAt: float = -10.0
-  static slide: float = 0.32
+  static slide: float = Durations.slow
   static local configured: boolean = false
 
   -- Sliding, from a change of `autohide`.
@@ -505,8 +505,8 @@ export class DockReveal extends View
   session: Session
 
   -- How long it takes to come, and to go (seconds).
-  static coming: float = 0.24
-  static going: float = 0.2
+  static coming: float = Durations.slow
+  static going: float = Durations.away(Durations.slow)
 
   -- How far it is out, 0 (hidden) to 1, and whether it is wanted.
   static at: float = 0.0
@@ -702,7 +702,7 @@ export class DockSlot extends SingleChildView
   leaving: boolean
   name: string
 
-  static time: float = 0.28
+  static time: float = Durations.fast
 
   fn init(
     child: View,

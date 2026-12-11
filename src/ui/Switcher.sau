@@ -127,7 +127,7 @@ export class SwitcherRow extends View
     local wanted = ((self.picked - 1) as float) * self.tile
     local at = (scratch.at as float?) ?? wanted
     if at != wanted then
-      at += (wanted - at) * Math.min(dt * 22.0, 1.0)
+      at += (wanted - at) * Math.min(dt * MotionPrefs.rate(Durations.fast), 1.0)
       if Math.abs(wanted - at) < 0.5 then
         at = wanted
       end

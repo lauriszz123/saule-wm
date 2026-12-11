@@ -36,7 +36,7 @@ export class StatusGlyph extends View
   static thin: float = 0.30
   -- How long a charging battery takes to fade to its fill (`Palette`'s
   -- green, as a Mac's or an iPad's) or back (seconds).
-  static fade: float = 0.4
+  static fade: float = Durations.base
   -- How long the sweep and the bolt's spring take, plugged in.
   static plug: float = 0.7
 
@@ -80,7 +80,7 @@ export class StatusGlyph extends View
     if was! == want then
       return
     end
-    local step = Math.min(dt, 0.04) / StatusGlyph.fade
+    local step = Math.min(dt, 0.04) / MotionPrefs.time(StatusGlyph.fade)
     if want > was! then
       scratch.green = Math.min(was! + step, want)
     else

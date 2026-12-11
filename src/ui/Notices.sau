@@ -32,7 +32,7 @@ export class Notices extends View
         return Notices.card(session, notice)
       end
       local name = "notice" .. tostring(notice.id)
-      Table.insert(cards, Transition(shown, card, 0.18, 1.0, arrives: true, key: name))
+      Table.insert(cards, Transition(shown, card, Durations.base, 1.0, arrives: true, key: name))
     end
     local stack = VStack(
       alignment: StackAlignment.Fill,

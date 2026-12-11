@@ -47,9 +47,6 @@ export class SetupAssistant extends View
     self.session = session
   end
 
-  -- How fast the card moves above a tablet's keyboard and back, per
-  -- second: most of the way in about a fifth of a second.
-  static rise: float = 14.0
 
   -- It has a tick to run: the time it shows moves on, and moves at once
   -- when a time zone is chosen; the card eases above a tablet's keyboard
@@ -70,7 +67,7 @@ export class SetupAssistant extends View
       wanted = TouchKeyboard.height()
     end
     if lift != wanted then
-      lift = lift + (wanted - lift) * Math.min(1.0, dt * SetupAssistant.rise)
+      lift = lift + (wanted - lift) * Math.min(1.0, dt * MotionPrefs.rate(Durations.base))
       if Math.abs(wanted - lift) < 0.5 then
         lift = wanted
       end

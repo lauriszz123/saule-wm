@@ -106,8 +106,6 @@ export class AppSwitcher extends View
   -- How far up a card goes, or how fast, for its app to quit.
   static quitLift: float = 120.0
   static quitSpeed: float = 900.0
-  -- How quickly things settle: the larger, the quicker.
-  static ease: float = 11.0
   -- How far a fling carries the cards on, for its speed.
   static carry: float = 0.3
   -- A finger pulling up from the home screen: how far the blur and the
@@ -130,7 +128,7 @@ export class AppSwitcher extends View
   -- The longest step an animation takes in one frame (seconds): a frame
   -- that took longer (the screen built afresh) does not skip the motion.
   static step: float = 0.04
-  static frostTime: float = 0.15
+  static frostTime: float = Durations.surface
 
   -- Where windows and the screen's own geometry are: laid out left to
   -- right in every language, all that is in it.
@@ -232,7 +230,7 @@ export class AppSwitcher extends View
     if not session.tablet() then
       return
     end
-    local k = Math.min(Math.min(dt, AppSwitcher.step) * AppSwitcher.ease, 1.0)
+    local k = Math.min(Math.min(dt, AppSwitcher.step) * MotionPrefs.rate(Durations.base), 1.0)
 
     -- Set off home: from where it all was.
     if session.switcherHomeward then
@@ -251,7 +249,7 @@ export class AppSwitcher extends View
     -- going away, it goes with the switcher (`early`).
     local frost = 0.0
     if session.switcherHeld then
-      frost = Math.min(AppSwitcher.frostIn + dt / AppSwitcher.frostTime, 1.0)
+      frost = Math.min(AppSwitcher.frostIn + dt / MotionPrefs.time(AppSwitcher.frostTime), 1.0)
     elseif session.switcherOpen then
       frost = AppSwitcher.frostIn
     end
@@ -315,7 +313,7 @@ export class AppSwitcher extends View
       session.switcherScrollTo = to
       local at = session.switcherScroll
       if Math.abs(to - at) > 0.3 then
-        session.switcherScroll = at + (to - at) * Math.min(dt * 8.0, 1.0)
+        session.switcherScroll = at + (to - at) * Math.min(dt * MotionPrefs.rate(Durations.track), 1.0)
       elseif at != to then
         session.switcherScroll = to
       end
@@ -338,7 +336,7 @@ export class AppSwitcher extends View
           session.cardGone = false
         end
       elseif Math.abs(lift) > 0.5 then
-        session.cardLift = lift * (1.0 - Math.min(dt * 14.0, 1.0))
+        session.cardLift = lift * (1.0 - Math.min(dt * MotionPrefs.rate(Durations.track), 1.0))
       else
         session.liftedCard = 0
         session.cardLift = 0.0
@@ -348,7 +346,7 @@ export class AppSwitcher extends View
     -- Each card toward its place: the others close up when one goes.
     local shownX = (scratch.shownX as table<integer, float>?) ?? {}
     local shownY = (scratch.shownY as table<integer, float>?) ?? {}
-    local step = Math.min(dt * 10.0, 1.0)
+    local step = Math.min(dt * MotionPrefs.rate(Durations.base), 1.0)
     for slot in p.slots do
       local x: float? = shownX[slot.id]
       local y: float? = shownY[slot.id]

@@ -21,8 +21,6 @@ export class TabletSlide extends View
 
   -- The gap between the two apps.
   static gap: float = 24.0
-  -- How quickly it goes on, or back, once let go of.
-  static ease: float = 14.0
   -- Gone on to: the app now in front, drawn as its picture where it
   -- came to until the screen is built again with it in front. Without
   -- it, the frame between had the app left behind back in its place.
@@ -54,7 +52,7 @@ export class TabletSlide extends View
       local w, h = Window.getSize()
       local wide = (w as float) / Window.getScale()
       local target = (session.slideGoing as float) * (wide + TabletSlide.gap)
-      local slide = session.slide + (target - session.slide) * Math.min(dt * TabletSlide.ease, 1.0)
+      local slide = session.slide + (target - session.slide) * Math.min(dt * MotionPrefs.rate(Durations.track), 1.0)
       if Math.abs(target - slide) < 0.5 then
         slide = target
       end

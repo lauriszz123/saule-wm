@@ -13,7 +13,7 @@ export class SpaceSlide extends View
   build: fn(integer) -> View
 
   -- How long a slide takes, in seconds.
-  static takes: float = 0.4
+  static takes: float = Durations.slow
 
   fn init(session: Session, build: fn(integer) -> View, key: string? = nil)
     self.super(key)
@@ -30,7 +30,7 @@ export class SpaceSlide extends View
     if session.slideFrom == 0 then
       return
     end
-    session.slideAt = session.slideAt + dt / SpaceSlide.takes
+    session.slideAt = session.slideAt + dt / MotionPrefs.time(SpaceSlide.takes)
     if session.slideAt >= 1.0 then
       session.slid()
     end

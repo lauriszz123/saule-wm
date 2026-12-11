@@ -14,8 +14,8 @@ export class BarReveal extends View
   session: Session
 
   -- How long it takes to come, and to go (seconds).
-  static coming: float = 0.22
-  static going: float = 0.18
+  static coming: float = Durations.slow
+  static going: float = Durations.away(Durations.slow)
 
   -- How far it is out, 0 (hidden) to 1, and whether it is wanted.
   static at: float = 0.0

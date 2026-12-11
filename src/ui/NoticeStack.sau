@@ -26,8 +26,6 @@ export class NoticeStack extends View
   notices: table<Notice>
   opened: Binding
 
-  -- How quickly it opens and closes: the larger, the quicker.
-  static ease: float = 11.0
 
   -- How far open each app's stack is, 0 to 1.
   static unfold: table<string, float> = {}
@@ -61,7 +59,7 @@ export class NoticeStack extends View
     end
     local now = NoticeStack.unfold[self.app] ?? 0.0
     if Math.abs(target - now) > 0.002 then
-      now = now + (target - now) * Math.min(dt * NoticeStack.ease, 1.0)
+      now = now + (target - now) * Math.min(dt * MotionPrefs.rate(Durations.base), 1.0)
     else
       now = target
     end

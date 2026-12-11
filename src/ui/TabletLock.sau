@@ -56,7 +56,6 @@ export class TabletLock extends View
   -- How far up, as a share of the screen, or how fast, opens it.
   static opens: float = 0.25
   static flick: float = 700.0
-  static ease: float = 12.0
   -- The number pad's keys, and the letters under each, as a phone's.
   static key: float = 76.0
   static letters: table<string> = {"", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"}
@@ -123,7 +122,7 @@ export class TabletLock extends View
         -- No frame moves it on by more than a thirtieth of a second's
         -- worth: a slow one slows it, rather than jumping it to the end.
         local step = Math.min(dt, 1.0 / 30.0)
-        session.lockLift = lift + (target - lift) * (1.0 - Math.exp(-step * TabletLock.ease))
+        session.lockLift = lift + (target - lift) * (1.0 - Math.exp(-step * MotionPrefs.rate(Durations.track)))
         Repaint.requestMarked()
       elseif lift != target then
         session.lockLift = target

@@ -17,12 +17,10 @@ export class SwipeAway extends View
   tapped: Action?
 
   -- How far a finger moves before it is a swipe, how far across (a share
-  -- of the width) it is let go to be gone, how fast it leaves, and how
-  -- quickly it comes back.
+  -- of the width) it is let go to be gone, and how fast it leaves.
   static slack: float = 8.0
   static share: float = 0.35
   static leave: float = 2600.0
-  static back: float = 16.0
 
   fn init(child: View, gone: Action, tapped: Action? = nil, key: string? = nil)
     self.super(key)
@@ -60,7 +58,7 @@ export class SwipeAway extends View
     if ((scratch.down as boolean?) ?? false) or offset == 0.0 or ((scratch.left as boolean?) ?? false) then
       return
     end
-    local next = offset * (1.0 - Math.min(dt * SwipeAway.back, 1.0))
+    local next = offset * (1.0 - Math.min(dt * MotionPrefs.rate(Durations.track), 1.0))
     if Math.abs(next) < 0.5 or MotionPrefs.reduced then
       next = 0.0
     end

@@ -546,8 +546,6 @@ export class DockDots extends View
   static most: integer = 5
   static size: float = 4.0
   static apart: float = 7.0
-  -- How quickly each dot eases to where it is going, a share a second.
-  static ease: float = 14.0
 
   fn init(windows: integer, key: string? = nil)
     self.super(key)
@@ -582,7 +580,7 @@ export class DockDots extends View
     local strong = (state.strong as table<float>?) ?? {}
     -- A step of a frame at most: the first after the window manager has
     -- sat still for half a second must not take the whole way at once.
-    local step = Math.min(1.0, Math.min(dt, 1.0 / 30.0) * DockDots.ease)
+    local step = Math.min(1.0, Math.min(dt, 1.0 / 30.0) * MotionPrefs.rate(Durations.fast))
     if MotionPrefs.reduced then
       step = 1.0
     end

@@ -1,6 +1,8 @@
 -- What an app says of itself (wmapi's `describeApp`), for the menu the
 -- bar shows under its name; and a notification, shown for a few seconds.
 
+from uikit import Durations
+
 export class AppInfo
   name: string
   version: string
@@ -31,7 +33,7 @@ export class Notice
   -- `Notice.fade` seconds from `leftAt` before it is taken off the list.
   leaving: boolean
   leftAt: float
-  static fade: float = 0.2
+  static fade: float = Durations.away(Durations.base)
 
   -- The app that sent it ("" for the system's own), and the time of day
   -- it came, as `Machine.now` gives it: what Notification Centre shows.

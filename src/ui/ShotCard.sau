@@ -20,9 +20,9 @@ export class ShotCard extends View
   session: Session
 
   -- The flash, the shrinking into the corner, sliding away: seconds.
-  static flash: float = 0.25
-  static shrink: float = 0.45
-  static away: float = 0.3
+  static flash: float = Durations.base
+  static shrink: float = Durations.slow
+  static away: float = Durations.away(Durations.slow)
   -- The card's width, a share of the screen's, and its gap from the edges.
   static share: float = 0.24
   static margin: float = 16.0
@@ -71,7 +71,7 @@ export class ShotCard extends View
     end
     going = (scratch.going as float?) ?? -1.0
     if going >= 0.0 then
-      local next = going + Math.min(dt, 0.04) / ShotCard.away
+      local next = going + Math.min(dt, 0.04) / MotionPrefs.time(ShotCard.away)
       scratch.going = next
       if next >= 1.0 then
         session.shotGone()
@@ -82,13 +82,13 @@ export class ShotCard extends View
     local dx = (scratch.dx as float?) ?? 0.0
     local held = (scratch.held as boolean?) ?? false
     if going < 0.0 and not held and dx != 0.0 then
-      dx = dx * (1.0 - Math.min(Math.min(dt, 0.04) * 14.0, 1.0))
+      dx = dx * (1.0 - Math.min(Math.min(dt, 0.04) * MotionPrefs.rate(Durations.track), 1.0))
       if Math.abs(dx) < 0.5 then
         dx = 0.0
       end
       scratch.dx = dx
     end
-    local moving = age < ShotCard.shrink or going >= 0.0 or dx != 0.0 or not ((scratch.taken as boolean?) ?? false)
+    local moving = age < MotionPrefs.time(ShotCard.shrink) or going >= 0.0 or dx != 0.0 or not ((scratch.taken as boolean?) ?? false)
     if moving then
       Repaint.request()
     end
@@ -127,7 +127,7 @@ export class ShotCard extends View
 
     -- From the whole screen into the corner, overshooting a little and
     -- settling, as a spring would.
-    local t = Math.clamp(age / ShotCard.shrink, 0.0, 1.0)
+    local t = Math.clamp(age / MotionPrefs.time(ShotCard.shrink), 0.0, 1.0)
     local u = t - 1.0
     local eased = 1.0 + 2.2 * u * u * u + 1.2 * u * u
     local cx, cy, cw, ch = ShotCard.place(w, h)
@@ -161,8 +161,9 @@ export class ShotCard extends View
     Graphics.pop()
 
     -- The flash, over all of the screen.
-    if age < ShotCard.flash then
-      Graphics.setColor(1.0, 1.0, 1.0, 0.85 * (1.0 - age / ShotCard.flash))
+    local flash = MotionPrefs.time(ShotCard.flash)
+    if age < flash then
+      Graphics.setColor(1.0, 1.0, 1.0, 0.85 * (1.0 - age / flash))
       Graphics.rectangle("fill", x, y, w, h)
     end
   end
@@ -177,7 +178,7 @@ export class ShotCard extends View
       local cx, cy, cw, ch = ShotCard.place(el.size.width, el.size.height)
       local age = Os.clock() - self.session.lastShotAt
       local over = x >= cx - 8.0 and x <= cx + cw + 8.0 and y >= cy - 8.0 and y <= cy + ch + 8.0
-      if not over or age < ShotCard.shrink * 0.5 or ((scratch.going as float?) ?? -1.0) >= 0.0 then
+      if not over or age < MotionPrefs.time(ShotCard.shrink) * 0.5 or ((scratch.going as float?) ?? -1.0) >= 0.0 then
         return false
       end
       scratch.held = true

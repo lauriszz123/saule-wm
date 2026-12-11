@@ -20,8 +20,8 @@ export class ScreenOff extends View
   session: Session
 
   -- How long it takes to go dark, and to light again, in seconds.
-  static falls: float = 0.18
-  static rises: float = 0.3
+  static falls: float = Durations.away(Durations.base)
+  static rises: float = Durations.base
   -- The most one frame moves either on, in seconds.
   static step: float = 1.0 / 30.0
 
@@ -47,7 +47,7 @@ export class ScreenOff extends View
     local moved = Math.min(dt, ScreenOff.step)
     if session.screenOff then
       if dark < 1.0 then
-        session.screenDark = Math.min(dark + moved / ScreenOff.falls, 1.0)
+        session.screenDark = Math.min(dark + moved / MotionPrefs.time(ScreenOff.falls), 1.0)
         el.markNeedsPaint()
       elseif not ((scratch.lightOff as boolean?) ?? false) then
         -- All black: the light off, once.
@@ -62,7 +62,7 @@ export class ScreenOff extends View
       scratch.lightOff = false
       el.markNeedsPaint()
     elseif dark > 0.0 then
-      session.screenDark = Math.max(dark - moved / ScreenOff.rises, 0.0)
+      session.screenDark = Math.max(dark - moved / MotionPrefs.time(ScreenOff.rises), 0.0)
       el.markNeedsPaint()
     end
   end

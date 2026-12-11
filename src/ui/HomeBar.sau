@@ -82,8 +82,6 @@ export class HomeBar extends View
   -- How far up the finger goes for the app to have shrunk all the way
   -- into its card.
   static travel: float = 320.0
-  -- How quickly the line comes and goes.
-  static fade: float = 12.0
   -- In an app with its Dock down: how far past the Dock all the way up
   -- before the app starts to shrink.
   static headroom: float = 60.0
@@ -119,7 +117,7 @@ export class HomeBar extends View
     if line == target then
       return
     end
-    line += (target - line) * Math.min(dt * HomeBar.fade, 1.0)
+    line += (target - line) * Math.min(dt * MotionPrefs.rate(Durations.fast), 1.0)
     if Math.abs(target - line) < 0.01 then
       line = target
     end

@@ -23,8 +23,8 @@ from Palette import Palette
 export class Turning extends View
   session: Session
 
-  static turnTime: float = 0.4
-  static fadeTime: float = 0.2
+  static turnTime: float = Durations.slow
+  static fadeTime: float = Durations.fast
   static fadeFrom: float = 0.6
   static patience: float = 0.6
 
@@ -93,7 +93,7 @@ export class Turning extends View
       Turning.fading = false
       return true
     end
-    Turning.at = Math.min(Turning.at + step / Turning.turnTime, 1.0)
+    Turning.at = Math.min(Turning.at + step / MotionPrefs.time(Turning.turnTime), 1.0)
     if Turning.at < Turning.fadeFrom then
       return false
     end
@@ -102,7 +102,7 @@ export class Turning extends View
       Turning.fading = Turning.ready(session) or Turning.waited >= Turning.patience
     end
     if Turning.fading then
-      Turning.shown = Turning.shown - step / Turning.fadeTime
+      Turning.shown = Turning.shown - step / MotionPrefs.time(Turning.fadeTime)
       if Turning.shown <= 0.0 then
         Turning.finish()
       end

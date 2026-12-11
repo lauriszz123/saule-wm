@@ -131,7 +131,7 @@ export class Desktop extends View
     -- from under it (`Session.dockRise`).
     local rise = self.session.dockRise
     if rise > 0.0 then
-      local left = rise * (1.0 - Math.min(Math.min(dt, 0.04) * 10.0, 1.0))
+      local left = rise * (1.0 - Math.min(Math.min(dt, 0.04) * MotionPrefs.rate(Durations.slow), 1.0))
       if left < 0.5 then
         left = 0.0
       end
@@ -953,7 +953,7 @@ export class Desktop extends View
     local content = fn() -> View
       return SetupAssistant(session)
     end
-    return Transition(shown, content, 0.30, 1.0)
+    return Transition(shown, content, Durations.slow, 1.0)
   end
 
   -- The launcher, settling in as Spotlight does: fading in and growing
@@ -966,7 +966,7 @@ export class Desktop extends View
       return LauncherView(session)
     end
     local bar = Palette.launcherTop + Palette.launcherRadius
-    return Transition(shown, content, 0.16, 0.96, anchorY: bar)
+    return Transition(shown, content, Durations.surface, 0.96, anchorY: bar)
   end
 
   -- The system menu, fading in and out as a Mac's menus do: quickly, and
@@ -979,7 +979,7 @@ export class Desktop extends View
     local content = fn() -> View
       return SystemMenu(session)
     end
-    return Transition(shown, content, 0.12, 1.0)
+    return Transition(shown, content, Durations.surface, 1.0)
   end
 
   -- A panel under the bar's right end, fading in and out as the system
@@ -995,7 +995,7 @@ export class Desktop extends View
     local content = fn() -> View
       return StatusPanel(session)
     end
-    return Transition(shown, content, 0.12, 1.0)
+    return Transition(shown, content, Durations.surface, 1.0)
   end
 
   -- "Are you sure?" before the session ends, fading in over the screen as
@@ -1009,7 +1009,7 @@ export class Desktop extends View
     local content = fn() -> View
       return ConfirmDialog(session)
     end
-    return Transition(shown, content, 0.18, 1.0)
+    return Transition(shown, content, Durations.slow, 1.0)
   end
 
   -- The app's menu, under its name in the bar.
@@ -1020,7 +1020,7 @@ export class Desktop extends View
     local content = fn() -> View
       return AppMenu(session, session.appMenuLeft)
     end
-    return Transition(shown, content, 0.12, 1.0)
+    return Transition(shown, content, Durations.surface, 1.0)
   end
 
   -- Choosing a part of the screen, or a window, to take a picture of.
@@ -1031,7 +1031,7 @@ export class Desktop extends View
     local content = fn() -> View
       return ShotOverlay(session)
     end
-    return Transition(shown, content, 0.08, 1.0)
+    return Transition(shown, content, Durations.surface, 1.0)
   end
 
   -- The screenshot toolbar.
@@ -1042,7 +1042,7 @@ export class Desktop extends View
     local content = fn() -> View
       return ShotTools(session)
     end
-    return Transition(shown, content, 0.12, 0.98)
+    return Transition(shown, content, Durations.surface, 0.98)
   end
 
   -- The picture just taken, in the corner for a moment. A tablet's
@@ -1061,7 +1061,7 @@ export class Desktop extends View
     local content = fn() -> View
       return ShotThumbnail(session)
     end
-    return Transition(shown, content, 0.2, 0.96)
+    return Transition(shown, content, Durations.base, 0.96)
   end
 
   -- An app's menu over its icon in the Dock.
@@ -1072,7 +1072,7 @@ export class Desktop extends View
     local content = fn() -> View
       return DockMenu(session)
     end
-    return Transition(shown, content, 0.12, 1.0)
+    return Transition(shown, content, Durations.surface, 1.0)
   end
 
   -- The card about an app.
@@ -1089,7 +1089,7 @@ export class Desktop extends View
       Desktop.lastAbout = info
       return AppAbout(session, info!)
     end
-    return Transition(shown, content, 0.15, 0.97)
+    return Transition(shown, content, Durations.slow, 0.97)
   end
 
   -- The window switcher, settling in as the launcher does.
@@ -1100,7 +1100,7 @@ export class Desktop extends View
     local content = fn() -> View
       return Switcher(session)
     end
-    return Transition(shown, content, 0.14, 0.94)
+    return Transition(shown, content, Durations.surface, 0.94)
   end
 
   -- What a key just changed, fading in and out quickly: the motion only
@@ -1112,7 +1112,7 @@ export class Desktop extends View
     local content = fn() -> View
       return Hud(session)
     end
-    local fading = Transition(shown, content, 0.15, 1.0).frame(width: Hud.width, height: Hud.height)
+    local fading = Transition(shown, content, Durations.surface, 1.0).frame(width: Hud.width, height: Hud.height)
     return VStack(alignment: StackAlignment.Center) do
       Spacer()
       show(fading)
@@ -1156,7 +1156,7 @@ export class Desktop extends View
     local content = fn() -> View
       return LockScreen(session)
     end
-    return Transition(shown, content, 0.35, 1.0, blur: Palette.lockBlur)
+    return Transition(shown, content, Durations.slow, 1.0, blur: Palette.lockBlur)
   end
 
   -- `view` over the whole screen, as the layer called `name`. Named, so

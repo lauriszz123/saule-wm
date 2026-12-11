@@ -215,7 +215,7 @@ export class TabletPanel extends View
       local target = session.panelTarget
       local now = session.panelReveal
       -- Eased: quick at first, slowing as it arrives, as an iPad's.
-      local next = now + (target - now) * Math.min(1.0, dt * TabletPanel.ease)
+      local next = now + (target - now) * Math.min(1.0, dt * MotionPrefs.rate(Durations.track))
       if Math.abs(target - next) < 0.01 then
         next = target
       end
@@ -240,9 +240,7 @@ export class TabletPanel extends View
     end
   end
 
-  -- How quickly it settles once let go, and how far a finger pulls it for
-  -- it to come all the way.
-  static ease: float = 14.0
+  -- How far a finger pulls it for it to come all the way.
   static reach: float = 260.0
 
   fn body(context: BuildContext) -> View
