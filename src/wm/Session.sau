@@ -4141,6 +4141,11 @@ export class Session
   -- take it on at once, or leaves that to itself.
   static fills: (fn(Client, boolean) -> boolean)? = nil
 
+  -- What a double-click on a window's title bar does, as Settings has it
+  -- (the desktop's), for a window whose app draws its own: told the
+  -- window.
+  static titleAction: (fn(Client) -> nil)? = nil
+
   -- A computer's workspaces slide, as a Mac's Spaces do: the one left
   -- goes off one side as the one shown comes in from the other (drawn by
   -- `SpaceSlide`, which moves `slideAt` from 0 to 1). `slideWay` is 1
@@ -4387,6 +4392,27 @@ export class Session
               client!.fullscreen = ev.fullscreen
             end
             changed = Changed.Windows
+          end
+
+        case WindowEventKind.TitleBar then
+          local client = self.find(ev.id)
+          if client != nil and client!.barWanted != ev.barHeight then
+            client!.barWanted = ev.barHeight
+            changed = Changed.Windows
+          end
+
+        case WindowEventKind.Move then
+          local client = self.find(ev.id)
+          if client != nil and client!.floating and not client!.fullscreen then
+            client!.moveAsked = true
+          end
+
+        case WindowEventKind.TitleAction then
+          local client = self.find(ev.id)
+          local act = Session.titleAction
+          if client != nil and act != nil then
+            local done: fn(Client) -> nil = act!
+            done(client!)
           end
 
         case WindowEventKind.Cursor then

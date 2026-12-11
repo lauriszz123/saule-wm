@@ -126,6 +126,19 @@ export class Client
   -- out (`WindowPicture`). 0 for any other window.
   underBar: integer = 0
 
+  -- How high the strip across its top is that its app draws itself, its
+  -- toolbar with the title in it (`Window.setTitleBar`): the window
+  -- manager draws only the window's buttons over it, where the theme has
+  -- it so (the ui's `Chrome`). 0 for a title bar of the window manager's.
+  barWanted: float = 0.0
+
+  -- What its app was last told of that strip (`Chrome.sync`), "" before.
+  barTold: string = ""
+
+  -- Its app's strip pressed and dragged where none of its controls is:
+  -- the window is to move with the pointer until it is let go.
+  moveAsked: boolean = false
+
   -- On a tablet, in Slide Over: over the other apps, in a panel.
   overlaid: boolean = false
 

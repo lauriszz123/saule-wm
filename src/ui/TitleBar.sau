@@ -20,11 +20,16 @@ export class TitleBar extends View
   -- What dragging the bar does: a `DragArea` behind everything on it.
   mover: View
 
-  fn init(client: Client, session: Session, mover: View, key: string? = nil)
+  -- Only the buttons, over the strip the window's app draws itself
+  -- (`Chrome`): its title and its dragging are the app's.
+  bare: boolean
+
+  fn init(client: Client, session: Session, mover: View, bare: boolean = false, key: string? = nil)
     self.super(key)
     self.client = client
     self.session = session
     self.mover = mover
+    self.bare = bare
   end
 
   fn body(context: BuildContext) -> View
@@ -83,6 +88,11 @@ export class TitleBar extends View
 
     local top = (Palette.titleHeight - size) / 2.0
     local reach = Palette.buttonTarget
+    if self.bare then
+      return ZStack(alignment: Alignment.center()) do
+        Positioned(left: 10.0 - (reach - size) / 2.0, top: 0.0, bottom: 0.0, child: buttons)
+      end
+    end
     -- Slate: Windows' caption buttons, made a Mac's: the thin marks and
     -- the fills under the pointer (close red) of Windows, wider than
     -- high, at the left in a Mac's order (close, minimise, maximise),

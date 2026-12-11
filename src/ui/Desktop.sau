@@ -11,6 +11,7 @@ from Wallpaper import Wallpaper
 from StatusBar import StatusBar
 from ClientWindow import ClientWindow
 from FloatingWindow import FloatingWindow
+from Chrome import Chrome
 from MissionControl import MissionControl
 from ClientView import ClientView
 from SplitView import SplitView
@@ -75,7 +76,21 @@ export class Desktop extends View
     self.super(key)
     self.session = session
     self.apps = apps
+    -- Each app told whether it draws the strip across its window's top,
+    -- as the theme and form have it (`Chrome`), and its strip
+    -- double-clicked doing what a title bar's double-click does.
+    if not Desktop.chromed then
+      Desktop.chromed = true
+      Table.insert(session.chores, fn()
+        Chrome.sync(session)
+      end)
+      Session.titleAction = fn(client: Client)
+        FloatingWindow.doubleClicked(client, session)
+      end
+    end
   end
+
+  static local chromed: boolean = false
 
   -- The window an app about to start will have (`Launcher.opening`): on
   -- a tablet, the whole screen, its top under the status bar and its

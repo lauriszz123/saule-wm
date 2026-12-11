@@ -13,6 +13,7 @@ import shine
 from uikit import *
 from wm import Client, Session
 from Palette import Palette
+from Chrome import Chrome
 from FloatingWindow import FloatingWindow
 from WindowMotion import WindowMotion
 
@@ -78,7 +79,7 @@ export class FloatingLayer extends View
           child!.offset = Offset(0.0, 0.0)
         elseif client.pip and not client.held then
           -- In its corner, clear of the edges.
-          local frame = Size(client.width, client.height + Palette.titleHeight)
+          local frame = Size(client.width, client.height + Chrome.bar(client))
           local margin = 12.0
           local px = margin
           local py = margin
@@ -97,7 +98,7 @@ export class FloatingLayer extends View
           child!.layout(Constraints.tight(Size(shown.width, shown.height)))
           child!.offset = Offset(shown.x, shown.y)
         else
-          local frame = Size(client.width, client.height + Palette.titleHeight)
+          local frame = Size(client.width, client.height + Chrome.bar(client))
           child!.layout(Constraints.tight(frame))
           child!.offset = Offset(client.x, client.y)
         end
@@ -136,7 +137,7 @@ export class FloatingLayer extends View
     if not client.placed then
       return
     end
-    local bar = Palette.titleHeight
+    local bar = Chrome.bar(client)
     local right = client.x + client.width
     if room.width < was.width and client.x >= 0.0 and right <= was.width then
       client.x = Math.max(Math.min(client.x, room.width - client.width), 0.0)
@@ -153,7 +154,7 @@ export class FloatingLayer extends View
   -- its title bar where the pointer can get at it. Whole pixels, so the
   -- app's pixels land on the screen's.
   static fn fit(client: Client, room: Size, others: table<Client> = {}) -> nil
-    local bar = Palette.titleHeight
+    local bar = Chrome.bar(client)
     local width = Math.min(client.width, room.width)
     client.width = Math.floor(width) as float
     local height = Math.min(client.height, room.height - bar)

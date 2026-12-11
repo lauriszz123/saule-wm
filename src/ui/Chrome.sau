@@ -1,0 +1,72 @@
+-- What stands across a window's top: the window manager's own title bar,
+-- or (unified, as a Mac's toolbar windows) the strip the app draws itself,
+-- its toolbar with the title in it, with only the window's buttons over
+-- its leading end.
+--
+-- An app asks for the strip (`Window.setTitleBar`); it has it under the
+-- themes made for it, Modern and Aqua, and on a tablet, where no window
+-- has a title bar. Slate and Retro keep their own bars over every
+-- window. Each app is told whether it has it, and how far the buttons
+-- reach in, whenever that changes (`sync`).
+
+import shine
+from wm import Client, Session
+from Palette import Palette
+
+export class Chrome
+  -- Whether `client`'s app draws the strip across its top.
+  static fn unified(client: Client, session: Session) -> boolean
+    if client.barWanted <= 0.0 then
+      return false
+    end
+    if session.tablet() then
+      return true
+    end
+    return Palette.theme == "modern" or Palette.theme == "aqua"
+  end
+
+  -- How high the window manager's own bar over `client` is: none once
+  -- its app has been told it draws the strip.
+  static fn bar(client: Client) -> float
+    if client.barWanted > 0.0 and String.starts(client.barTold, "on ") then
+      return 0.0
+    end
+    return Palette.titleHeight
+  end
+
+  -- How far in from the strip's leading end the window buttons reach,
+  -- with room after them: past the pin, where the window is kept on top.
+  static fn reach(client: Client) -> float
+    if client.onTop then
+      return 92.0
+    end
+    return 76.0
+  end
+
+  -- Each window's app told whether it draws its strip, as the theme and
+  -- the form have it now, where that changed since it was last told.
+  static fn sync(session: Session) -> nil
+    for client in session.clients do
+      if client.barWanted > 0.0 or client.barTold != "" then
+        local on = Chrome.unified(client, session)
+        local reach = 0.0
+        if on and not session.tablet() then
+          reach = Chrome.reach(client)
+        end
+        local told = "off"
+        if on then
+          told = Chrome.toldOn(reach)
+        end
+        if told != client.barTold then
+          client.barTold = told
+          Compositor.setTitleBar(client.id, on, reach, 0.0)
+          session.refresh()
+        end
+      end
+    end
+  end
+
+  static local fn toldOn(reach: float) -> string
+    return "on " .. tostring(reach)
+  end
+end

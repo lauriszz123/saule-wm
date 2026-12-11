@@ -6,6 +6,7 @@ import shine
 from uikit import *
 from wm import Client, System
 from Palette import Palette
+from Chrome import Chrome
 from Shadow import Shadow
 
 export class ClientView extends View
@@ -176,7 +177,9 @@ export class ClientView extends View
       local s = Display.scale()
       Graphics.push()
       Graphics.scale(1.0 / s, 1.0 / s)
-      if self.decorated then
+      -- Square along the top under a title bar; round where its app
+      -- draws its own strip there.
+      if self.decorated and Chrome.bar(self.client) > 0.0 then
         ClientView.squareTop(image!, x * s, y * s, w * s, h * s, r * s)
       else
         Graphics.drawRounded(image!, x * s, y * s, r * s, w * s, h * s)

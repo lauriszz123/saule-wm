@@ -20,6 +20,7 @@ from WindowDrag import WindowDrag
 from Shadow import Shadow
 from Pinstripes import Pinstripes
 from WindowMotion import WindowMotion
+from Chrome import Chrome
 
 export class FloatingWindow extends View
   client: Client
@@ -57,17 +58,36 @@ export class FloatingWindow extends View
         end
       end)
     end
-    local title = TitleBar(client, session, mover)
-    local bar = title.frame(height: Palette.titleHeight)
     local app = ClientWindow(client, session, decorated: true)
-    local window = VStack(alignment: StackAlignment.Fill) do
-      show(bar)
-      app.expanded()
+    local layers: table<View> = {}
+    if Chrome.bar(client) <= 0.0 then
+      -- Its app draws the strip across its top: only the buttons over
+      -- that, and the window moved when the app asks (`MoveArea`).
+      local buttons = TitleBar(client, session, Spacer(), bare: true)
+      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: app))
+      Table.insert(layers, Positioned(
+        left: 0.0,
+        top: 0.0,
+        child: buttons.frame(width: Chrome.reach(client), height: client.barWanted)
+      ))
+      if not self.tiled then
+        Table.insert(layers, Positioned(
+          left: 0.0,
+          top: 0.0,
+          right: 0.0,
+          bottom: 0.0,
+          child: MoveArea(client, self.steps("", true))
+        ))
+      end
+    else
+      local title = TitleBar(client, session, mover)
+      local bar = title.frame(height: Palette.titleHeight)
+      local window = VStack(alignment: StackAlignment.Fill) do
+        show(bar)
+        app.expanded()
+      end
+      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: window))
     end
-
-    local layers: table<View> = {
-      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: window),
-    }
     if client.resizable and not self.tiled then
       -- Each side moves itself, each corner its two sides, with the
       -- pointer saying which. Each is sized, and then placed: a frame
@@ -106,9 +126,11 @@ export class FloatingWindow extends View
       FloatingWindow.shadow(x, y, w, h, focused)
     end
 
-    Palette.titleFill(focused).apply()
-    Graphics.rectangle("fill", x, y, w, Palette.titleHeight + r, r)
-    FloatingWindow.titleLines(x, y, w, focused)
+    if Chrome.bar(self.client) > 0.0 then
+      Palette.titleFill(focused).apply()
+      Graphics.rectangle("fill", x, y, w, Palette.titleHeight + r, r)
+      FloatingWindow.titleLines(x, y, w, focused)
+    end
 
     el.paintChildren(x, y)
 
@@ -140,6 +162,17 @@ export class FloatingWindow extends View
   -- `sides` says which sides move, "l", "r", "t" and "b". Pressing any
   -- gives the window the keyboard.
   local fn drag(cursor: string, sides: string) -> View
+    local steps = self.steps(sides, false)
+    if sides != "" then
+      return DragArea(cursor, steps.start, steps.move)
+    end
+    return DragArea(cursor, steps.start, steps.move, onEnd: steps.finish)
+  end
+
+  -- What a drag of the title bar (`sides` "") or of a side or corner does
+  -- as it starts, as it goes and as it is let go. `asked`: a move its app
+  -- asked for (`MoveArea`), which counts no double-click of its own.
+  local fn steps(sides: string, asked: boolean) -> DragSteps
     local client = self.client
     local session = self.session
     local resizing = sides != ""
@@ -150,7 +183,7 @@ export class FloatingWindow extends View
       end
       -- The title bar pressed twice, soon enough and near enough: what
       -- Settings says (fill the screen, minimise, or nothing).
-      if not resizing then
+      if not resizing and not asked then
         local now = Timer.getTime()
         local last = (el.data.scratch.pressedAt as float?) ?? -10.0
         local lx = (el.data.scratch.pressedX as float?) ?? -1000.0
@@ -162,11 +195,7 @@ export class FloatingWindow extends View
         if twice and Palette.titleDoubleClick != "nothing" then
           el.data.scratch.pressedAt = -10.0
           el.data.scratch.drag = nil
-          if Palette.titleDoubleClick == "minimise" then
-            session.minimise(client)
-          else
-            session.toggleZoom(client)
-          end
+          FloatingWindow.doubleClicked(client, session)
           return
         end
       end
@@ -254,16 +283,23 @@ export class FloatingWindow extends View
       end
     end
 
-    if resizing then
-      return DragArea(cursor, start, move)
+    return DragSteps(start, move, finish)
+  end
+
+  -- A title bar double-clicked: what Settings says (fill the screen,
+  -- minimise, or nothing).
+  static fn doubleClicked(client: Client, session: Session) -> nil
+    match Palette.titleDoubleClick
+      case "nothing" then return
+      case "minimise" then session.minimise(client)
+      case _ then session.toggleZoom(client)
     end
-    return DragArea(cursor, start, move, onEnd: finish)
   end
 
   -- The corner of the windows' area nearest the middle of `client`.
   static fn nearestCorner(client: Client) -> nil
     local cx = client.x + client.width / 2.0
-    local cy = client.y + (client.height + Palette.titleHeight) / 2.0
+    local cy = client.y + (client.height + Chrome.bar(client)) / 2.0
     local side = "l"
     if cx > WindowMotion.areaW / 2.0 then
       side = "r"
@@ -308,7 +344,7 @@ export class FloatingWindow extends View
     if client.snapped != "" then
       return FloatingWindow.half(client.snapped, room)
     end
-    return Rect(client.x, client.y, client.width, client.height + Palette.titleHeight)
+    return Rect(client.x, client.y, client.width, client.height + Chrome.bar(client))
   end
 
   -- A window filling the screen or snapped, dragged away by its title bar
@@ -320,7 +356,11 @@ export class FloatingWindow extends View
     local py = y - WindowMotion.originY
     local share = Math.clamp((px - box.x) / Math.max(box.width, 1.0), 0.0, 1.0)
     client.x = Math.floor(px - share * client.width) as float
-    client.y = Math.floor(py - Math.min(py - box.y, Palette.titleHeight - 4.0)) as float
+    local grip = Chrome.bar(client)
+    if grip <= 0.0 then
+      grip = client.barWanted
+    end
+    client.y = Math.floor(py - Math.min(py - box.y, grip - 4.0)) as float
     client.zoomed = false
     client.snapped = ""
   end
@@ -335,7 +375,7 @@ export class FloatingWindow extends View
     client.x = box.x
     client.y = box.y
     client.width = box.width
-    client.height = Math.max(box.height - Palette.titleHeight, Client.smallest)
+    client.height = Math.max(box.height - Chrome.bar(client), Client.smallest)
     client.zoomed = false
     client.snapped = ""
   end
@@ -396,5 +436,64 @@ export class FloatingWindow extends View
     local r = Palette.radius
     Graphics.setColor(0.0, 0.0, 0.0, dark)
     Graphics.rectangle("fill", x, y + h - 2.0 * r, w, drop + 2.0 * r, r)
+  end
+end
+
+type DragStep = fn(Element, float, float) -> nil
+
+-- What a drag does as it starts, as it goes and as it is let go.
+class DragSteps
+  start: DragStep
+  move: DragStep
+  finish: DragStep
+
+  fn init(start: DragStep, move: DragStep, finish: DragStep)
+    self.start = start
+    self.move = move
+    self.finish = finish
+  end
+end
+
+-- Over a window whose app draws its own strip: when the app says its
+-- strip is being dragged (`Client.moveAsked`), the window follows the
+-- pointer from there until the button is let go, as from a title bar.
+-- Every press and move still reaches the app under it.
+class MoveArea extends View
+  client: Client
+  steps: DragSteps
+
+  fn init(client: Client, steps: DragSteps, key: string? = nil)
+    self.super(key)
+    self.client = client
+    self.steps = steps
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local data = el.data
+    match event.kind
+      case PointerKind.Move then
+        if self.client.moveAsked and not data.dragging then
+          self.client.moveAsked = false
+          data.dragging = true
+          self.steps.start(el, event.x, event.y)
+        end
+        if data.dragging then
+          self.steps.move(el, event.x, event.y)
+        end
+        return false
+      case PointerKind.Up then
+        self.client.moveAsked = false
+        if data.dragging then
+          data.dragging = false
+          self.steps.finish(el, event.x, event.y)
+        end
+        return false
+      case _ then
+        return false
+    end
   end
 end

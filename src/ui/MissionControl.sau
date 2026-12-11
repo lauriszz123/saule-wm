@@ -21,6 +21,7 @@ import shine
 from uikit import *
 from wm import Client, Session
 from Palette import Palette
+from Chrome import Chrome
 from Dock import Dock
 from Wallpaper import Wallpaper
 from WindowPicture import WindowPicture
@@ -309,7 +310,7 @@ class MissionWindow extends View
     if self.client.drawnW <= 0.0 then
       return 0.0
     end
-    return Palette.titleHeight * width / self.client.drawnW
+    return Chrome.bar(self.client) * width / self.client.drawnW
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
