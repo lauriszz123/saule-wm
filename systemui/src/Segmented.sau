@@ -16,7 +16,6 @@
 import shine
 from uikit import *
 from "wmapi" import SystemLook
-from FocusRing import FocusRing
 
 export class Segmented extends View
   -- What each choice is, what it is called, and the one in force.
