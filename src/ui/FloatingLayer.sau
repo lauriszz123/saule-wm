@@ -31,6 +31,12 @@ export class FloatingLayer extends View
   session: Session
 
   -- `number`: the workspace whose windows it has (0: the one on screen).
+  -- What is in it stands where the screen says, in every language: not
+  -- mirrored where the language is written right to left.
+  fn mirrors() -> boolean
+    return false
+  end
+
   fn init(session: Session, number: integer = 0, key: string? = nil)
     self.super(key)
     self.session = session

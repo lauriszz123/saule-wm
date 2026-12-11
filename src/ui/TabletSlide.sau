@@ -31,6 +31,12 @@ export class TabletSlide extends View
   -- Longer than this, and it is not coming: the app in front as it is.
   static patience: float = 0.5
 
+  -- Where windows and the screen's own geometry are: laid out left to
+  -- right in every language, all that is in it.
+  fn keepsDirection() -> boolean
+    return true
+  end
+
   fn init(session: Session, front: Client, key: string? = nil)
     self.super(key)
     self.session = session

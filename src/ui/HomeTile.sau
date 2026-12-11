@@ -80,7 +80,13 @@ export class HomeTile extends View
       local column = ((self.place - 1) % self.columns) as float
       local row = ((self.place - 1) / self.columns) as float
       local a, b = Glide.at("home:" .. self.program.path, self.page, column, row, self.session.homeEditing)
-      x += (a - column) * el.size.width
+      -- The rows run from the right where the language is written right
+      -- to left: a column further along is further left.
+      local along = (a - column) * el.size.width
+      if Locale.rightToLeft() then
+        along = -along
+      end
+      x += along
       y += (b - row) * self.tall
     end
     -- Carried, its place is empty: no cross.

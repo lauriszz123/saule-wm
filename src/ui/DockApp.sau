@@ -443,7 +443,13 @@ export class DockApp extends View
         -- Along the Dock a slot at a time: an icon and the room after it.
         if not lifted then
           local slot = el.size.width + 8.0
-          local steps = Math.floor(dx / slot + 0.5)
+          -- The Dock runs from the right where the language is written
+          -- right to left: dragged left is further along.
+          local along = dx
+          if Locale.rightToLeft() then
+            along = -dx
+          end
+          local steps = Math.floor(along / slot + 0.5)
           local started = (scratch.started as integer?) ?? 1
           session.moveInDock(name, started + steps)
         end

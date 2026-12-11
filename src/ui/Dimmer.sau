@@ -25,6 +25,12 @@ export class Dimmer extends View
   -- nothing can be read, and what is where can still be told.
   static blur: float = 14.0
 
+  -- What is in it stands where the screen says, in every language: not
+  -- mirrored where the language is written right to left.
+  fn mirrors() -> boolean
+    return false
+  end
+
   fn init(session: Session, key: string? = nil)
     self.super(key)
     self.session = session

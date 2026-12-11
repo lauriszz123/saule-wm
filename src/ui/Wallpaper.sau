@@ -78,6 +78,12 @@ export class Wallpaper extends SingleChildView
   static local edges: Canvas? = nil
   static local edgesSize: integer = 256
 
+  -- What is in it stands where the screen says, in every language: not
+  -- mirrored where the language is written right to left.
+  fn mirrors() -> boolean
+    return false
+  end
+
   fn init(child: View? = nil, vignette: boolean = false, frosted: boolean = false, key: string? = nil)
     self.super(child, key)
     self.vignette = vignette

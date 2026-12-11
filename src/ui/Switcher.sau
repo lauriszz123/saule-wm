@@ -139,6 +139,11 @@ export class SwitcherRow extends View
   fn paint(el: Element, x: float, y: float) -> nil
     local wanted = ((self.picked - 1) as float) * self.tile
     local at = (el.data.scratch.at as float?) ?? wanted
+    -- The row runs from the right where the language is written right to
+    -- left, the icons mirrored with it.
+    if Locale.rightToLeft() then
+      at = el.size.width - at - self.tile
+    end
     local side = self.tile - 8.0
     local round = Palette.round(18.0)
     for i = 1, el.childCount() do

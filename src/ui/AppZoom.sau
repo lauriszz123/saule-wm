@@ -36,6 +36,12 @@ export class AppZoom extends View
   -- would wait for it in vain.
   static local arrived: table<integer, boolean> = {}
 
+  -- What is in it stands where the screen says, in every language: not
+  -- mirrored where the language is written right to left.
+  fn mirrors() -> boolean
+    return false
+  end
+
   fn init(session: Session, key: string? = nil)
     self.super(key)
     self.session = session

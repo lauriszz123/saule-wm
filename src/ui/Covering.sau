@@ -12,6 +12,12 @@ export class Covering extends SingleChildView
     self.super(child, key)
   end
 
+  -- What is in it stands where the screen says, in every language: not
+  -- mirrored where the language is written right to left.
+  fn mirrors() -> boolean
+    return false
+  end
+
   fn layout(el: Element, constraints: Constraints) -> Size
     local child: Element? = el.childAt(1)
     if child == nil then

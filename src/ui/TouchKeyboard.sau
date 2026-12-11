@@ -24,6 +24,12 @@ from Palette import Palette
 export class TouchKeyboard extends View
   session: Session
 
+  -- Where windows and the screen's own geometry are: laid out left to
+  -- right in every language, all that is in it.
+  fn keepsDirection() -> boolean
+    return true
+  end
+
   fn init(session: Session, key: string? = nil)
     self.super(key)
     self.session = session

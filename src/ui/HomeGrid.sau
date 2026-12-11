@@ -216,6 +216,11 @@ export class HomeGrid extends View
     local rows = HomeGrid.perPage / columns
     local wide = (width - HomeGrid.side * 2.0) / (columns as float)
     local tall = HomeGrid.cell + HomeGrid.gap
+    -- The rows run from the right where the language is written right to
+    -- left (`Locale.rightToLeft`).
+    if Locale.rightToLeft() then
+      x = width - x
+    end
     local column = Math.clamp(Math.floor((x - HomeGrid.side) / wide), 0, columns - 1)
     local down = y - HomeGrid.top
     local row = Math.clamp(Math.floor(down / tall), 0, rows - 1)
@@ -236,6 +241,9 @@ export class HomeGrid extends View
     local programs = pages[page]
     for i = 1, #programs do
       local column = (i - 1) % columns
+      if Locale.rightToLeft() then
+        column = columns - 1 - column
+      end
       local row = (i - 1) / columns
       local left = HomeGrid.side + (column as float) * wide + (wide - HomeGrid.icon) / 2.0
       local top = HomeGrid.top + (row as float) * tall
@@ -277,7 +285,13 @@ export class HomeGrid extends View
     -- With the room already open, it is that much wider.
     wide += slot * session.dockGap
     local left = (width - wide) / 2.0 + 12.0
-    local at = Math.floor((sx - left) / slot + 0.5) + 1
+    -- The Dock runs from the right where the language is written right to
+    -- left.
+    local along = sx
+    if Locale.rightToLeft() then
+      along = width - sx
+    end
+    local at = Math.floor((along - left) / slot + 0.5) + 1
     return Math.clamp(at, 1, kept + 1)
   end
 
@@ -594,6 +608,12 @@ class PageStrip extends View
 
   -- How quickly it glides to its page.
   static glide: float = 12.0
+
+  -- What is in it stands where the screen says, in every language: not
+  -- mirrored where the language is written right to left.
+  fn mirrors() -> boolean
+    return false
+  end
 
   fn init(pages: table<View>, finger: table<string, any>)
     self.super(nil)

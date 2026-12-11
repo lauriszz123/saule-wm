@@ -45,7 +45,7 @@ export class SpaceSlide extends View
       key: "space" .. tostring(session.current)
     )
     if session.slideFrom == 0 then
-      return ZStack(children: {shown})
+      return ZStack(mirrored: false, children: {shown})
     end
     -- Eased in and out, as a Mac's slide is: slow to start and to stop.
     local p = Math.clamp(session.slideAt, 0.0, 1.0)
@@ -59,7 +59,9 @@ export class SpaceSlide extends View
     local way = session.slideWay
     local gone = -way * wide * e
     local coming = way * wide * (1.0 - e)
-    return ZStack(children: {
+    -- Slid by the screen's own sides, whatever the language: the windows
+    -- in each are mirrored as they are, not their places.
+    return ZStack(mirrored: false, children: {
       Positioned(
         left: gone, top: 0.0, right: -gone, bottom: 0.0,
         child: self.build(session.slideFrom),

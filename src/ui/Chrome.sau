@@ -1,7 +1,8 @@
 -- What stands across a window's top: the window manager's own title bar,
 -- or (unified, as a Mac's toolbar windows) the strip the app draws itself,
 -- its toolbar with the title in it, with only the window's buttons over
--- its leading end.
+-- its leading end (the right, where the language is written right to
+-- left).
 --
 -- An app asks for the strip (`Window.setTitleBar`); it has it under the
 -- themes made for it, Modern and Aqua, and on a tablet, where no window
@@ -11,6 +12,7 @@
 
 import shine
 from wm import Client, Session
+from uikit import Locale
 from Palette import Palette
 
 export class Chrome
@@ -54,12 +56,22 @@ export class Chrome
           reach = Chrome.reach(client)
         end
         local told = "off"
+        -- The buttons stand at the right where the language is written
+        -- right to left, as the rest of the shell is mirrored.
+        local mirrored = Locale.rightToLeft()
         if on then
           told = Chrome.toldOn(reach)
+          if mirrored then
+            told = told .. " mirrored"
+          end
         end
         if told != client.barTold then
           client.barTold = told
-          Compositor.setTitleBar(client.id, on, reach, 0.0)
+          if mirrored then
+            Compositor.setTitleBar(client.id, on, 0.0, reach)
+          else
+            Compositor.setTitleBar(client.id, on, reach, 0.0)
+          end
           session.refresh()
         end
       end

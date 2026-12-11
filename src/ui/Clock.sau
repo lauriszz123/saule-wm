@@ -115,6 +115,9 @@ export class Clock extends View
       Clock.language = language
     end
     Os.setenv("SAULE_LANGUAGE", Clock.language)
+    -- The shell's own layout follows at once: mirrored where the language
+    -- is written right to left (apps as they are opened again).
+    Locale.setLanguage(Clock.language)
   end
 
   -- "14:05", or "2:05 PM".

@@ -19,6 +19,12 @@ export class AppEdge extends View
   -- edge.
   static inset: integer = 2
 
+  -- What is in it stands where the screen says, in every language: not
+  -- mirrored where the language is written right to left.
+  fn mirrors() -> boolean
+    return false
+  end
+
   fn init(client: Client, top: boolean, key: string? = nil)
     self.super(key)
     self.client = client

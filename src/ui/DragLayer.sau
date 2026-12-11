@@ -16,6 +16,12 @@ from "wmapi" import WmAppEvents
 export class DragLayer extends View
   session: Session
 
+  -- What is in it stands where the screen says, in every language: not
+  -- mirrored where the language is written right to left.
+  fn mirrors() -> boolean
+    return false
+  end
+
   fn init(session: Session, key: string? = nil)
     self.super(key)
     self.session = session
