@@ -12,5 +12,3 @@
 -- system's, and comes here.
 
 export from AppBar import *
-export from Sheet import *
-export from Alert import *
