@@ -477,10 +477,10 @@ export class Launcher
     else
       return
     end
-    Launcher.askedFor[id] = nil
-    Launcher.ended[id] = nil
-    Launcher.started[pid] = nil
-    Launcher.numberOf[pid] = nil
+    Table.removeKey(Launcher.askedFor, id)
+    Table.removeKey(Launcher.ended, id)
+    Table.removeKey(Launcher.started, pid)
+    Table.removeKey(Launcher.numberOf, pid)
     Launcher.send("forget\t" .. Launcher.written(id))
   end
 

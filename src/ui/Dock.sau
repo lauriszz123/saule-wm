@@ -76,7 +76,7 @@ export class Dock extends View
     for i = 1, #Dock.lastOpen do
       local program = Dock.lastOpen[i]
       if now[program.path] != true and not session.inDock(String.lower(program.name)) and not Dock.ready() then
-        Dock.slotsSeen[program.path] = nil
+        Table.removeKey(Dock.slotsSeen, program.path)
       elseif now[program.path] != true and not session.inDock(String.lower(program.name)) then
         local already = false
         for left in still do
@@ -125,7 +125,7 @@ export class Dock extends View
       end
     end
     Dock.leaving = still
-    Dock.slotsSeen[path] = nil
+    Table.removeKey(Dock.slotsSeen, path)
   end
 
   -- When it was last set to hide or to stay (`autohide` changed), which
@@ -353,7 +353,7 @@ export class Dock extends View
         Table.insert(items, slot(Dock.app(session, entry.program, place, size), entry.program.path, entry.leaving))
       end
     else
-      Dock.slotsSeen["divider"] = nil
+      Table.removeKey(Dock.slotsSeen, "divider")
     end
 
     -- The room between them in their slots (`DockSlot`), so that one

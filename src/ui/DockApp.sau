@@ -205,7 +205,7 @@ export class DockApp extends View
     end
     DockApp.jumpFrom[name] = Os.clock()
     DockApp.jumpOnce[name] = true
-    DockApp.jumpPhase[name] = nil
+    Table.removeKey(DockApp.jumpPhase, name)
   end
 
   -- The app called `name` (lower case) taken off the Dock, and said,
@@ -239,7 +239,7 @@ export class DockApp extends View
     if DockApp.jumpFrom[name] == nil or DockApp.bouncing[name] == nil or DockApp.jumpOnce[name] != true then
       DockApp.jumpFrom[name] = Os.clock()
       DockApp.jumpOnce[name] = true
-      DockApp.jumpPhase[name] = nil
+      Table.removeKey(DockApp.jumpPhase, name)
       DockApp.dropFrom[name] = 0.0
       DockApp.dropFor[name] = 0.0
       return
@@ -249,19 +249,19 @@ export class DockApp extends View
     local share = 4.0 * phase * (1.0 - phase)
     DockApp.jumpFrom[name] = Os.clock()
     DockApp.jumpOnce[name] = true
-    DockApp.jumpPhase[name] = nil
+    Table.removeKey(DockApp.jumpPhase, name)
     DockApp.dropFrom[name] = share * DockApp.hopHigh
     DockApp.dropFor[name] = 0.09 * Math.sqrt(share)
   end
 
   -- `name`'s jump over: it is back in its place.
   static fn land(name: string) -> nil
-    DockApp.dropFrom[name] = nil
-    DockApp.dropFor[name] = nil
-    DockApp.jumpFrom[name] = nil
-    DockApp.jumpOnce[name] = nil
-    DockApp.jumpPhase[name] = nil
-    DockApp.bouncing[name] = nil
+    Table.removeKey(DockApp.dropFrom, name)
+    Table.removeKey(DockApp.dropFor, name)
+    Table.removeKey(DockApp.jumpFrom, name)
+    Table.removeKey(DockApp.jumpOnce, name)
+    Table.removeKey(DockApp.jumpPhase, name)
+    Table.removeKey(DockApp.bouncing, name)
   end
 
   fn ticks() -> boolean
@@ -316,7 +316,7 @@ export class DockApp extends View
     if since == nil then
       -- Nothing jumping, nothing left in the air.
       if DockApp.bouncing[name] != nil then
-        DockApp.bouncing[name] = nil
+        Table.removeKey(DockApp.bouncing, name)
         el.markNeedsBuild()
       end
     else

@@ -2376,15 +2376,15 @@ export class Session
       say(events!)
     catch e: Error
       Session.log.info("app gone", {pid: pid})
-      self.appEvents[pid] = nil
+      Table.removeKey(self.appEvents, pid)
     end
   end
 
   fn listenTo(pid: integer, events: WmAppEvents) -> nil
     self.appEvents[pid] = events
     -- Said again after it: see `takeOpens`.
-    self.opensIn[pid] = nil
-    self.dropsIn[pid] = nil
+    Table.removeKey(self.opensIn, pid)
+    Table.removeKey(self.dropsIn, pid)
   end
 
   -- The app `pid` opens what it is asked to while it runs.
@@ -4105,7 +4105,7 @@ export class Session
   fn startedAt(name: string) -> float?
     local at: float? = self.starting[String.lower(name)]
     if at != nil and Os.clock() - at! > Session.patience then
-      self.starting[String.lower(name)] = nil
+      Table.removeKey(self.starting, String.lower(name))
       return nil
     end
     return at
@@ -4346,11 +4346,11 @@ export class Session
           Compositor.sendInputTiming(ev.id, Pointer.repeatDelay, Pointer.repeatInterval, Pointer.doubleClick)
           Table.insert(self.clients, client)
           local named = String.lower(self.appName(client))
-          self.starting[named] = nil
+          Table.removeKey(self.starting, named)
           -- Asked for from the Dock as another window: out of its icon.
           local asked: float? = self.anotherAsked[named]
           if asked != nil then
-            self.anotherAsked[named] = nil
+            Table.removeKey(self.anotherAsked, named)
             if Os.clock() - asked! < 10.0 then
               client.outOfIcon = true
               client.dockApp = named

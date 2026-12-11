@@ -100,7 +100,7 @@ export class Workspace
   fn remove(client: Client) -> nil
     Workspace.arrangedAt = Os.clock()
     -- Gone from here, it has no place here to come back to.
-    self.homes[client.id] = nil
+    Table.removeKey(self.homes, client.id)
     local index = self.floatIndex(client)
     if index > 0 then
       Table.remove(self.floating, index)

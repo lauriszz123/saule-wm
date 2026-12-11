@@ -190,7 +190,7 @@ export class GamePad extends View
     end
     for id, _ in owned do
       if seen[id] != true then
-        owned[id] = nil
+        Table.removeKey(owned, id)
       end
     end
     -- What changed, to the game: keys let go of, then keys pressed.
