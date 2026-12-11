@@ -161,27 +161,21 @@ export class TitleBar extends View
     press: Action
   ) -> View
     local size = Palette.buttonSize
-    local button = WindowButton(colour, mark, lit, enabled, press)
+    -- (Each made only where it is used: a view made inside a builder
+    -- block and not given to another is a child of the block's row.)
     -- What it does, said once the pointer rests on it.
     local said = ""
     if enabled then
-      match mark
-        case "close" then said = "Close"
-        case "minimise" then said = "Minimise"
-        case "zoom" then said = "Zoom"
-        case _ then said = ""
-      end
-      if Palette.theme == "slate" and mark == "zoom" then
-        said = "Maximise"
-      end
+      said = WindowButton.name(mark)
     end
     -- Slate's fill the space they are given (`body`).
     if Palette.theme == "slate" then
-      return Tooltip(child: button, message: said, delay: 0.6)
+      return Tooltip(child: WindowButton(colour, mark, lit, enabled, press), message: said, delay: 0.6)
     end
     -- Retro's boxes are pressed where they are drawn, as they were.
     if Palette.theme == "retro" then
-      return Tooltip(child: button.frame(width: size, height: size), message: said, delay: 0.6)
+      local box = WindowButton(colour, mark, lit, enabled, press)
+      return Tooltip(child: box.frame(width: size, height: size), message: said, delay: 0.6)
     end
     local reach = Palette.buttonTarget
     local roomy = WindowButton(colour, mark, lit, enabled, press, dot: size)
