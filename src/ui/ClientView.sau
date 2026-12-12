@@ -372,12 +372,6 @@ export class ClientView extends View
     end
     local reach = Math.max(Math.floor(far * Palette.shadowReach + 0.5), 1)
     Shadow.draw(dark, reach, Palette.radius, drop, x, y, w, h)
-    -- The shadow's rings start at its edge: lowered, the strip between
-    -- the window's foot and it is filled as dark as the edge, the round
-    -- corners matching (its top is under the window).
-    local r = Palette.radius
-    Graphics.setColor(0.0, 0.0, 0.0, dark)
-    Graphics.rectangle("fill", x, y + h - 2.0 * r, w, drop + 2.0 * r, r)
   end
 
   -- An app's window hides what is behind it.

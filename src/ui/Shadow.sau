@@ -1,6 +1,7 @@
 -- A soft shadow round a window: darkest at its rounded edge, fading out
 -- over `spread` pixels, by the square of what is left of the way. Nothing
--- inside the window, which hides that part anyway.
+-- inside the window: where it is clear glass, a shadow under it would show
+-- through as a dark band.
 --
 -- Where there is a graphics chip it is the window manager's own shader,
 -- worked out pixel by pixel over the band round the window: four draws,
@@ -42,7 +43,7 @@ export class Shadow
       return
     end
     if Shadow.ready() then
-      Shadow.shaded(alpha, spread as float, radius, x, y + drop, w, h)
+      Shadow.shaded(alpha, spread as float, radius, x, y + drop, w, h, y)
       return
     end
     -- The rings: pixel `i` out has what the shader gives its middle there.
@@ -52,6 +53,13 @@ export class Shadow
       Table.insert(alphas, alpha * left * left)
     end
     Shadow.inPieces(alphas, radius, drop, x, y, w, h)
+    -- The rings start at the lowered edge: the strip between the window's
+    -- foot and them is filled as dark as the edge, the round corners
+    -- matching (its top is under the window).
+    if drop > 0.0 then
+      Graphics.setColor(0.0, 0.0, 0.0, alpha)
+      Graphics.rectangle("fill", x, y + h - 2.0 * radius, w, drop + 2.0 * radius, radius)
+    end
   end
 
   -- Whether the shader is to be had here: asked of Shine once.
@@ -77,19 +85,25 @@ export class Shadow
 
   -- How much of the colour a pixel gets, from how far outside the
   -- rectangle (`box`: its middle, and half its size) its middle is, with
-  -- `shape` the corners' radius and the spread. `area` is the part of the
-  -- band drawn, which the white pixel is stretched over.
+  -- `shape` the corners' radius and the spread: all of it inside, so that
+  -- a lowered shadow fills the strip under the window's foot. None inside
+  -- the window itself (`hole`, the same rectangle where it is not
+  -- lowered). `area` is the part of the band drawn, which the white pixel
+  -- is stretched over.
   static local fn source() -> string
     return String.join("\n", {
       "uniform vec4 area;",
       "uniform vec4 box;",
       "uniform vec2 shape;",
+      "uniform vec4 hole;",
       "vec4 effect(vec4 colour, sampler2D image, vec2 uv, vec2 pixel) {",
       "    vec2 p = area.xy + uv * area.zw;",
       "    vec2 q = abs(p - box.xy) - (box.zw - shape.x);",
       "    float outside = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - shape.x;",
       "    float left = clamp(1.0 - (outside - 0.5) / shape.y, 0.0, 1.0);",
-      "    return vec4(colour.rgb, colour.a * left * left * clamp(outside + 0.5, 0.0, 1.0));",
+      "    vec2 h = abs(p - hole.xy) - (hole.zw - shape.x);",
+      "    float beyond = length(max(h, 0.0)) + min(max(h.x, h.y), 0.0) - shape.x;",
+      "    return vec4(colour.rgb, colour.a * left * left * clamp(beyond + 0.5, 0.0, 1.0));",
       "}",
     })
   end
@@ -105,12 +119,14 @@ export class Shadow
     x: float,
     y: float,
     w: float,
-    h: float
+    h: float,
+    windowTop: float
   ) -> nil
     local shader = Shadow.shader!
     local blank = Shadow.blank!
     local r = Math.min(radius, Math.min(w, h) / 2.0)
     shader.send("box", x + w / 2.0, y + h / 2.0, w / 2.0, h / 2.0)
+    shader.send("hole", x + w / 2.0, windowTop + h / 2.0, w / 2.0, h / 2.0)
     shader.send("shape", r, spread)
 
     local x0 = Math.floor(x - spread) as float
@@ -118,7 +134,9 @@ export class Shadow
     local x1 = Math.ceil(x + w + spread) as float
     local y1 = Math.ceil(y + h + spread) as float
     local top = Math.min(Math.ceil(y + r) as float + 1.0, y1)
-    local bottom = Math.max(Math.floor(y + h - r) as float - 1.0, top)
+    -- From above the window's foot: the strip under it, down to the
+    -- lowered shadow's, is drawn too.
+    local bottom = Math.max(Math.floor(Math.min(y, windowTop) + h - r) as float - 1.0, top)
     local left = Math.min(Math.ceil(x) as float + 1.0, x1)
     local right = Math.max(Math.floor(x + w) as float - 1.0, left)
 
