@@ -99,7 +99,16 @@ export class Clock extends View
   -- The language's code, told to apps as they start (`SAULE_LANGUAGE`).
   static language: string = "en"
 
-  static fn configure(dateFormat: string, firstWeekday: string, language: string = "en") -> nil
+  -- How temperatures are given, "celsius" or "fahrenheit", told to apps
+  -- as they start (`SAULE_TEMPERATURE`).
+  static temperature: string = "celsius"
+
+  static fn configure(
+    dateFormat: string,
+    firstWeekday: string,
+    language: string = "en",
+    temperature: string = "celsius"
+  ) -> nil
     Clock.dateFormat = "dmy"
     if dateFormat == "mdy" or dateFormat == "ymd" then
       Clock.dateFormat = dateFormat
@@ -110,6 +119,11 @@ export class Clock extends View
     end
     Os.setenv("SAULE_DATE_FORMAT", Clock.dateFormat)
     Os.setenv("SAULE_FIRST_WEEKDAY", Clock.firstWeekday)
+    Clock.temperature = "celsius"
+    if temperature == "fahrenheit" then
+      Clock.temperature = "fahrenheit"
+    end
+    Os.setenv("SAULE_TEMPERATURE", Clock.temperature)
     Clock.language = "en"
     if language != "" then
       Clock.language = language

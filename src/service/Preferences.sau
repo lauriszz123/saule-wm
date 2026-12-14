@@ -177,6 +177,7 @@ export class Preferences
       "linuxApps = " .. tostring(options.linuxApps),
       "dateFormat = " .. options.dateFormat,
       "firstWeekday = " .. options.firstWeekday,
+      "temperature = " .. options.temperature,
       "language = " .. options.language,
       "doNotDisturb = " .. tostring(options.doNotDisturb),
       "rotationLock = " .. tostring(options.rotationLock),
@@ -365,6 +366,8 @@ export class Preferences
         options.dateFormat = value
       case "firstWeekday" then
         options.firstWeekday = value
+      case "temperature" then
+        options.temperature = value
       case "language" then
         options.language = value
       case "doNotDisturb" then

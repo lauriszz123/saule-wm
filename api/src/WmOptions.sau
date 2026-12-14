@@ -228,6 +228,11 @@ export class WmOptions
   dateFormat: string = "dmy"
   firstWeekday: string = "monday"
 
+  -- How temperatures are given: "celsius" or "fahrenheit". Apps opened
+  -- after a change are told it (`SAULE_TEMPERATURE`, uikit's
+  -- `Locale.fahrenheit`).
+  temperature: string = "celsius"
+
   -- The language, as a code: "en", "ar", "he", "fa", "ur". Apps opened
   -- after a change are told it (`SAULE_LANGUAGE`), and one written right
   -- to left lays them out mirrored (uikit's `Locale.rightToLeft`).

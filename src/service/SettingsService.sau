@@ -221,6 +221,7 @@ export class SettingsService implements WmSettings
     end
     options.dateFormat = Clock.dateFormat
     options.firstWeekday = Clock.firstWeekday
+    options.temperature = Clock.temperature
     options.language = Clock.language
     options.doNotDisturb = Session.doNotDisturb
     options.rotationLock = Rotation.locked
@@ -383,7 +384,7 @@ export class SettingsService implements WmSettings
       self.session.dockRaised = false
       self.session.refresh()
     end
-    Clock.configure(options.dateFormat, options.firstWeekday, options.language)
+    Clock.configure(options.dateFormat, options.firstWeekday, options.language, options.temperature)
     Session.doNotDisturb = options.doNotDisturb
     Rotation.locked = options.rotationLock
     Session.noticeTime = Math.clamp(options.noticeSeconds, 2, 30) as float
