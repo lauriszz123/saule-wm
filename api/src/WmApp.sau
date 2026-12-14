@@ -25,6 +25,10 @@ export class WmApp
   -- whether the connection there now has been told of it.
   static local events: AppEvents? = nil
   static local told: boolean = false
+  -- The menus last given, given again to a window manager newly talked
+  -- to: one restarted, or a test's `FakeWm`. An app that gives its
+  -- menus once keeps them.
+  static local lastMenus: table<BarMenu>? = nil
 
   static local fn connected() -> WmLink?
     if WmApp.wm == nil and not WmApp.given then
@@ -44,6 +48,9 @@ export class WmApp
     WmApp.wm = link
     WmApp.given = link != nil
     WmApp.told = false
+    if link != nil and WmApp.lastMenus != nil then
+      WmApp.listening()
+    end
   end
 
   -- The window manager, told where to say things back; nil where there
@@ -70,6 +77,9 @@ export class WmApp
         if WmApp.events!.drops != nil then
           wm!.takeDrops()
         end
+        if WmApp.lastMenus != nil then
+          wm!.setMenus(WmApp.lastMenus!)
+        end
         WmApp.told = true
       catch e: Error
         WmApp.wm = nil
@@ -86,6 +96,7 @@ export class WmApp
   static fn menus(menus: table<BarMenu>, chosen: fn(string) -> nil) -> nil
     local wm = WmApp.listening()
     WmApp.events!.chosen = chosen
+    WmApp.lastMenus = menus
     if wm == nil then
       return
     end
