@@ -145,8 +145,8 @@ export class Client
   -- blurred, through the app's see-through pixels.
   glass: table<table<integer>> = {}
   -- The shadow it was last drawn with (`ClientView.windowShadow`): -1
-  -- none, 0 a tiled window's, 1 a floating one's, 2 the one with the
-  -- keyboard. A picture of it as it opens or goes has it drawn under it.
+  -- none, 0 a tiled window's, 1 a floating one's, 2 the floating one
+  -- with the keyboard, 3 the tiled one with it. A picture of it as it opens or goes has it drawn under it.
   shadowKind: integer = -1
 
   -- Its app's strip pressed and dragged where none of its controls is:

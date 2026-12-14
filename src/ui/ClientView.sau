@@ -190,8 +190,11 @@ export class ClientView extends View
         self.client.shadowKind = -1
       else
         self.client.shadowKind = 0
+        if self.focused then
+          self.client.shadowKind = 3
+        end
         if not (ClientView.picturing and glassy) then
-          ClientView.shadow(x, y, w, h)
+          ClientView.shadow(x, y, w, h, self.focused)
         end
       end
     end
@@ -337,41 +340,45 @@ export class ClientView extends View
     Graphics.drawRounded(image, x, y, r, w, h)
   end
 
-  -- A soft shadow just outside the window: rings that get fainter going
-  -- out. Two pixels, so it fits in the gap between windows.
-  static fn shadow(x: float, y: float, w: float, h: float) -> nil
+  -- A soft shadow just outside the window, the same on every side:
+  -- rings that get fainter going out. Two pixels, so it fits in the gap
+  -- between windows; darker round the one with the keyboard.
+  static fn shadow(x: float, y: float, w: float, h: float, focused: boolean = false) -> nil
     if not Palette.shadows or Palette.theme == "retro" then
       return
     end
     local reach = Math.max(Math.floor(2.0 * Palette.shadowReach + 0.5), 1)
-    Shadow.draw(Palette.shadow, reach, Palette.radius, 0.0, x, y, w, h)
+    local dark = Palette.shadow
+    if focused then
+      dark = Math.min(Palette.shadow * 2.0, 0.6)
+    end
+    Shadow.draw(dark, reach, Palette.radius, 0.0, x, y, w, h)
   end
 
   -- A window's shadow of `kind` (`Client.shadowKind`) round the window at
   -- (`x`, `y`), `w` by `h`.
   static fn windowShadow(kind: integer, x: float, y: float, w: float, h: float) -> nil
-    if kind == 0 then
-      ClientView.shadow(x, y, w, h)
+    if kind == 0 or kind == 3 then
+      ClientView.shadow(x, y, w, h, kind == 3)
     elseif kind > 0 then
       ClientView.floatShadow(x, y, w, h, kind == 2)
     end
   end
 
-  -- A floating window's shadow, deeper on the one with the keyboard.
+  -- A floating window's shadow, the same on every side of it: wider and
+  -- darker round the one with the keyboard, which stands over the rest.
   static fn floatShadow(x: float, y: float, w: float, h: float, focused: boolean) -> nil
     if not Palette.shadows or Palette.theme == "retro" then
       return
     end
     local far = 12.0
     local dark = Palette.floatShadow * 0.6
-    local drop = 3.0
     if focused then
       far = 24.0
       dark = Palette.floatShadow * 1.2
-      drop = 8.0
     end
     local reach = Math.max(Math.floor(far * Palette.shadowReach + 0.5), 1)
-    Shadow.draw(dark, reach, Palette.radius, drop, x, y, w, h)
+    Shadow.draw(dark, reach, Palette.radius, 0.0, x, y, w, h)
   end
 
   -- An app's window hides what is behind it.

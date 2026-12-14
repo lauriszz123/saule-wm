@@ -422,10 +422,9 @@ export class FloatingWindow extends View
     end
   end
 
-  -- A soft shadow round the window, a little lower than it, as light from
-  -- above would cast: rings that get fainter going out (see `Shadow`).
-  -- The window with the keyboard casts a deeper one, as a Mac's does: it
-  -- stands over the rest.
+  -- A soft shadow round the window, the same on every side: rings that
+  -- get fainter going out (see `Shadow`). The window with the keyboard
+  -- has a wider, darker one: it stands over the rest.
   static fn shadow(x: float, y: float, w: float, h: float, focused: boolean = false) -> nil
     ClientView.floatShadow(x, y, w, h, focused)
   end
