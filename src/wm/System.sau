@@ -998,7 +998,7 @@ export class System
   -- Play to the output `id` (`SoundCard.id`) from now on: what is
   -- playing goes on there.
   static fn setOutput(id: string) -> nil
-    if String.find(id, "[^%w:]") == nil then
+    if String.match(id, "[^%w:]") == nil then
       System.ask("output " .. id)
     end
   end
