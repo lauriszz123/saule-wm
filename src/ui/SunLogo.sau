@@ -17,12 +17,23 @@ export class SunLogo extends View
     return constraints.biggest()
   end
 
+  -- Over glass, with the shadow the text beside it has
+  -- (`TextStyle.castShadow`).
   fn paint(el: Element, x: float, y: float) -> nil
     local s = Math.min(el.size.width, el.size.height)
     local cx = x + el.size.width / 2.0
     local cy = y + el.size.height / 2.0
+    if TextStyle.shadowFor(self.colour) > 0.0 then
+      TextStyle.castShadow(self.colour, fn(dx: float, dy: float, colour: Color)
+        SunLogo.sun(cx + dx, cy + dy, s, colour)
+      end)
+    end
+    SunLogo.sun(cx, cy, s, self.colour)
+  end
 
-    self.colour.apply()
+  -- The sun round (`cx`, `cy`), `s` across, in `colour`.
+  static fn sun(cx: float, cy: float, s: float, colour: Color) -> nil
+    colour.apply()
     Graphics.circle("fill", cx, cy, s * 0.22)
 
     -- The rays: short strokes pointing out, clear of the disc.

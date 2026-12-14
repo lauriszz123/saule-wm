@@ -31,6 +31,9 @@ export class StatusGlyph extends View
   kind: string
   level: integer
   colour: Color
+  -- While its shadow is drawn (`paint`): the shadow's colour, which every
+  -- part of it is drawn in.
+  shading: Color? = nil
 
   -- How much of the colour's own opacity what is not there keeps.
   static thin: float = 0.30
@@ -89,7 +92,20 @@ export class StatusGlyph extends View
     el.markNeedsPaint()
   end
 
+  -- Over glass, with the shadow the text beside it has
+  -- (`TextStyle.castShadow`).
   fn paint(el: Element, x: float, y: float) -> nil
+    if TextStyle.shadowFor(self.colour) > 0.0 then
+      TextStyle.castShadow(self.colour, fn(dx: float, dy: float, colour: Color)
+        self.shading = colour
+        self.drawn(el, x + dx, y + dy)
+      end)
+      self.shading = nil
+    end
+    self.drawn(el, x, y)
+  end
+
+  local fn drawn(el: Element, x: float, y: float) -> nil
     local w = el.size.width
     local h = el.size.height
     match self.kind
@@ -119,7 +135,7 @@ export class StatusGlyph extends View
 
   -- The colour, whole or thinned.
   local fn ink(there: boolean) -> nil
-    local c = self.colour
+    local c = self.shading ?? self.colour
     if there then
       Graphics.setColor(c.r, c.g, c.b, c.a)
     else
@@ -301,6 +317,9 @@ export class StatusGlyph extends View
     local g = Palette.green
     local k = Math.clamp(green, 0.0, 1.0)
     Graphics.setColor(c.r + (g.r - c.r) * k, c.g + (g.g - c.g) * k, c.b + (g.b - c.b) * k, c.a)
+    if self.shading != nil then
+      self.shading!.apply()
+    end
     if share > 0.0 then
       Graphics.rectangle(
         "fill",
@@ -313,7 +332,8 @@ export class StatusGlyph extends View
       )
     end
 
-    if charging then
+    -- The bolt lies inside the cell, where its shadow falls already.
+    if charging and self.shading == nil then
       -- A bolt, cut out of the cell in the bar's own dark.
       local cx = left + bw / 2.0
       local cy = top + bh / 2.0
