@@ -96,6 +96,7 @@ export class AppIcon extends View
       case "web" then Color(0.18, 0.47, 0.92)
       case "app store" then Color(0.10, 0.55, 0.98)
       case "gamemaker" then Color(0.86, 0.34, 0.30)
+      case "weather" then Color(0.22, 0.55, 0.95)
       case _ then AppIcon.tint(name)
     end
   end
@@ -215,6 +216,7 @@ export class AppIcon extends View
       case "calendar" then AppIcon.calendar(left, top, s)
       case "web" then AppIcon.web(left, top, s)
       case "app store" then AppIcon.appStore(left, top, s)
+      case "weather" then AppIcon.weather(left, top, s)
       case _ then AppIcon.letter(name, left, top, s)
     end
   end
@@ -374,6 +376,17 @@ export class AppIcon extends View
     Graphics.line(cx, cy, cx + s * 0.06, cy + s * 0.24)
     Graphics.circle("fill", cx, cy, s * 0.035)
     Graphics.setLineWidth(1.0)
+  end
+
+  -- A yellow sun, half behind a white cloud.
+  static fn weather(x: float, y: float, s: float) -> nil
+    Graphics.setColor(1.0, 0.82, 0.20)
+    Graphics.circle("fill", x + s * 0.40, y + s * 0.40, s * 0.17)
+    Graphics.setColor(1.0, 1.0, 1.0)
+    Graphics.rectangle("fill", x + s * 0.24, y + s * 0.52, s * 0.54, s * 0.18, s * 0.09)
+    Graphics.circle("fill", x + s * 0.38, y + s * 0.55, s * 0.11)
+    Graphics.circle("fill", x + s * 0.54, y + s * 0.50, s * 0.15)
+    Graphics.circle("fill", x + s * 0.68, y + s * 0.58, s * 0.10)
   end
 
   -- Four keys: plus, minus, times, equals.
