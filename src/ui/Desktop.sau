@@ -276,7 +276,11 @@ export class Desktop extends View
     Looper.dispatch(0)
 
     match self.session.poll()
-      case Changed.Windows then el.markNeedsBuild()
+      case Changed.Windows then
+        if #self.session.why == 0 then
+          self.session.because("poll")
+        end
+        el.markNeedsBuild()
       case _ then nil
     end
     -- A window with a new picture has its own box drawn again.
@@ -422,7 +426,11 @@ export class Desktop extends View
     local session = self.session
     -- What this build is for, for the flight recorder; and none yet for
     -- the next.
+    -- None noted: built for what is above it, not by its own tick.
     session.builtFor = session.why
+    if #session.why == 0 then
+      session.builtFor = {"from above"}
+    end
     session.why = {}
     if session.tablet() != Dock.forFingers then
       Dock.fit(session.tablet())

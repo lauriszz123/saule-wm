@@ -1603,6 +1603,7 @@ export class Session
   end
 
   fn focus(client: Client?) -> nil
+    local before = self.focusShape()
     if client != nil then
       -- An app chosen, on a tablet, is the app in front: beside one
       -- waiting for Split View, if one is.
@@ -1611,7 +1612,30 @@ export class Session
       workspace.focused = client
       workspace.raise(client!)
     end
-    self.sync()
+    -- A window given the keyboard it has already (each tap in an app)
+    -- changes nothing shown: the screen is not built anew for it.
+    self.sync(self.focusShape() != before)
+  end
+
+  -- What giving a window the keyboard can change on the screen, in a
+  -- line: compared before and after (`focus`).
+  local fn focusShape() -> string
+    local id = fn(client: Client?) -> string
+      if client == nil then
+        return "-"
+      end
+      return tostring(client!.id)
+    end
+    local workspace = self.workspace()
+    local top: Client? = nil
+    if #workspace.floating > 0 then
+      top = workspace.floating[#workspace.floating]
+    end
+    local parts: table<string> = {
+      id(workspace.focused), id(self.focused), id(top), id(self.splitLeft), id(self.splitRight),
+      id(self.splitPending), tostring(self.home), tostring(self.zoomHome), tostring(#self.flipOrder),
+    }
+    return String.join(" ", parts)
   end
 
   -- Settings is (or no longer is) showing a new shortcut's keys, in the
@@ -4663,7 +4687,8 @@ export class Session
 
   -- After a change: who has the keyboard now, and redraw. Resize mode
   -- ends with no window left to resize.
-  local fn sync() -> nil
+  local fn sync(shown: boolean = true) -> nil
+    local was = self.focused
     self.focused = self.workspace().focused
     -- The window that had the keyboard and hasn't now is told, whatever
     -- took it away (minimised, another workspace shown): a window never
@@ -4686,7 +4711,9 @@ export class Session
     if not self.recordingKeys() then
       self.recordingFor = 0
     end
-    self.note("sync")
+    if shown or self.focused != was then
+      self.note("sync")
+    end
   end
 
   local fn remove(id: integer) -> nil
