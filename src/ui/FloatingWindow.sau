@@ -467,10 +467,19 @@ class MoveArea extends View
     local data = el.data
     match event.kind
       case PointerKind.Move then
+        -- Only while the button is held: the app's word can come after it
+        -- was let go (a short drag), and a move begun then had the window
+        -- follow the pointer, in the closed hand, until the next click.
+        local held = PointerEvent.primaryHeld
         if self.client.moveAsked and not data.dragging then
           self.client.moveAsked = false
-          data.dragging = true
-          self.steps.start(el, event.x, event.y)
+          if held then
+            data.dragging = true
+            self.steps.start(el, event.x, event.y)
+          end
+        elseif data.dragging and not held then
+          data.dragging = false
+          self.steps.finish(el, event.x, event.y)
         end
         if data.dragging then
           self.steps.move(el, event.x, event.y)
