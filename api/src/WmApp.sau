@@ -10,12 +10,15 @@
 from uikit import AppLoop
 from WmService import WmService
 from WmSettings import WmSettings
+from WmLink import WmLink, RemoteWm
 from WmAppEvents import WmAppEvents
 from BarMenu import BarMenu
 from KeyActions import KeyActions
 
 export class WmApp
-  static local wm: WmSettings? = nil
+  static local wm: WmLink? = nil
+  -- Set by `talkTo`: the window manager is that, and none is looked for.
+  static local given: boolean = false
 
   -- What the window manager says back (its menus' items chosen, its
   -- notifications answered), once something has asked for it; and
@@ -23,10 +26,10 @@ export class WmApp
   static local events: AppEvents? = nil
   static local told: boolean = false
 
-  static local fn connected() -> WmSettings?
-    if WmApp.wm == nil then
+  static local fn connected() -> WmLink?
+    if WmApp.wm == nil and not WmApp.given then
       try
-        WmApp.wm = WmSettings.connect(WmService.name)
+        WmApp.wm = RemoteWm(WmSettings.connect(WmService.name))
       catch e: Error
         WmApp.wm = nil
       end
@@ -35,9 +38,17 @@ export class WmApp
     return WmApp.wm
   end
 
+  -- Talk to `link` in place of the window manager (a test's `FakeWm`),
+  -- or with nil, to the window manager again.
+  static fn talkTo(link: WmLink?) -> nil
+    WmApp.wm = link
+    WmApp.given = link != nil
+    WmApp.told = false
+  end
+
   -- The window manager, told where to say things back; nil where there
   -- is none. The calls back are answered between the app's frames.
-  static local fn listening() -> WmSettings?
+  static local fn listening() -> WmLink?
     if WmApp.events == nil then
       WmApp.events = AppEvents()
       AppLoop.watch(fn() -> boolean

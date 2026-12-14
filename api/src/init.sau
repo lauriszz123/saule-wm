@@ -38,6 +38,8 @@ export from WmAppEvents import *
 export from FoundFile import *
 export from SearchAgent import *
 export from WmSettings import *
+export from WmLink import *
+export from FakeWm import *
 export from WmApp import *
 export from SystemLook import *
 export from FontFamily import *

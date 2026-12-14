@@ -271,6 +271,31 @@ The same service starts apps for other apps (`launch`): the file browser
 asks for the editor with the file to open, or a terminal with the folder
 to start in, and the window manager starts it as the launcher would.
 
+## Testing an app without the window manager
+
+An app's tests (`saule test`, uikit's `Tester`) run with no window manager.
+`FakeWm.install()` puts a fake in its place for `WmApp`: it keeps what the
+app says (its menus, `describe`, minimum size, notifications and asks,
+apps started, files dragged out) and says back what a person would do
+there:
+
+```saule
+local wm = FakeWm.install()
+local t = Tester(WeatherWindow(Weather()))
+expect(wm.item("Places", "Remove Place").enabled).toBeFalse()
+wm.choose("View", "Refresh")
+t.settle()
+FakeWm.remove()
+```
+
+`choose(menu, item)` picks a menu item by the titles shown, and fails the
+test for one that cannot be chosen; `answer(title, action, reply?)`
+answers a notification; `open(arguments)` and `drop(paths, x, y)` are
+the app asked for again and files dropped on it. What it says back
+reaches the app at once; a `Tester` shows what that changed once it has
+let the app settle. `WmApp` reaches the window manager through `WmLink`,
+the few calls it makes, which is what the fake stands in for.
+
 ## The bar's right end
 
 Before the clock, as on a Mac: the keyboard layout where more than one

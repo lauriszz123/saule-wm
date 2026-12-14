@@ -1,0 +1,275 @@
+-- A window manager for an app's tests (`saule test`, uikit's `Tester`): it
+-- keeps what the app says to it through `WmApp`, and says back what a
+-- person would do with it there, a menu item chosen or a notification
+-- answered.
+--
+--   local wm = FakeWm.install()
+--   local t = Tester(Editor())
+--   wm.choose("File", "Save")
+--   t.settle()
+--   expect(wm.notices[1]!.title).toBe("Saved")
+--   FakeWm.remove()
+--
+-- What it says back reaches the app at once, as the window manager's
+-- calls do between frames; a `Tester` shows what that changed once it
+-- has let the app settle.
+
+from WmApp import WmApp
+from WmLink import WmLink
+from WmAppEvents import WmAppEvents
+from BarMenu import BarMenu, BarMenuItem
+
+-- A notification the app showed (`WmApp.notify`) or asked with
+-- (`WmApp.ask`): its buttons and reply field, for an ask.
+export class FakeNotice
+  id: integer = 0
+  title: string = ""
+  body: string = ""
+  actions: table<string> = {}
+  reply: string = ""
+  asked: boolean = false
+
+  fn init()
+  end
+end
+
+-- An app the app started (`WmApp.launch`), with what it was given.
+export class FakeLaunch
+  name: string
+  arguments: table<string>
+
+  fn init(name: string, arguments: table<string>)
+    self.name = name
+    self.arguments = arguments
+  end
+end
+
+export class FakeWm implements WmLink
+  -- What the app said about itself (`WmApp.describe`).
+  name: string = ""
+  version: string = ""
+  about: string = ""
+  settings: boolean = false
+
+  -- Its menus as last given, and the smallest its windows may be.
+  menus: table<BarMenu> = {}
+  minimumWidth: float = 0.0
+  minimumHeight: float = 0.0
+
+  -- What it showed, started, dragged out and asked, in order.
+  notices: table<FakeNotice> = {}
+  launched: table<FakeLaunch> = {}
+  dragged: table<string> = {}
+  driveRequests: table<string> = {}
+  screenshotToolsShown: integer = 0
+
+  -- What it plays (`WmApp.playing`): "playing", "paused" or "".
+  playingTitle: string = ""
+  playingArtist: string = ""
+  playingState: string = ""
+
+  -- What the fake answers: whether an app asked for starts
+  -- (`WmApp.launch`), and what every app plays (`WmApp.nowPlaying`).
+  launches: boolean = true
+  playingEverywhere: table<string> = {}
+
+  -- Whether the app takes files opened in it and dropped on it.
+  opens: boolean = false
+  drops: boolean = false
+
+  local events: WmAppEvents? = nil
+
+  fn init()
+  end
+
+  -- A fake in place of the window manager, from now on.
+  static fn install() -> FakeWm
+    local fake = FakeWm()
+    WmApp.talkTo(fake)
+    return fake
+  end
+
+  -- The window manager in its place again: none, under a test.
+  static fn remove() -> nil
+    WmApp.talkTo(nil)
+  end
+
+  -- ------------------------------------------------------------------
+  -- Said back, as a person would
+  -- ------------------------------------------------------------------
+
+  -- The item titled `item` of the menu titled `menu`, as the app last
+  -- gave it; fails the test when there is none.
+  fn item(menu: string, item: string) -> BarMenuItem
+    for each in self.menus do
+      if each.title == menu then
+        for one in each.items do
+          if one.title == item then
+            return one
+          end
+        end
+        throw Error("the " .. menu .. " menu has no \"" .. item .. "\": " .. FakeWm.titles(each))
+      end
+    end
+    throw Error("the app gave no " .. menu .. " menu; it gave " .. self.menuTitles())
+  end
+
+  -- Choose `item` from the menu `menu` in the bar. An item that cannot
+  -- be chosen (faint) fails the test, as it could not be clicked.
+  fn choose(menu: string, item: string) -> nil
+    local found = self.item(menu, item)
+    if not found.enabled then
+      throw Error(menu .. " › " .. item .. " cannot be chosen now")
+    end
+    self.told().menuChosen(found.id)
+  end
+
+  -- Answer the last notification titled `title` with the button
+  -- `action`, or with "reply" and `reply` typed, or "" for a click on
+  -- it, or "dismissed".
+  fn answer(title: string, action: string, reply: string = "") -> nil
+    local i = #self.notices
+    while i >= 1 do
+      local notice = self.notices[i]!
+      if notice.title == title and notice.asked then
+        self.told().noticeAnswered(notice.id, action, reply)
+        return
+      end
+      i = i - 1
+    end
+    throw Error("the app asked nothing titled \"" .. title .. "\"")
+  end
+
+  -- The app asked for again with `arguments`, as on a tablet.
+  fn open(arguments: table<string>) -> nil
+    if not self.opens then
+      throw Error("the app does not take opens (`WmApp.onOpen`)")
+    end
+    self.told().opened(arguments)
+  end
+
+  -- Files dropped on the app's window at (`x`, `y`), in its points.
+  fn drop(paths: table<string>, x: float = 0.0, y: float = 0.0) -> nil
+    if not self.drops then
+      throw Error("the app does not take drops (`WmApp.onDrop`)")
+    end
+    self.told().dropped(paths, x, y)
+  end
+
+  -- A media key pressed for what the app plays.
+  fn pressMediaKey(button: string) -> nil
+    self.told().mediaPressed(button)
+  end
+
+  local fn told() -> WmAppEvents
+    local events = self.events
+    if events == nil then
+      throw Error("the app has not listened to the window manager (`WmApp.menus`, `onOpen`, `ask`…)")
+    end
+    return events!
+  end
+
+  local fn menuTitles() -> string
+    local titles: table<string> = {}
+    for each in self.menus do
+      Table.insert(titles, each.title)
+    end
+    if #titles == 0 then
+      return "none"
+    end
+    return Table.concat(titles, ", ")
+  end
+
+  static local fn titles(menu: BarMenu) -> string
+    local titles: table<string> = {}
+    for one in menu.items do
+      if one.id != "" then
+        Table.insert(titles, one.title)
+      end
+    end
+    return Table.concat(titles, ", ")
+  end
+
+  -- ------------------------------------------------------------------
+  -- What the app says (`WmLink`)
+  -- ------------------------------------------------------------------
+
+  fn listen(events: WmAppEvents)
+    self.events = events
+  end
+
+  fn takeOpens()
+    self.opens = true
+  end
+
+  fn takeDrops()
+    self.drops = true
+  end
+
+  fn setMenus(menus: table<BarMenu>)
+    self.menus = menus
+  end
+
+  fn setMinimumSize(width: float, height: float)
+    self.minimumWidth = width
+    self.minimumHeight = height
+  end
+
+  fn startDrag(paths: table<string>, label: string)
+    self.dragged = paths
+  end
+
+  fn launch(name: string, arguments: table<string>) -> boolean
+    Table.insert(self.launched, FakeLaunch(name, arguments))
+    return self.launches
+  end
+
+  fn ask(title: string, body: string, actions: table<string>, reply: string) -> integer
+    local notice = FakeNotice()
+    notice.id = #self.notices + 1
+    notice.title = title
+    notice.body = body
+    notice.actions = actions
+    notice.reply = reply
+    notice.asked = true
+    Table.insert(self.notices, notice)
+    return notice.id
+  end
+
+  fn describeApp(name: string, version: string, about: string, settings: boolean)
+    self.name = name
+    self.version = version
+    self.about = about
+    self.settings = settings
+  end
+
+  fn screenshotTools()
+    self.screenshotToolsShown = self.screenshotToolsShown + 1
+  end
+
+  fn driveRequest(request: string) -> boolean
+    Table.insert(self.driveRequests, request)
+    return true
+  end
+
+  fn setPlaying(title: string, artist: string, state: string, previous: boolean, next: boolean)
+    self.playingTitle = title
+    self.playingArtist = artist
+    self.playingState = state
+  end
+
+  fn nowPlaying() -> table<string>
+    return self.playingEverywhere
+  end
+
+  fn pressMedia(source: string, button: string)
+  end
+
+  fn notify(title: string, body: string)
+    local notice = FakeNotice()
+    notice.id = #self.notices + 1
+    notice.title = title
+    notice.body = body
+    Table.insert(self.notices, notice)
+  end
+end

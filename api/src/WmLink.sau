@@ -1,0 +1,94 @@
+-- The calls `WmApp` makes of the window manager, and nothing more: what
+-- stands between an app and the window manager, so that a test can put a
+-- `FakeWm` there in its place.
+
+from WmSettings import WmSettings
+from WmAppEvents import WmAppEvents
+from BarMenu import BarMenu
+
+export interface WmLink
+  fn listen(events: WmAppEvents)
+  fn takeOpens()
+  fn takeDrops()
+  fn setMenus(menus: table<BarMenu>)
+  fn setMinimumSize(width: float, height: float)
+  fn startDrag(paths: table<string>, label: string)
+  fn launch(name: string, arguments: table<string>) -> boolean
+  fn ask(title: string, body: string, actions: table<string>, reply: string) -> integer
+  fn describeApp(name: string, version: string, about: string, settings: boolean)
+  fn screenshotTools()
+  fn driveRequest(request: string) -> boolean
+  fn setPlaying(title: string, artist: string, state: string, previous: boolean, next: boolean)
+  fn nowPlaying() -> table<string>
+  fn pressMedia(source: string, button: string)
+  fn notify(title: string, body: string)
+end
+
+-- The window manager itself, over its settings service (`WmSettings`).
+export class RemoteWm implements WmLink
+  local wm: WmSettings
+
+  fn init(wm: WmSettings)
+    self.wm = wm
+  end
+
+  fn listen(events: WmAppEvents)
+    self.wm.listen(events)
+  end
+
+  fn takeOpens()
+    self.wm.takeOpens()
+  end
+
+  fn takeDrops()
+    self.wm.takeDrops()
+  end
+
+  fn setMenus(menus: table<BarMenu>)
+    self.wm.setMenus(menus)
+  end
+
+  fn setMinimumSize(width: float, height: float)
+    self.wm.setMinimumSize(width, height)
+  end
+
+  fn startDrag(paths: table<string>, label: string)
+    self.wm.startDrag(paths, label)
+  end
+
+  fn launch(name: string, arguments: table<string>) -> boolean
+    return self.wm.launch(name, arguments)
+  end
+
+  fn ask(title: string, body: string, actions: table<string>, reply: string) -> integer
+    return self.wm.ask(title, body, actions, reply)
+  end
+
+  fn describeApp(name: string, version: string, about: string, settings: boolean)
+    self.wm.describeApp(name, version, about, settings)
+  end
+
+  fn screenshotTools()
+    self.wm.screenshotTools()
+  end
+
+  fn driveRequest(request: string) -> boolean
+    return self.wm.driveRequest(request)
+  end
+
+  fn setPlaying(title: string, artist: string, state: string, previous: boolean, next: boolean)
+    self.wm.setPlaying(title, artist, state, previous, next)
+  end
+
+  fn nowPlaying() -> table<string>
+    return self.wm.nowPlaying()
+  end
+
+  fn pressMedia(source: string, button: string)
+    self.wm.pressMedia(source, button)
+  end
+
+  fn notify(title: string, body: string)
+    self.wm.notify(title, body)
+  end
+end
