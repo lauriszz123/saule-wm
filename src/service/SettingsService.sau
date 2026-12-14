@@ -594,6 +594,14 @@ export class SettingsService implements WmSettings
     info.version = System.version
     info.updateState = System.updateState
     info.updateDetail = System.updateDetail
+    info.onlineState = System.onlineState
+    info.onlineDetail = System.onlineDetail
+    info.latestVersion = System.latestVersion
+    info.latestSize = System.latestSize
+    info.latestNotes = System.latestNotes
+    info.downloaded = System.downloaded
+    info.downloadSize = System.downloadSize
+    info.updateChecked = System.updateChecked
     info.packagesState = System.packagesState
     info.packagesDetail = System.packagesDetail
     info.packagesChecked = System.packagesChecked
@@ -754,6 +762,15 @@ export class SettingsService implements WmSettings
   fn installUpdate(path: string)
     System.installUpdate(path)
     SettingsService.log.info("update asked for", {file: path})
+  end
+
+  fn checkUpdate()
+    System.checkUpdate()
+  end
+
+  fn downloadUpdate()
+    System.downloadUpdate()
+    SettingsService.log.info("update download asked for", {version: System.latestVersion})
   end
 
   fn checkPackages()

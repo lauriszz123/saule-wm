@@ -60,6 +60,21 @@ export class MachineInfo
   updateState: string = "idle"
   updateDetail: string = ""
 
+  -- Updates over the internet: "idle", "checking", "current" (none
+  -- newer), "available", "downloading" or "failed", with what went
+  -- wrong; the newest version, its size in bytes and what is new in it
+  -- (Markdown); how much of it has downloaded, of how much; and when it
+  -- was last looked for (Unix seconds, 0 for never). Once downloaded it
+  -- installs as one from a file does (`updateState`).
+  onlineState: string = "idle"
+  onlineDetail: string = ""
+  latestVersion: string = ""
+  latestSize: integer = 0
+  latestNotes: string = ""
+  downloaded: integer = 0
+  downloadSize: integer = 0
+  updateChecked: integer = 0
+
   -- The programs installed, kept up to date from the internet: looking
   -- for newer versions or installing them ("idle", "checking",
   -- "installing" or "failed", with what went wrong), when it last

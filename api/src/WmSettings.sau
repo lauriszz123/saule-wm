@@ -94,6 +94,12 @@ export extern interface WmSettings
   -- anything is written; how it goes is `MachineInfo.updateState`.
   fn installUpdate(path: string)
 
+  -- Look on the internet for a newer version of the system, and
+  -- download and install the one found. How it goes is
+  -- `MachineInfo.onlineState`.
+  fn checkUpdate()
+  fn downloadUpdate()
+
   -- Look on the internet for newer versions of the programs installed;
   -- and install those of them named in `names`. How it goes is
   -- `MachineInfo.packagesState`, what was found `packageUpdates`.

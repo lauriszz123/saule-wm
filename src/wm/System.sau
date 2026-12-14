@@ -277,6 +277,18 @@ export class System
   static reportName: string = ""
   static updateState: string = "idle"
   static updateDetail: string = ""
+  -- Updates over the internet (saule-linux's `system/src/update.rs`):
+  -- "idle", "checking", "current", "available", "downloading" or
+  -- "failed", with why; the newest release, its size and notes; how
+  -- far its download is; when it was last looked for (Unix seconds).
+  static onlineState: string = "idle"
+  static onlineDetail: string = ""
+  static latestVersion: string = ""
+  static latestSize: integer = 0
+  static latestNotes: string = ""
+  static downloaded: integer = 0
+  static downloadSize: integer = 0
+  static updateChecked: integer = 0
 
   -- The programs installed (pkg's packages), kept up to date: see
   -- saule-linux's `system/src/packages.rs`.
@@ -424,6 +436,7 @@ export class System
       if System.updateState == "" then
         System.updateState = "idle"
       end
+      System.takeOnline(update, folder)
       System.takePackages(System.read(folder .. "/packages"))
       local apps = System.read(folder .. "/apps")
       System.takeApps(apps)
@@ -536,6 +549,32 @@ export class System
       end
     end
     return ""
+  end
+
+  -- Updates over the internet, from the `update` status and the newest
+  -- release's notes beside it.
+  static local fn takeOnline(update: string, folder: string) -> nil
+    local online = System.value(update, "online")
+    local space = String.indexOf(online, " ")
+    System.onlineState = online
+    System.onlineDetail = ""
+    if space != nil then
+      System.onlineState = String.sub(online, 1, space! - 1)
+      System.onlineDetail = String.sub(online, space! + 1)
+    end
+    if System.onlineState == "" then
+      System.onlineState = "idle"
+    end
+    local latest = System.value(update, "latest")
+    if latest != System.latestVersion then
+      System.latestNotes = String.trim(System.read(folder .. "/update-notes"))
+    end
+    System.latestVersion = latest
+    System.latestSize = Machine.whole(System.value(update, "size"))
+    local progress = String.split(System.value(update, "progress"), " ")
+    System.downloaded = Machine.whole(progress[1] ?? "")
+    System.downloadSize = Machine.whole(progress[2] ?? "")
+    System.updateChecked = Machine.whole(System.value(update, "checked"))
   end
 
   static local fn takePower(text: string) -> nil
@@ -1036,6 +1075,20 @@ export class System
     if not String.contains(path, "\n") then
       System.updateState = "installing"
       System.ask("update " .. path)
+    end
+  end
+
+  -- Look on the internet for a newer version of the system.
+  static fn checkUpdate() -> nil
+    System.onlineState = "checking"
+    System.ask("update check")
+  end
+
+  -- Download the newer version found, and install it.
+  static fn downloadUpdate() -> nil
+    if System.onlineState == "available" then
+      System.onlineState = "downloading"
+      System.ask("update download")
     end
   end
 
