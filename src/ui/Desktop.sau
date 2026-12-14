@@ -432,6 +432,10 @@ export class Desktop extends View
       session.builtFor = {"from above"}
     end
     session.why = {}
+    -- What changed before this build is in it: a change noted after the
+    -- tick's `poll` but before the build no longer builds the next frame
+    -- anew for nothing.
+    session.changed = false
     if session.tablet() != Dock.forFingers then
       Dock.fit(session.tablet())
     end
