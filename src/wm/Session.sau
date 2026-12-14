@@ -2789,9 +2789,8 @@ export class Session
     self.shooting = mode
     self.launching = false
     self.appsOpen = false
-    self.menuOpen = false
-    self.appMenuOpen = false
-    self.dockMenu = ""
+    -- A menu open stays, as a Mac's does: the part of the screen chosen
+    -- may be the menu itself.
     self.panel = ""
     self.sync()
   end

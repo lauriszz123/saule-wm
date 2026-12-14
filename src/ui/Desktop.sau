@@ -657,6 +657,20 @@ export class Desktop extends View
       return true
     end
 
+    -- Choosing what to take a picture of: Escape puts it away, and Space
+    -- goes between a part of the screen and a window. Before a menu's
+    -- keys: a menu open stays open while it is chosen.
+    if session.shooting != "" and not session.locked and session.confirming == "" then
+      if e.key == "escape" then
+        session.cancelShot()
+      elseif e.key == "space" and session.shooting == "area" then
+        session.startShot("window")
+      elseif e.key == "space" and session.shooting == "window" then
+        session.startShot("area")
+      end
+      return true
+    end
+
     -- The lock screen, a question or the system menu has the keyboard.
     -- A menu open: the arrows go through it and along the bar, Return
     -- picks (`MenuKeys`).
@@ -675,18 +689,6 @@ export class Desktop extends View
     end
     if session.locked or session.confirming != "" or session.menuOpen then
       return Desktop.overlayKey(session, e)
-    end
-    -- Choosing what to take a picture of: Escape puts it away, and Space
-    -- goes between a part of the screen and a window.
-    if session.shooting != "" then
-      if e.key == "escape" then
-        session.cancelShot()
-      elseif e.key == "space" and session.shooting == "area" then
-        session.startShot("window")
-      elseif e.key == "space" and session.shooting == "window" then
-        session.startShot("area")
-      end
-      return true
     end
 
     -- So has the app's menu, an app's Dock menu, and the card about an
@@ -857,8 +859,8 @@ export class Desktop extends View
   end
 
   -- A screenshot's shortcut, taken; false when `e` is none. They work
-  -- with a menu open too, as a Mac's: the whole screen with the menu in
-  -- it, or the menu put away to choose a part or a window.
+  -- with a menu open too, as a Mac's: the menu stays, and is in the
+  -- picture.
   static fn shotKey(session: Session, e: KeyEvent) -> boolean
     if Keys.pressed(e, Keymap.screenshotScreen) then
       session.screenshot()
