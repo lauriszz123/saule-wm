@@ -602,6 +602,11 @@ export class SettingsService implements WmSettings
     info.downloaded = System.downloaded
     info.downloadSize = System.downloadSize
     info.updateChecked = System.updateChecked
+    info.reports = System.reports
+    info.reportName = System.reportName
+    info.reportSent = System.reportSent
+    info.reportMaking = System.reportMaking
+    info.reportAt = System.reportAt
     info.packagesState = System.packagesState
     info.packagesDetail = System.packagesDetail
     info.packagesChecked = System.packagesChecked

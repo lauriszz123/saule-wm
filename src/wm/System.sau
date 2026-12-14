@@ -279,6 +279,10 @@ export class System
   -- `system/src/send.rs`): the report's number when it was, "off" when
   -- the machine has no key to send with, "failed WHY" when it could not.
   static reportSent: string = ""
+  -- Whether a report is being made now, and when the last was done
+  -- (Unix seconds, 0 for none since the system started).
+  static reportMaking: boolean = false
+  static reportAt: integer = 0
   static updateState: string = "idle"
   static updateDetail: string = ""
   -- Updates over the internet (saule-linux's `system/src/update.rs`):
@@ -431,6 +435,8 @@ export class System
       System.reports = Machine.whole(written[1] ?? "")
       System.reportName = written[2] ?? ""
       System.reportSent = System.value(reportText, "sent")
+      System.reportMaking = System.value(reportText, "making") == "yes"
+      System.reportAt = Machine.whole(System.value(reportText, "at"))
       local state = System.value(update, "state")
       local space = String.indexOf(state, " ")
       System.updateState = state
@@ -1073,6 +1079,7 @@ export class System
   static fn saveReport(notes: string) -> nil
     -- The flight recorder's lines first, for the report to take in.
     Flight.write(true)
+    System.reportMaking = true
     System.ask("report " .. String.replace(notes, "\n", " "))
   end
 

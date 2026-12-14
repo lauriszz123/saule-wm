@@ -75,6 +75,17 @@ export class MachineInfo
   downloadSize: integer = 0
   updateChecked: integer = 0
 
+  -- System reports: how many were made since the system started, the
+  -- last one's file name on the USB drive ("none": there was none),
+  -- whether it was sent over the internet (its number when it was,
+  -- "off" with no key to send with, "failed WHY"), whether one is being
+  -- made now, and when the last was done (Unix seconds, 0 for none).
+  reports: integer = 0
+  reportName: string = ""
+  reportSent: string = ""
+  reportMaking: boolean = false
+  reportAt: integer = 0
+
   -- The programs installed, kept up to date from the internet: looking
   -- for newer versions or installing them ("idle", "checking",
   -- "installing" or "failed", with what went wrong), when it last
