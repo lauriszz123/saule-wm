@@ -22,6 +22,10 @@ export class Palette
   static vignette: float = 0.55
   static text: Color = Color(1.0, 1.0, 1.0)
   static dimText: Color = Color(1.0, 1.0, 1.0, 0.78)
+  -- An item that can't be used now (a menu's): a grey, not text seen
+  -- through, so that over glass it keeps the shadow text has there and
+  -- still reads, plainly dimmed.
+  static offText: Color = Color(0.72, 0.72, 0.73)
   static accent: Color = Color(0.48, 0.64, 0.97)
 
   -- Nothing at all: for a background or border a view must not draw.
@@ -299,6 +303,7 @@ export class Palette
     if dark then
       Palette.text = Color(1.0, 1.0, 1.0)
       Palette.dimText = Color(1.0, 1.0, 1.0, 0.78)
+      Palette.offText = Color(0.72, 0.72, 0.73)
       Palette.workspace = Color(1.0, 1.0, 1.0, 0.16)
       Palette.outline = Color(1.0, 1.0, 1.0, 0.22)
       Palette.launcherOutline = Color(1.0, 1.0, 1.0, 0.16)
@@ -317,6 +322,7 @@ export class Palette
     else
       Palette.text = Color(0.08, 0.08, 0.10)
       Palette.dimText = Color(0.0, 0.0, 0.0, 0.62)
+      Palette.offText = Color(0.50, 0.50, 0.52)
       Palette.workspace = Color(0.0, 0.0, 0.0, 0.12)
       Palette.outline = Color(0.0, 0.0, 0.0, 0.22)
       Palette.launcherOutline = Color(0.0, 0.0, 0.0, 0.14)
@@ -338,6 +344,7 @@ export class Palette
     -- as text, so that they stand out from glass and from windows.
     if SystemLook.increaseContrast then
       Palette.dimText = Palette.dimText.withAlpha(0.92)
+      Palette.offText = Palette.offText.lerp(Palette.text, 0.35)
       Palette.titleText = Palette.titleText.withAlpha(1.0)
       Palette.outline = Palette.outline.withAlpha(0.5)
       Palette.launcherOutline = Palette.launcherOutline.withAlpha(0.45)

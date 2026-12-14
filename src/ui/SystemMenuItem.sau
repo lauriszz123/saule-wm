@@ -64,7 +64,7 @@ export class SystemMenuItem extends View
     local text = Palette.text
     local hint = Palette.dimText
     if not self.enabled then
-      text = Palette.dimText.withAlpha(0.35)
+      text = Palette.offText
       hint = text
     end
     local fill: Color? = nil
