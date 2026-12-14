@@ -250,10 +250,18 @@ export class Desktop extends View
     -- go to.
     local reports = bag.reports as integer?
     if reports != nil and System.reports > reports! then
-      if System.reportName == "none" then
+      local sent = System.reportSent == tostring(System.reports)
+      if sent and System.reportName == "none" then
+        self.session.notify("System Report Sent", "The system report was sent for review.")
+      elseif sent then
+        self.session.notify("System Report Sent", System.reportName .. " was sent for review and saved to the USB drive.")
+      elseif System.reportName == "none" then
         self.session.notify("No USB Drive Found", "Connect a USB drive to save the system report.")
       else
         self.session.notify("System Report Saved", System.reportName .. " was saved to the USB drive.")
+      end
+      if String.starts(System.reportSent, "failed ") then
+        self.session.notify("System Report Not Sent", String.sub(System.reportSent, 8))
       end
     end
     bag.reports = System.reports

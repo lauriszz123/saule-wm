@@ -275,6 +275,10 @@ export class System
   -- system started, and the last one's file name ("none": no drive).
   static reports: integer = 0
   static reportName: string = ""
+  -- Whether it was sent over the internet too (saule-linux's
+  -- `system/src/send.rs`): the report's number when it was, "off" when
+  -- the machine has no key to send with, "failed WHY" when it could not.
+  static reportSent: string = ""
   static updateState: string = "idle"
   static updateDetail: string = ""
   -- Updates over the internet (saule-linux's `system/src/update.rs`):
@@ -422,9 +426,11 @@ export class System
       System.takeBluetooth(bluetooth)
       System.takeDisks(disks)
       System.version = System.value(update, "version")
-      local written = String.split(System.value(System.read(folder .. "/report"), "written"), " ")
+      local reportText = System.read(folder .. "/report")
+      local written = String.split(System.value(reportText, "written"), " ")
       System.reports = Machine.whole(written[1] ?? "")
       System.reportName = written[2] ?? ""
+      System.reportSent = System.value(reportText, "sent")
       local state = System.value(update, "state")
       local space = String.indexOf(state, " ")
       System.updateState = state
