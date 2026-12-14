@@ -661,7 +661,11 @@ export class Desktop extends View
     -- A menu open: the arrows go through it and along the bar, Return
     -- picks (`MenuKeys`).
     local menuShown = session.menuOpen or session.appMenuOpen or session.dockMenu != ""
-    if menuShown and not session.locked and session.confirming == "" and MenuKeys.key(session, e) then
+    local menuKeys = menuShown and not session.locked and session.confirming == ""
+    if menuKeys and Desktop.shotKey(session, e) then
+      return true
+    end
+    if menuKeys and MenuKeys.key(session, e) then
       return true
     end
     -- The Dock with the keyboard (`DockKeys`): the arrows along it,
@@ -852,6 +856,24 @@ export class Desktop extends View
     return true
   end
 
+  -- A screenshot's shortcut, taken; false when `e` is none. They work
+  -- with a menu open too, as a Mac's: the whole screen with the menu in
+  -- it, or the menu put away to choose a part or a window.
+  static fn shotKey(session: Session, e: KeyEvent) -> boolean
+    if Keys.pressed(e, Keymap.screenshotScreen) then
+      session.screenshot()
+    elseif Keys.pressed(e, Keymap.screenshotArea) then
+      session.startShot("area")
+    elseif Keys.pressed(e, Keymap.screenshotTools) then
+      session.startShot("tools")
+    elseif Keys.pressed(e, Keymap.screenshot) then
+      session.screenshot()
+    else
+      return false
+    end
+    return true
+  end
+
   static fn command(session: Session, e: KeyEvent) -> boolean
     if Keys.pressed(e, Keymap.launcher) then
       session.toggleLauncher()
@@ -875,14 +897,8 @@ export class Desktop extends View
       session.minimise()
     elseif Keys.pressed(e, Keymap.windowed) then
       session.toggleWindowed()
-    elseif Keys.pressed(e, Keymap.screenshotScreen) then
-      session.screenshot()
-    elseif Keys.pressed(e, Keymap.screenshotArea) then
-      session.startShot("area")
-    elseif Keys.pressed(e, Keymap.screenshotTools) then
-      session.startShot("tools")
-    elseif Keys.pressed(e, Keymap.screenshot) then
-      session.screenshot()
+    elseif Desktop.shotKey(session, e) then
+      return true
     elseif Keys.pressed(e, Keymap.report) then
       session.saveReport()
     elseif Keys.pressed(e, Keymap.close) then
