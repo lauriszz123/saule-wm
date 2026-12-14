@@ -159,6 +159,7 @@ export class Desktop extends View
       local shape = System.shape()
       if shape != ((el.data.scratch.shape as string?) ?? "") then
         el.data.scratch.shape = shape
+        self.session.because("system")
         el.markNeedsBuild()
       end
     end
@@ -177,6 +178,7 @@ export class Desktop extends View
     local size = tostring(sw) .. "x" .. tostring(sh)
     if size != ((el.data.scratch.size as string?) ?? "") then
       el.data.scratch.size = size
+      self.session.because("size")
       el.markNeedsBuild()
     end
     -- A tablet turned in the hand: the screen with it (`Rotation`).
@@ -187,17 +189,20 @@ export class Desktop extends View
       if Turning.step(self.session, dt) or turned then
         -- What the chip read, for a report to say which way it is mounted.
         Flight.note("sensor", "turned to " .. tostring(Rotation.turns) .. " reading " .. Rotation.said)
+        self.session.because("turn")
         el.markNeedsBuild()
       end
     end
     -- A window coming to fill the screen or leaving it (`Filling`).
     if Filling.step(self.session, dt) then
+      self.session.because("filling")
       el.markNeedsBuild()
     end
     Desktop.opening(self.session)
     -- Left alone, the screen dims and then locks (uikit's `Activity`
     -- says for how long nothing was pressed or moved).
     if self.session.leftAlone(Activity.idle()) then
+      self.session.because("leftAlone")
       el.markNeedsBuild()
     end
     -- Dimming comes and goes over a moment (the `Dimmer` draws itself
@@ -415,6 +420,10 @@ export class Desktop extends View
 
   fn body(context: BuildContext) -> View
     local session = self.session
+    -- What this build is for, for the flight recorder; and none yet for
+    -- the next.
+    session.builtFor = session.why
+    session.why = {}
     if session.tablet() != Dock.forFingers then
       Dock.fit(session.tablet())
     end

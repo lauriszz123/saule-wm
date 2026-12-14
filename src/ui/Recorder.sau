@@ -138,6 +138,16 @@ export class Recorder
     -- The views that asked to be built anew: what the build was for.
     if #BuildOwner.rebuilt > 0 then
       line = line .. "; built " .. String.join(", ", BuildOwner.rebuilt)
+      -- The whole screen: what for (`Session.why`).
+      local session = Recorder.session
+      if session != nil and Table.contains(BuildOwner.rebuilt, "Desktop") then
+        local reasons = session!.builtFor
+        if #reasons == 0 then
+          line = line .. " for nothing noted"
+        else
+          line = line .. " for " .. String.join(", ", reasons)
+        end
+      end
     end
     return line
   end

@@ -39,13 +39,13 @@ export class DockKeys
     end
     session.closeDockMenu()
     DockKeys.at = 1
-    session.changed = true
+    session.note("dockKeys")
   end
 
   static fn stop(session: Session) -> nil
     if DockKeys.at != 0 then
       DockKeys.at = 0
-      session.changed = true
+      session.note("dockKeys")
     end
   end
 
@@ -81,7 +81,7 @@ export class DockKeys
           return false
         end
         DockKeys.at = Math.clamp(DockKeys.at + along, 1, DockKeys.count)
-        session.changed = true
+        session.note("dockKeys")
         return true
     end
   end

@@ -89,7 +89,7 @@ export class TouchInput
     OnScreen.letGoOfModifiers()
     session.keyboardAsked = true
     session.keyboardAway = false
-    session.changed = true
+    session.note("touchInput")
   end
 
   -- Whether the on-screen keyboard is shown: on a tablet, under an app
@@ -155,7 +155,7 @@ export class TouchInput
       if client != nil then
         client!.padAway = false
       end
-      session.changed = true
+      session.note("touchInput")
     end
   end
 
@@ -168,6 +168,6 @@ export class TouchInput
     session.keyboardAsked = false
     session.keyboardAway = true
     OnScreen.letGoOfModifiers()
-    session.changed = true
+    session.note("touchInput")
   end
 end

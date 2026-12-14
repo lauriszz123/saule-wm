@@ -103,7 +103,7 @@ export class MenuKeys
       end
       if MenuKeys.usable[at]! then
         MenuKeys.at = at
-        session.changed = true
+        session.note("menuKeys")
         return
       end
     end

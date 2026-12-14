@@ -451,6 +451,11 @@ export class Session
 
   -- Something the screen shows changed, apart from the apps' pixels.
   changed: boolean
+  -- What asked for the screen to be built anew since it last was, and
+  -- what the last build was for: the flight recorder says it with each
+  -- slow frame ("built Desktop for glass, zoomArrived").
+  why: table<string> = {}
+  builtFor: table<string> = {}
 
   -- The windows on the workspace shown that have a new picture since
   -- `takeFramed` was last asked, by id.
@@ -615,7 +620,7 @@ export class Session
   fn goHome() -> nil
     self.home = true
     self.searching = false
-    self.changed = true
+    self.note("goHome")
     self.dropDock()
   end
 
@@ -791,7 +796,7 @@ export class Session
     self.zoomName = ""
     self.zoomClient = 0
     self.zoomHome = false
-    self.changed = true
+    self.note("zoomEnded")
   end
 
   -- A window chosen or come while an app zooms open: the one it shows.
@@ -875,7 +880,7 @@ export class Session
     end
     self.dropDock()
     if self.searching or self.paneMenu != 0 then
-      self.changed = true
+      self.note("openSwitcher")
     end
     self.switcherOpen = true
     self.switcherHomeward = false
@@ -895,7 +900,7 @@ export class Session
       self.switcherFresh = true
       self.switcherHomeward = false
       if self.paneMenu != 0 then
-        self.changed = true
+        self.note("pullSwitcher")
       end
       self.paneMenu = 0
     end
@@ -1195,7 +1200,7 @@ export class Session
 
   fn cancelSplit() -> nil
     self.splitPending = nil
-    self.changed = true
+    self.note("cancelSplit")
   end
 
   -- An app was chosen or opened: if one waits for Split View, the two go
@@ -1289,7 +1294,7 @@ export class Session
   fn hideSlideOver(hidden: boolean) -> nil
     self.slideOverHidden = hidden
     self.paneMenu = 0
-    self.changed = true
+    self.note("hideSlideOver")
   end
 
   -- Where the line in Split View is being dragged to, as the left app's
@@ -1298,7 +1303,7 @@ export class Session
 
   fn previewSplit(share: float) -> nil
     self.splitPreview = share
-    self.changed = true
+    self.note("previewSplit")
   end
 
   fn closeSlideOver() -> nil
@@ -1310,7 +1315,7 @@ export class Session
   -- kept to the steps an iPad has (a third, a half, two thirds).
   fn resizeSplit(share: float) -> nil
     self.splitShare = Math.clamp(share, 0.25, 0.75)
-    self.changed = true
+    self.note("resizeSplit")
   end
 
   -- The app in front on a tablet: the focused one, but for one in Slide
@@ -1352,14 +1357,14 @@ export class Session
     self.searching = true
     self.searchText = ""
     self.keyboardAway = false
-    self.changed = true
+    self.note("openSearch")
   end
 
   fn closeSearch() -> nil
     self.searching = false
     self.searchHeld = false
     self.searchText = ""
-    self.changed = true
+    self.note("closeSearch")
   end
 
   -- The finger on the home screen has pulled the search `reveal` of the
@@ -1368,7 +1373,7 @@ export class Session
   -- put over it); after it, the search draws itself (`SearchLayer`).
   fn pullSearch(reveal: float) -> nil
     if not self.searchShown() then
-      self.changed = true
+      self.note("pullSearch")
     end
     self.searchHeld = true
     self.searchReveal = Math.clamp(reveal, 0.0, 1.0)
@@ -1389,7 +1394,7 @@ export class Session
 
   fn typeSearch(text: string) -> nil
     self.searchText = self.searchText .. text
-    self.changed = true
+    self.note("typeSearch")
   end
 
   -- The last character typed taken back: a whole UTF-8 character, not
@@ -1405,7 +1410,7 @@ export class Session
       end
     end
     self.searchText = String.sub(text, 1, cut)
-    self.changed = true
+    self.note("eraseSearch")
   end
 
   -- What the search finds for what is typed.
@@ -3564,7 +3569,7 @@ export class Session
   fn lockLifted() -> nil
     if self.needsPassword() then
       self.lockPage = "passcode"
-      self.changed = true
+      self.note("lockLifted")
     else
       self.letIn()
     end
@@ -3585,25 +3590,25 @@ export class Session
     end
     self.password = self.password .. digit
     self.wrong = false
-    self.changed = true
+    self.note("typeDigit")
   end
 
   fn releasePad() -> nil
     self.padDown = ""
-    self.changed = true
+    self.note("releasePad")
   end
 
   fn eraseDigit() -> nil
     if #self.password > 0 then
       self.password = String.sub(self.password, 1, #self.password - 1)
-      self.changed = true
+      self.note("eraseDigit")
     end
   end
 
   fn toggleLetters() -> nil
     self.lockLetters = not self.lockLetters
     self.password = ""
-    self.changed = true
+    self.note("toggleLetters")
   end
 
   fn lock() -> nil
@@ -4219,7 +4224,7 @@ export class Session
       self.switcherHomeward = false
     end
     self.home = false
-    self.changed = true
+    self.note("bringBack")
     self.reveal(client)
   end
 
@@ -4333,7 +4338,7 @@ export class Session
   fn slid() -> nil
     self.slideFrom = 0
     self.slideAt = 0.0
-    self.changed = true
+    self.note("slid")
   end
 
   -- Put workspace `number` on screen.
@@ -4404,6 +4409,26 @@ export class Session
   -- new frames arrived from windows on screen.
   -- The windows with a new picture since this was last asked (see
   -- `poll`), and none from now on.
+  -- Something the screen shows changed, `reason` saying what.
+  fn note(reason: string) -> nil
+    self.changed = true
+    self.because(reason)
+  end
+
+  -- Why the screen is to be built anew, noted once.
+  fn because(reason: string) -> nil
+    if not Table.contains(self.why, reason) then
+      Table.insert(self.why, reason)
+    end
+  end
+
+  -- `Changed.Windows`, for `reason`: a window event the screen is built
+  -- anew for.
+  fn windows(reason: string) -> Changed
+    self.because(reason)
+    return Changed.Windows
+  end
+
   fn takeFramed() -> table<integer>
     local framed = self.framed
     self.framed = {}
@@ -4503,7 +4528,7 @@ export class Session
           self.paired(client)
           self.zoomArrived(client)
           self.sync()
-          changed = Changed.Windows
+          changed = self.windows("opened")
 
         case WindowEventKind.Closed then
           local client = self.find(ev.id)
@@ -4519,14 +4544,14 @@ export class Session
               self.sync()
             end
           end
-          changed = Changed.Windows
+          changed = self.windows("closed")
 
         case WindowEventKind.Title then
           local client = self.find(ev.id)
           if client != nil then
             Session.log.debug("window renamed", {id: ev.id, title: ev.title})
             client!.title = ev.title
-            changed = Changed.Windows
+            changed = self.windows("title")
           end
 
         case WindowEventKind.TextInput then
@@ -4539,7 +4564,7 @@ export class Session
             if client!.textTouched then
               self.keyboardAway = false
             end
-            changed = Changed.Windows
+            changed = self.windows("textinput")
           end
 
         case WindowEventKind.Fullscreen then
@@ -4562,14 +4587,14 @@ export class Session
             if now then
               client!.fullscreen = ev.fullscreen
             end
-            changed = Changed.Windows
+            changed = self.windows("fullscreen")
           end
 
         case WindowEventKind.TitleBar then
           local client = self.find(ev.id)
           if client != nil and client!.barWanted != ev.barHeight then
             client!.barWanted = ev.barHeight
-            changed = Changed.Windows
+            changed = self.windows("titlebar")
           end
 
         case WindowEventKind.Move then
@@ -4579,10 +4604,19 @@ export class Session
           end
 
         case WindowEventKind.Glass then
+          -- Read only as the window is drawn (`ClientView`,
+          -- `WindowMotion`): drawn again, not the screen built anew. An
+          -- app reports its glass as it lays itself out, on every frame
+          -- of its first moments and of its own animations.
           local client = self.find(ev.id)
           if client != nil then
             client!.glass = Compositor.glass(ev.id)
-            changed = Changed.Windows
+            if changed == Changed.Nothing then
+              changed = Changed.Pixels
+            end
+            if not Table.contains(self.framed, ev.id) then
+              Table.insert(self.framed, ev.id)
+            end
           end
 
         case WindowEventKind.TitleAction then
@@ -4652,7 +4686,7 @@ export class Session
     if not self.recordingKeys() then
       self.recordingFor = 0
     end
-    self.changed = true
+    self.note("sync")
   end
 
   local fn remove(id: integer) -> nil
