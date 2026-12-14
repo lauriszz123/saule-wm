@@ -3,7 +3,7 @@
 -- computer with a keyboard and a pointer. As the window manager decides it:
 -- `SAULE_FORM` where that is set, else the system's own reading of the
 -- machine (saule-linux's system/src/form.rs, in `/run/saule/system/form`
--- or `SAULE_SYSTEM`). Read once; a machine does not change form.
+-- or `SAULE_SYSTEM`).
 
 export class DeviceForm
   static local known: string? = nil
@@ -12,16 +12,20 @@ export class DeviceForm
   -- what an app keeps its controls above.
   static homeBar: float = 24.0
 
-  -- "tablet", "phone" or "laptop".
+  -- "tablet", "phone" or "laptop". `SAULE_FORM` is read each time it is
+  -- asked (a test sets it for the device it lays an app out on: uikit's
+  -- `Device`); the system's reading, once.
   static fn current() -> string
-    if DeviceForm.known != nil then
-      return DeviceForm.known!
+    local form = Os.getenv("SAULE_FORM") ?? ""
+    if form == "" then
+      if DeviceForm.known == nil then
+        DeviceForm.known = DeviceForm.read()
+      end
+      form = DeviceForm.known!
     end
-    local form = Os.getenv("SAULE_FORM") ?? DeviceForm.read()
     if form != "tablet" and form != "phone" then
       form = "laptop"
     end
-    DeviceForm.known = form
     return form
   end
 
