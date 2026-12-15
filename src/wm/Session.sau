@@ -1016,6 +1016,7 @@ export class Session
         self.setSlideOver(nil)
       end
       client.quitAsked = true
+      client.quitAt = Timer.getTime()
       self.close(client)
     end
     self.sync()
@@ -2672,9 +2673,27 @@ export class Session
   -- is drawn into a picture (the ui's `WindowMotion`); then it is taken
   -- out, and the picture fades away where it was. And pictures that have
   -- faded are let go of.
+  -- How long an app swiped away in the switcher has to go. One still
+  -- there after it is asking something first (a document not saved):
+  -- it comes back in front, its question there to be answered.
+  static quitWait: float = 1.5
+
   fn leavingDue() -> nil
     local now = Os.clock()
     local changed = false
+    local frameTime = Timer.getTime()
+    for client in self.clients do
+      if client.quitAsked and not client.leaving and frameTime - client.quitAt > Session.quitWait then
+        client.quitAsked = false
+        Flight.note("gesture", String.format("#%d still open %.1f s after it was asked to quit: brought back", client.id, frameTime - client.quitAt))
+        if self.switcherShown() then
+          self.switchTo(client)
+        else
+          self.reveal(client)
+        end
+        changed = true
+      end
+    end
     for i = #self.clients, 1, -1 do
       local client = self.clients[i]
       if client.minimising and (client.snapshot != nil or now - client.leftAt > 0.25) then

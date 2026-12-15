@@ -167,6 +167,7 @@ export class Client
   -- Swiped away in the app switcher, its app asked to quit: gone from
   -- the switcher at once, though the app may take a while to go.
   quitAsked: boolean = false
+  quitAt: float = 0.0
 
   -- Being minimised: on screen one more frame, for the picture of it
   -- that goes down into the Dock (see `Session.leavingDue`).

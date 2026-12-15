@@ -1,0 +1,75 @@
+import shine
+from uikit import *
+from wm import Session, Client
+from support.Tablet import Pad, app, closeApp
+
+-- An app swiped away in the app switcher quits; one that stays open to
+-- ask something first (a document not saved) comes back in front, its
+-- question there to be answered.
+
+describe "An app swiped away in the switcher" do
+  before do
+    Pad.fresh()
+  end
+
+  after do
+    Pad.done()
+  end
+
+  test "is gone from the switcher at once" do
+    local session = Pad.session!
+    local editor = app(session, 7, "Editor")
+    session.home = false
+    session.focus(editor)
+    session.openSwitcher()
+    Pad.t!.pump(2)
+    session.quitGroup({editor})
+    Pad.t!.pump()
+    expect(#session.windowsInUse()).toBe(0)
+  end
+
+  test "that quits stays gone" do
+    local session = Pad.session!
+    local editor = app(session, 7, "Editor")
+    session.home = false
+    session.focus(editor)
+    session.openSwitcher()
+    Pad.t!.pump(2)
+    session.quitGroup({editor})
+    Pad.t!.pump()
+    closeApp(session, editor)
+    Pad.t!.wait(Session.quitWait + 0.5)
+    expect(session.find(7)).toBeNil()
+    expect(session.focused).toBeNil()
+  end
+
+  test "that stays open to ask comes back in front" do
+    local session = Pad.session!
+    local settings = app(session, 8, "Settings")
+    local editor = app(session, 7, "Editor")
+    session.home = false
+    session.focus(editor)
+    session.openSwitcher()
+    Pad.t!.pump(2)
+    session.quitGroup({editor})
+    Pad.t!.pump()
+    Pad.t!.wait(Session.quitWait + 0.5)
+    expect(#session.windowsInUse()).toBe(2)
+    expect(session.focused!.id).toBe(7)
+    expect(session.home).toBeFalse()
+    expect(session.switcherShown()).toBeFalse()
+  end
+
+  test "the last one, that stays open to ask, comes back from the home screen" do
+    local session = Pad.session!
+    local editor = app(session, 7, "Editor")
+    session.home = false
+    session.focus(editor)
+    session.openSwitcher()
+    Pad.t!.pump(2)
+    session.quitGroup({editor})
+    Pad.t!.wait(Session.quitWait + 0.5)
+    expect(session.focused!.id).toBe(7)
+    expect(session.home).toBeFalse()
+  end
+end
