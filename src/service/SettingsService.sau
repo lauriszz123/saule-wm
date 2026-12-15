@@ -994,10 +994,15 @@ export class SettingsService implements WmSettings
     if pid == 0 then
       return
     end
-    Client.want(pid, width, height, self.session.clients, fn(id: integer) -> integer
+    local grown = Client.want(pid, width, height, self.session.clients, fn(id: integer) -> integer
       return Compositor.pid(id) ?? 0
     end)
-    self.session.changed = true
+    -- Most often said as the app starts, its window already as large:
+    -- the screen built again only where one was made larger, and never
+    -- on a tablet or phone, where every app fills its place.
+    if grown and not self.session.tablet() then
+      self.session.note("minimum size")
+    end
   end
 
   fn setPlaying(title: string, artist: string, state: string, previous: boolean, next: boolean)

@@ -137,6 +137,10 @@ export class Session
   -- they give the bar after their names, by process number.
   appEvents: table<integer, WmAppEvents>
   appMenus: table<integer, table<BarMenu>>
+  -- Each app's menus as text (`BarMenu.said`), and how many times any
+  -- changed: what the bar watches to be built again.
+  menusSaid: table<integer, string>
+  menusRound: integer = 0
   -- The apps that open what they are asked to while they run
   -- (`WmAppEvents.opened`), by process number.
   opensIn: table<integer, boolean>
@@ -511,6 +515,7 @@ export class Session
     self.apps = {}
     self.appEvents = {}
     self.appMenus = {}
+    self.menusSaid = {}
     self.opensIn = {}
     self.dropsIn = {}
     self.carried = {}
@@ -2525,8 +2530,21 @@ export class Session
   end
 
   fn setMenus(pid: integer, menus: table<BarMenu>) -> nil
+    -- The same again (an app that sent them before it knew to skip
+    -- those): nothing to do.
+    local said = BarMenu.said(menus)
+    if self.appMenus[pid] != nil and self.menusSaid[pid] == said then
+      return
+    end
     self.appMenus[pid] = menus
-    self.sync()
+    self.menusSaid[pid] = said
+    -- The bar sees the change itself and is built again alone
+    -- (`StatusBar.tick`); the whole screen only where the app's menu is
+    -- open on it.
+    self.menusRound += 1
+    if self.appMenuOpen then
+      self.note("menus")
+    end
   end
 
   -- The menus `client`'s app gave the bar (none from a Linux app,
@@ -4618,7 +4636,12 @@ export class Session
           local client = self.find(ev.id)
           if client != nil and client!.barWanted != ev.barHeight then
             client!.barWanted = ev.barHeight
-            changed = self.windows("titlebar")
+            -- On a tablet or phone the app is only told it draws its
+            -- strip (`Chrome.sync`, a chore each frame): the window
+            -- manager draws no title bar there, and nothing is built.
+            if not self.tablet() then
+              changed = self.windows("titlebar")
+            end
           end
 
         case WindowEventKind.Move then

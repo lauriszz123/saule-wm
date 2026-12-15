@@ -290,15 +290,23 @@ export class Client
   -- The app of process `pid` said its windows need at least `width` by
   -- `height` points: kept for those it opens later, and those it has now
   -- among `clients` made as large.
-  static fn want(pid: integer, width: float, height: float, clients: table<Client>, pidOf: fn(integer) -> integer) -> nil
+  -- True when a window of the app was made larger by it: the only
+  -- change the screen shows.
+  static fn want(pid: integer, width: float, height: float, clients: table<Client>, pidOf: fn(integer) -> integer) -> boolean
     local w = Math.clamp(width, Client.smallest, 2000.0)
     local h = Math.clamp(height, Client.smallest, 2000.0)
     Client.wanted[pid] = {w, h}
+    local grown = false
     for client in clients do
       if pidOf(client.id) == pid then
+        local was = tostring(client.width) .. "x" .. tostring(client.height)
         client.least(w, h)
+        if tostring(client.width) .. "x" .. tostring(client.height) != was then
+          grown = true
+        end
       end
     end
+    return grown
   end
 
   -- What the app of process `pid` said, for its window just opened.

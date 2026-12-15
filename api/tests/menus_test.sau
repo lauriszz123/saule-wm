@@ -1,0 +1,52 @@
+from uikit import *
+from BarMenu import BarMenu, BarMenuItem
+from FakeWm import FakeWm
+from WmApp import WmApp
+
+-- An app asks for its menus each time it is built again: only the ones
+-- that changed reach the window manager, whose bar is built again for
+-- each.
+local fn file(saved: boolean) -> table<BarMenu>
+  return {
+    BarMenu.of("File", {
+      BarMenuItem.of("new", "New", "ctrl+n"),
+      BarMenuItem.separator(),
+      BarMenuItem.of("save", "Save", "ctrl+s", enabled: not saved),
+    }),
+  }
+end
+
+describe "Menus given to the bar" do
+  after do
+    FakeWm.remove()
+  end
+
+  test "the same menus read the same, a change does not" do
+    expect(BarMenu.said(file(true))).toBe(BarMenu.said(file(true)))
+    expect(BarMenu.said(file(true)) == BarMenu.said(file(false))).toBe(false)
+  end
+
+  test "menus given again as they were are not sent again" do
+    local wm = FakeWm.install()
+    WmApp.menus(file(true), fn(id: string) end)
+    WmApp.menus(file(true), fn(id: string) end)
+    WmApp.menus(file(true), fn(id: string) end)
+    expect(wm.menusSent).toBe(1)
+  end
+
+  test "a change is sent" do
+    local wm = FakeWm.install()
+    WmApp.menus(file(true), fn(id: string) end)
+    WmApp.menus(file(false), fn(id: string) end)
+    expect(wm.menusSent).toBe(2)
+    expect(wm.menus[1]!.items[3]!.enabled).toBe(true)
+  end
+
+  test "a window manager talked to anew is given them again" do
+    WmApp.menus(file(true), fn(id: string) end)
+    local wm = FakeWm.install()
+    WmApp.menus(file(true), fn(id: string) end)
+    expect(wm.menusSent).toBe(1)
+    expect(#wm.menus).toBe(1)
+  end
+end

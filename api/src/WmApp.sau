@@ -29,6 +29,8 @@ export class WmApp
   -- to: one restarted, or a test's `FakeWm`. An app that gives its
   -- menus once keeps them.
   static local lastMenus: table<BarMenu>? = nil
+  -- The menus last sent (`BarMenu.said`), "" before any were.
+  static local lastSaid: string = ""
 
   static local fn connected() -> WmLink?
     if WmApp.wm == nil and not WmApp.given then
@@ -79,6 +81,7 @@ export class WmApp
         end
         if WmApp.lastMenus != nil then
           wm!.setMenus(WmApp.lastMenus!)
+          WmApp.lastSaid = BarMenu.said(WmApp.lastMenus!)
         end
         WmApp.told = true
       catch e: Error
@@ -100,6 +103,13 @@ export class WmApp
     if wm == nil then
       return
     end
+    -- Sent only when they changed: an app asks for its menus each time
+    -- it is built again, and each one sent is work for the bar.
+    local said = BarMenu.said(menus)
+    if said == WmApp.lastSaid then
+      return
+    end
+    WmApp.lastSaid = said
     try
       wm!.setMenus(menus)
     catch e: Error

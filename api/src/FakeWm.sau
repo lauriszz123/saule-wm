@@ -51,8 +51,10 @@ export class FakeWm implements WmLink
   about: string = ""
   settings: boolean = false
 
-  -- Its menus as last given, and the smallest its windows may be.
+  -- Its menus as last given, how many times they were, and the
+  -- smallest its windows may be.
   menus: table<BarMenu> = {}
+  menusSent: integer = 0
   minimumWidth: float = 0.0
   minimumHeight: float = 0.0
 
@@ -208,6 +210,7 @@ export class FakeWm implements WmLink
 
   fn setMenus(menus: table<BarMenu>)
     self.menus = menus
+    self.menusSent += 1
   end
 
   fn setMinimumSize(width: float, height: float)

@@ -57,4 +57,25 @@ export class BarMenu
     menu.items = items
     return menu
   end
+
+  -- All of `menus` as one line of text: the same when nothing in them
+  -- changed, so that menus sent again as they were are passed over.
+  static fn said(menus: table<BarMenu>) -> string
+    local parts: table<string> = {}
+    for menu in menus do
+      Table.insert(parts, menu.title)
+      for item in menu.items do
+        local flags = "-"
+        if item.enabled then
+          flags = "e"
+        end
+        if item.checked then
+          flags ..= "c"
+        end
+        Table.insert(parts, item.id .. "\t" .. item.title .. "\t" .. item.keys .. "\t" .. flags)
+      end
+      Table.insert(parts, "")
+    end
+    return Table.concat(parts, "\n")
+  end
 end

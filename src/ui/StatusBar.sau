@@ -49,11 +49,11 @@ export class StatusBar extends View
     return true
   end
 
-  -- The volume or the brightness changed, or the switcher opened over
-  -- the app or closed: the bar alone is built again, not the whole
-  -- screen.
+  -- The volume or the brightness changed, the switcher opened over the
+  -- app or closed, or an app's menus changed: the bar alone is built
+  -- again, not the whole screen.
   fn tick(el: Element, dt: float) -> nil
-    local now = tostring(System.volume) .. " " .. tostring(System.muted) .. " " .. tostring(System.card) .. " " .. tostring(self.session.switcherOpen)
+    local now = tostring(System.volume) .. " " .. tostring(System.muted) .. " " .. tostring(System.card) .. " " .. tostring(self.session.switcherOpen) .. " " .. tostring(self.session.menusRound)
     if now != (el.data.scratch.levels as string?) then
       el.data.scratch.levels = now
       el.markNeedsBuild()
