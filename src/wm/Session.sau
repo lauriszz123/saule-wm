@@ -758,7 +758,13 @@ export class Session
     if self.dockKeptUntil == 0.0 then
       local front = self.frontClient() ?? self.focused
       if front != nil and String.lower(self.appName(front!)) == self.dockKeptFor and not self.zooming() then
-        self.dockKeptUntil = now + Session.appearTime + Session.dockLinger
+        -- A tablet's app has appeared as its zoom ended; a window still
+        -- has its appearing to go.
+        local appearing = Session.appearTime
+        if self.tablet() then
+          appearing = 0.0
+        end
+        self.dockKeptUntil = now + appearing + Session.dockLinger
       elseif now - self.dockKeptSince > Session.dockWait then
         self.lowerDock()
       end
@@ -2062,6 +2068,15 @@ export class Session
     end
     self.appsOpen = false
     self.keepDockFor(program.name)
+    -- On a tablet, from the home screen: its Dock stays where it is, up
+    -- over the app as the app zooms open (`Desktop.dockOverZoom`), and
+    -- goes once it has opened (`dockDue`).
+    if self.tablet() and self.frontClient() == nil and not self.switcherOpen and not Session.dockInApps then
+      self.dockRaised = true
+      self.dockHeld = false
+      self.dockUp = 1.0
+      self.dockUpSpeed = 0.0
+    end
     -- On a tablet, from an icon: the app zooms out of it, the home screen
     -- staying under it until it has (`AppZoom`).
     if origin != "" and self.tablet() and self.frontClient() == nil and not self.switcherOpen then

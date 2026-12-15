@@ -543,6 +543,10 @@ export class Desktop extends View
     -- start), over the Dock, so a jump is not drawn behind its glass.
     if session.tablet() then
       Table.insert(layers, Desktop.cover(AppZoom(session, key: "appZoom"), "appZoom"))
+      -- An app opened from the home screen zooms open under its Dock.
+      if Desktop.dockOverZoom(session) then
+        Table.insert(layers, Desktop.cover(Desktop.zoomDock(session), "dockOverZoom"))
+      end
     else
       Table.insert(layers, Desktop.cover(DockBounce(key: "dockBounce"), "dockBounce"))
     end
@@ -1290,6 +1294,27 @@ export class Desktop extends View
       return Legible(strength: 1.0, child: LockScreen(session))
     end
     return Transition(shown, content, Durations.slow, 1.0, blur: Palette.lockBlur)
+  end
+
+  -- Whether the Dock is drawn over an app zooming open from the home
+  -- screen: kept up for it (`Session.dockDue`), as an iPad's.
+  static fn dockOverZoom(session: Session) -> boolean
+    return session.zooming() and session.zoomTo == 1.0 and session.dockKeptFor != "" and Dock.shown(session) and not session.phone()
+  end
+
+  -- The Dock where the home screen has it, over the zoom.
+  static fn zoomDock(session: Session) -> View
+    return ZStack(children: {
+      Spacer(),
+      Positioned(
+        left: 0.0,
+        right: 0.0,
+        bottom: HomeBar.height,
+        height: Dock.height,
+        child: Memo(stamp: Dock.stamp(session), child: Dock(session), key: "dock"),
+        key: "dock"
+      ),
+    })
   end
 
   -- `view` over the whole screen, as the layer called `name`. Named, so

@@ -2,16 +2,31 @@ import shine
 from uikit import *
 from wm import Session, Program
 from support.Tablet import Pad, app
+from ui.AppZoom import AppZoom
 
 -- An app opened from a tablet's Dock over another app: the Dock stays
 -- while it opens, and goes a second after it has appeared, as an iPad's.
 describe "The Dock, an app opened from it" do
+  local folder = ""
+
+  -- Apps there to keep in the Dock.
   before do
+    folder = Os.tmpname() .. "-apps"
+    Os.mkdir(folder)
+    for name in {"editor", "files", "settings", "web"} do
+      Io.open(folder .. "/" .. name, IoMode.Write)!.close()
+    end
+    Os.setenv("SAULE_APPS", folder)
     Pad.fresh()
   end
 
   after do
     Pad.done()
+    Os.unsetenv("SAULE_APPS")
+    for name in Os.list(folder) do
+      Os.remove(folder .. "/" .. name)
+    end
+    Os.remove(folder)
   end
 
   -- Web in front, the Dock brought up over it.
@@ -40,8 +55,6 @@ describe "The Dock, an app opened from it" do
     session.focus(app(session, 8, "Editor"))
     session.dockDue()
     expect(session.dockKeptUntil > 0.0).toBeTrue()
-    Fake.advance(1)
-    session.dockDue()
     expect(session.dockWanted()).toBeTrue()
     Fake.advance(1)
     session.dockDue()
@@ -71,5 +84,33 @@ describe "The Dock, an app opened from it" do
     session.dockOpen(Program("/bin/apps/editor"))
     session.openSwitcher()
     expect(session.dockKeptFor).toBe("")
+  end
+
+  -- An iPad's: the app zooms open under the Dock, which goes once it has.
+  test "opened from the home screen, the Dock is over the app as it zooms open, and goes a second after" do
+    local session = Pad.session!
+    local t = Pad.t!
+    local first = session.dockPrograms()[1]!.name
+    local before = #t.findAll(first, AccessRole.Button)
+    session.dockOpen(Program("/bin/apps/editor"), origin: "dock")
+    t.pump(2)
+    expect(session.zooming()).toBeTrue()
+    expect(session.dockWanted()).toBeTrue()
+    expect(session.dockUp).toBe(1.0)
+    -- Its Dock drawn again, over the zoom.
+    expect(#t.findAll(first, AccessRole.Button)).toBe(before + 1)
+    -- The app's window comes, and the zoom ends: the Dock still up, on
+    -- the app now.
+    session.focus(app(session, 8, "Editor"))
+    -- (No picture of it here: the zoom ends past its patience.)
+    t.wait(AppZoom.patience + 1.0)
+    expect(session.zooming()).toBeFalse()
+    session.dockDue()
+    expect(session.dockWanted()).toBeTrue()
+    Fake.advance(2)
+    session.dockDue()
+    expect(session.dockWanted()).toBeFalse()
+    t.wait(1.0)
+    expect(session.dockUp).toBe(0.0)
   end
 end
