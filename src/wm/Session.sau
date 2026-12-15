@@ -3634,7 +3634,7 @@ export class Session
       return
     end
     self.powerDownAt = -2.0
-    self.wake()
+    self.wake("the power button held")
     if not self.settingUp then
       self.confirm("power")
     end
@@ -3649,7 +3649,7 @@ export class Session
   -- coming on holds black anyway (`ScreenOff`).
   fn pressPower() -> nil
     if self.screenOff then
-      self.wake()
+      self.wake("the power button")
       return
     end
     self.locking = not self.settingUp and not self.locked
@@ -3671,24 +3671,38 @@ export class Session
     end
   end
 
-  fn wake() -> nil
+  -- The screen on again. `why` is what woke it, said with how long each
+  -- step took in the flight recorder: waking by a key was seen to hold
+  -- the screen dark for most of a second (saule-wm#23).
+  fn wake(why: string = "") -> nil
     if not self.screenOff then
       return
     end
+    local began = Timer.getTime()
     self.screenOff = false
     if self.locking then
       self.locking = false
       self.lock()
     end
+    local locked = Timer.getTime()
     -- The processor up to speed as the lock screen comes, locked or not
     -- (saule-system's `power busy`), as a finger has it.
     if System.there then
       System.tell("power busy")
     end
+    local told = Timer.getTime()
     Window.setScreenPower(true)
+    local powered = Timer.getTime()
     System.setScreen(true)
+    local lit = Timer.getTime()
     Session.log.info("screen on")
     self.sync()
+    Flight.note("state", String.format(
+      "woken by %s: lock %d ms, system told %d ms, panel on %d ms, light asked %d ms, sync %d ms",
+      why, Math.floor((locked - began) * 1000.0), Math.floor((told - locked) * 1000.0),
+      Math.floor((powered - told) * 1000.0), Math.floor((lit - powered) * 1000.0),
+      Math.floor((Timer.getTime() - lit) * 1000.0)
+    ))
   end
 
   -- A tablet's lock screen, as an iPad's: the time over the wallpaper,

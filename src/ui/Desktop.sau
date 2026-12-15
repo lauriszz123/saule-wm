@@ -707,7 +707,7 @@ export class Desktop extends View
     -- nothing (`ScreenOff`): Enter would have unlocked one without a
     -- password, dark, in a bag. The computer's own keys went first.
     if session.tabletDevice() and session.screenOff then
-      session.wake()
+      session.wake("the key " .. e.key)
       return true
     end
 
