@@ -1,0 +1,63 @@
+import shine
+from uikit import *
+from wm import Session
+from support.Tablet import Pad, app
+
+-- A window's new title on a tablet: the screen is built anew for it only
+-- where a title is shown (the app switcher, the window switcher, the
+-- Dock's menu), not for a web page's title changing as it loads.
+describe "A window's new title on a tablet" do
+  before do
+    Pad.fresh()
+  end
+
+  after do
+    Pad.done()
+  end
+
+  test "is kept, and the screen not built anew, with the app in front" do
+    local session = Pad.session!
+    local web = app(session, 7, "Web")
+    session.focus(web)
+    Pad.t!.pump(2)
+    expect(session.retitled(web, "Saule Linux")).toBeFalse()
+    expect(web.title).toBe("Saule Linux")
+    session.builtFor = {}
+    Pad.t!.pump(2)
+    expect(Table.contains(session.builtFor, "title")).toBeFalse()
+  end
+
+  test "builds the screen anew with the app switcher open" do
+    local session = Pad.session!
+    local web = app(session, 7, "Web")
+    session.focus(web)
+    session.switcherOpen = true
+    expect(session.retitled(web, "Saule Linux")).toBeTrue()
+  end
+
+  test "builds the screen anew with the Dock's menu open" do
+    local session = Pad.session!
+    local web = app(session, 7, "Web")
+    session.dockMenu = "web"
+    expect(session.retitled(web, "Saule Linux")).toBeTrue()
+  end
+
+  test "the same title again is nothing new" do
+    local session = Pad.session!
+    local web = app(session, 7, "Web")
+    session.switcherOpen = true
+    expect(session.retitled(web, "Web")).toBeFalse()
+  end
+
+  test "the app switcher shows the title it had while closed" do
+    local session = Pad.session!
+    local web = app(session, 7, "Web")
+    local editor = app(session, 8, "Editor")
+    session.focus(editor)
+    Pad.t!.pump(2)
+    session.retitled(web, "Saule Linux")
+    session.openSwitcher()
+    Pad.t!.wait(1.0)
+    expect(Pad.t!.has("Saule Linux")).toBeTrue()
+  end
+end

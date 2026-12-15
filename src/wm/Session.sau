@@ -4576,6 +4576,20 @@ export class Session
     return Changed.Windows
   end
 
+  -- `client` given a new title: whether the screen is built anew for it.
+  -- A tablet shows a window's title only in the app switcher, the window
+  -- switcher and the Dock's menu, each made with the titles as they are
+  -- when it opens: with none of them open, a web page's title changing
+  -- as it loads built the whole screen again for nothing (50-60 ms on
+  -- the Iconia).
+  fn retitled(client: Client, title: string) -> boolean
+    if client.title == title then
+      return false
+    end
+    client.title = title
+    return not self.tablet() or self.switcherOpen or self.switching or self.dockMenu != ""
+  end
+
   fn takeFramed() -> table<integer>
     local framed = self.framed
     self.framed = {}
@@ -4703,8 +4717,9 @@ export class Session
           local client = self.find(ev.id)
           if client != nil then
             Session.log.debug("window renamed", {id: ev.id, title: ev.title})
-            client!.title = ev.title
-            changed = self.windows("title")
+            if self.retitled(client!, ev.title) then
+              changed = self.windows("title")
+            end
           end
 
         case WindowEventKind.TextInput then
