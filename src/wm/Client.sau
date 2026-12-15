@@ -28,6 +28,10 @@ export class Client
   -- The id `Compositor` knows the window by.
   id: integer
   title: string
+  -- The process whose window it is, as the compositor said when it
+  -- opened (`Compositor.pid`); 0 where it did not say. A window keeps
+  -- its process: what a drag over the windows asks at every frame.
+  pid: integer = 0
 
   -- The mouse cursor the app wants over its window.
   cursor: string

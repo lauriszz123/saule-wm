@@ -194,8 +194,8 @@ export class DragLayer extends View
     if client == nil then
       return nil
     end
-    local pid = Compositor.pid(client!.id)
-    if pid == nil or pid! == session.carriedFrom or session.dropsIn[pid!] != true then
+    local pid = client!.pid
+    if pid == 0 or pid == session.carriedFrom or session.dropsIn[pid] != true then
       return nil
     end
     return client
@@ -204,14 +204,14 @@ export class DragLayer extends View
   -- What is carried let go over `client` at (`x`, `y`) on the screen:
   -- given to its app, and the window brought to the front.
   static fn dropOn(session: Session, client: Client, x: float, y: float) -> nil
-    local pid = Compositor.pid(client.id)
-    if pid == nil then
+    local pid = client.pid
+    if pid == 0 then
       return
     end
     local paths = session.carried
     local lx = x - client.drawnX
     local ly = y - client.drawnY
-    session.tell(pid!, fn(events: WmAppEvents)
+    session.tell(pid, fn(events: WmAppEvents)
       events.dropped(paths, lx, ly)
     end)
     session.reveal(client)

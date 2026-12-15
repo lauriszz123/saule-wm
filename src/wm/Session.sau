@@ -1978,10 +1978,9 @@ export class Session
         end
         continue
       end
-      local pid = Compositor.pid(client.id)
       local program: Program? = nil
-      if pid != nil then
-        program = Launcher.programOf(pid!)
+      if client.pid != 0 then
+        program = Launcher.programOf(client.pid)
       end
       if program != nil and String.lower(program!.name) == wanted then
         Table.insert(out, client)
@@ -4531,6 +4530,7 @@ export class Session
             ev.resizable
           )
           local pid = Compositor.pid(ev.id) ?? 0
+          client.pid = pid
           client.wantedBy(pid)
           client.first = true
           for other in self.clients do

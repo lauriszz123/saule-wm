@@ -1,0 +1,207 @@
+import shine
+from uikit import *
+from wm import Session, Client, Program, Launcher
+from ui.DragLayer import DragLayer
+from "wmapi" import WmAppEvents
+
+-- Files dragged from one app's window to another's (`WmSettings.startDrag`,
+-- `DragLayer`): the app they come from says what it drags; the window
+-- manager carries it and gives it to the app it is let go over.
+
+-- An app's ear: what it was told was dropped on it.
+class Heard implements WmAppEvents
+  paths: table<string> = {}
+  x: float = -1.0
+  y: float = -1.0
+  times: integer = 0
+
+  fn menuChosen(id: string)
+  end
+
+  fn noticeAnswered(notice: integer, action: string, reply: string)
+  end
+
+  fn opened(arguments: table<string>)
+  end
+
+  fn dropped(paths: table<string>, x: float, y: float)
+    self.paths = paths
+    self.x = x
+    self.y = y
+    self.times += 1
+  end
+
+  fn mediaPressed(button: string)
+  end
+end
+
+-- Three windows side by side: Files (process 100, where the drag starts),
+-- Editor (200, takes drops) and Terminal (300, does not); each 400 by
+-- 300, at x 0, 420 and 840, y 100.
+class Desk
+  static session: Session? = nil
+  static editor: Heard? = nil
+  static terminal: Heard? = nil
+end
+
+fn window(session: Session, id: integer, title: string, pid: integer, x: float) -> Client
+  local client = Client(id, title, session.current, 400.0, 300.0, false)
+  client.pid = pid
+  client.x = x
+  client.y = 100.0
+  client.drawnX = x
+  client.drawnY = 100.0
+  client.drawnW = 400.0
+  client.drawnH = 300.0
+  Table.insert(session.clients, client)
+  session.workspace().add(client, session.split)
+  return client
+end
+
+-- The session asks the compositor about its windows (a Linux app's,
+-- say): one of the test's own, under a name no real one has, started
+-- once the test's window is open.
+class Display
+  static started: boolean = false
+end
+
+fn desk() -> Tester
+  local session = Session()
+  local t = Tester(DragLayer(session), width: 1280, height: 800)
+  if not Display.started then
+    Compositor.start("saule.display.drag-test.${Os.time()}")
+    Display.started = true
+  end
+  window(session, 1, "Documents", 100, 0.0)
+  window(session, 2, "notes.txt", 200, 420.0)
+  window(session, 3, "Terminal", 300, 840.0)
+  session.dropsIn[200] = true
+  Desk.editor = Heard()
+  Desk.terminal = Heard()
+  session.appEvents[200] = Desk.editor!
+  session.appEvents[300] = Desk.terminal!
+  Desk.session = session
+  t.settle()
+  return t
+end
+
+-- Files says it drags `paths`, the press held over its window at (200,
+-- 250); the pointer goes to (`x`, `y`) and lets go.
+fn carry(t: Tester, paths: table<string>, x: float, y: float) -> nil
+  local session = Desk.session!
+  session.carried = paths
+  session.carriedLabel = "notes.txt"
+  session.carriedFrom = 100
+  t.dragAt(200.0, 250.0, x - 200.0, y - 250.0)
+end
+
+fn client(id: integer) -> Client
+  for each in Desk.session!.clients do
+    if each.id == id then
+      return each
+    end
+  end
+  throw Error("no window ${id}")
+end
+
+describe "Files dragged between apps" do
+  test "let go over a window whose app takes them, it is told what and where in its window" do
+    local t = desk()
+    carry(t, {"/home/a/notes.txt", "/home/a/b.txt"}, 520.0, 160.0)
+    local editor = Desk.editor!
+    expect(editor.times).toBe(1)
+    expect(editor.paths).toEqual({"/home/a/notes.txt", "/home/a/b.txt"})
+    expect(editor.x).toBe(100.0)
+    expect(editor.y).toBe(60.0)
+    t.close()
+  end
+
+  test "the window it is let go over comes to the front" do
+    local t = desk()
+    carry(t, {"/home/a/notes.txt"}, 520.0, 160.0)
+    expect(Desk.session!.workspace().focused).toBe(client(2))
+    t.close()
+  end
+
+  test "once let go nothing is carried" do
+    local t = desk()
+    carry(t, {"/home/a/notes.txt"}, 520.0, 160.0)
+    expect(#Desk.session!.carried).toBe(0)
+    expect(Desk.session!.carriedFrom).toBe(0)
+    t.close()
+  end
+
+  test "over an app that does not take them, nothing is given" do
+    local t = desk()
+    carry(t, {"/home/a/notes.txt"}, 1000.0, 200.0)
+    expect(Desk.terminal!.times).toBe(0)
+    expect(Desk.editor!.times).toBe(0)
+    expect(#Desk.session!.carried).toBe(0)
+    t.close()
+  end
+
+  test "back over the window it came from, nothing is given" do
+    local t = desk()
+    Desk.session!.dropsIn[100] = true
+    local files = Heard()
+    Desk.session!.appEvents[100] = files
+    carry(t, {"/home/a/notes.txt"}, 300.0, 300.0)
+    expect(files.times).toBe(0)
+    t.close()
+  end
+
+  test "over no window, nothing is given" do
+    local t = desk()
+    carry(t, {"/home/a/notes.txt"}, 600.0, 700.0)
+    expect(Desk.editor!.times).toBe(0)
+    expect(#Desk.session!.carried).toBe(0)
+    t.close()
+  end
+
+  test "a window minimised is not let go over" do
+    local t = desk()
+    client(2).minimised = true
+    carry(t, {"/home/a/notes.txt"}, 520.0, 160.0)
+    expect(Desk.editor!.times).toBe(0)
+    t.close()
+  end
+
+  test "of two windows over each other, the one in front takes it" do
+    local t = desk()
+    local session = Desk.session!
+    local behind = Heard()
+    local front = window(session, 4, "Preview", 400, 420.0)
+    session.dropsIn[400] = true
+    session.appEvents[400] = behind
+    carry(t, {"/home/a/photo.png"}, 520.0, 160.0)
+    expect(behind.times).toBe(1)
+    expect(Desk.editor!.times).toBe(0)
+    t.close()
+  end
+
+  test "a press that ended before the app said it drags is put down" do
+    local t = desk()
+    local session = Desk.session!
+    session.carried = {"/home/a/notes.txt"}
+    session.carriedFrom = 100
+    t.wait(0.5)
+    expect(#session.carried).toBe(0)
+    expect(Desk.editor!.times).toBe(0)
+    t.close()
+  end
+
+  test "let go over the Dock's icon of an app whose window takes them, that window is given them" do
+    local t = desk()
+    local session = Desk.session!
+    -- Editor's process said running, as init says it.
+    Launcher.heard("editor-test", Program("/bin/apps/editor"), 200, "running", "")
+    session.carried = {"/home/a/notes.txt"}
+    session.carriedFrom = 100
+    DragLayer.dropOnApp(session, Program("/bin/apps/editor"))
+    expect(Desk.editor!.paths).toEqual({"/home/a/notes.txt"})
+    -- In the middle of its window.
+    expect(Desk.editor!.x).toBe(200.0)
+    expect(Desk.editor!.y).toBe(150.0)
+    t.close()
+  end
+end
