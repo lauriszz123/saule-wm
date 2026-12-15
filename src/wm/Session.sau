@@ -755,6 +755,15 @@ export class Session
     return self.zoomName != ""
   end
 
+  -- Whether the screen keeps from being built anew: while an app zooms
+  -- open, from the frame it has begun to grow on (the zoom built), till
+  -- it fills the screen. Only its picture moves, over the home screen as
+  -- it was; its window coming and its hello change nothing seen till
+  -- then, and are built once, as the app is put in front.
+  fn holdsBuild() -> boolean
+    return self.zooming() and self.zoomHome and self.zoomTo == 1.0 and self.zoomAt > 0.0
+  end
+
   local fn zoomOpen(name: string) -> nil
     self.zoomName = name
     self.zoomClient = 0

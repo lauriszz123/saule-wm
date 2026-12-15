@@ -1,0 +1,76 @@
+import shine
+from uikit import *
+from wm import Session, Client, System
+from ui.Desktop import Desktop
+from support.Display import startDisplay
+
+-- A tablet's screen to test on: one window for all of a file's tests (the
+-- window manager's pictures are kept for the window they were made in),
+-- a new session in it for each (`Pad.fresh`), held upright.
+export class Pad
+  static session: Session? = nil
+  static t: Tester? = nil
+  static round: integer = 0
+  static ready: boolean = false
+
+  static fn fresh() -> nil
+    Fake.clock(1765700000)
+    AppLoop.partial = true
+    System.askedForm = "tablet"
+    Pad.session = Session()
+    Pad.round += 1
+    if Pad.t == nil then
+      Pad.t = Tester(Fresh(), device: Device.tabletUpright(), width: 800, height: 1280)
+      Pad.t!.moving = true
+      startDisplay()
+      Pad.ready = true
+      Pad.round += 1
+    end
+    Pad.t!.pump(2)
+  end
+
+  static fn done() -> nil
+    System.askedForm = nil
+  end
+end
+
+-- The screen, built anew for each test's session.
+class Fresh extends View
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if el.data.scratch.round != Pad.round then
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    context.data().scratch.round = Pad.round
+    if not Pad.ready then
+      return Spacer()
+    end
+    return Desktop(Pad.session!, {}, key: "desktop${Pad.round}")
+  end
+end
+
+-- An app's window, filling the screen.
+export fn app(session: Session, id: integer, title: string) -> Client
+  local client = Client(id, title, session.current, 800.0, 1200.0, true)
+  client.pid = id * 10
+  Table.insert(session.clients, client)
+  session.workspace().add(client, session.split)
+  return client
+end
+
+export fn closeApp(session: Session, client: Client) -> nil
+  session.workspace().remove(client)
+  for i = #session.clients, 1, -1 do
+    if session.clients[i].id == client.id then
+      Table.remove(session.clients, i)
+    end
+  end
+  session.focus(session.workspace().focused)
+  session.note("closed")
+end

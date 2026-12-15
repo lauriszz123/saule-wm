@@ -1,0 +1,77 @@
+import shine
+from uikit import *
+from wm import Session
+from support.Tablet import Pad, app
+
+-- An app zooming open from its icon on a tablet: its picture grows over
+-- the home screen as it is, the screen built anew once, when the app
+-- fills it, not for what comes while it grows (its window, its hello).
+
+-- An app tapped on the home screen, zooming out of its icon: as
+-- `Session.dockOpen` starts it, and a frame for the zoom to be built.
+fn tapped(session: Session, name: string) -> nil
+  session.zoomName = name
+  session.zoomClient = 0
+  session.zoomAt = 0.0
+  session.zoomTo = 1.0
+  session.zoomHome = true
+  session.home = true
+  session.note("dockOpen")
+  Pad.t!.pump(2)
+end
+
+describe "An app zooming open" do
+  before do
+    Pad.fresh()
+  end
+
+  after do
+    Pad.done()
+  end
+
+  test "grows from its icon" do
+    local session = Pad.session!
+    tapped(session, "Editor")
+    expect(session.zooming()).toBeTrue()
+    expect(session.zoomAt > 0.0).toBeTrue()
+  end
+
+  test "is not built anew for its window coming while it grows" do
+    local session = Pad.session!
+    tapped(session, "Editor")
+    session.builtFor = {}
+    local editor = app(session, 7, "Editor")
+    session.focus(editor)
+    session.note("opened")
+    session.refresh()
+    Pad.t!.pump(4)
+    expect(session.zooming()).toBeTrue()
+    expect(session.builtFor).toEqual({})
+  end
+
+  test "is built anew once it fills the screen, for all that came" do
+    local session = Pad.session!
+    tapped(session, "Editor")
+    local editor = app(session, 7, "Editor")
+    session.focus(editor)
+    session.note("opened")
+    Pad.t!.pump(4)
+    session.builtFor = {}
+    session.zoomFilled()
+    Pad.t!.pump(2)
+    expect(session.zooming()).toBeFalse()
+    expect(Table.contains(session.builtFor, "opened")).toBeTrue()
+    expect(session.home).toBeFalse()
+  end
+
+  test "given up on (no window came), is built anew as it was" do
+    local session = Pad.session!
+    tapped(session, "Editor")
+    session.note("opened")
+    Pad.t!.pump(2)
+    session.builtFor = {}
+    session.zoomEnded()
+    Pad.t!.pump(2)
+    expect(Table.contains(session.builtFor, "opened")).toBeTrue()
+  end
+end

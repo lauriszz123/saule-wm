@@ -275,13 +275,20 @@ export class Desktop extends View
     -- through `SettingsService`), without waiting for more.
     Looper.dispatch(0)
 
+    local held = el.data.scratch.held == true
     match self.session.poll()
       case Changed.Windows then
         if #self.session.why == 0 then
           self.session.because("poll")
         end
-        el.markNeedsBuild()
+        held = true
       case _ then nil
+    end
+    -- Held while an app zooms open (`Session.holdsBuild`), the frames of
+    -- the zoom only its picture moving.
+    el.data.scratch.held = held and self.session.holdsBuild()
+    if held and not self.session.holdsBuild() then
+      el.markNeedsBuild()
     end
     -- A window with a new picture has its own box drawn again.
     for id in self.session.takeFramed() do
