@@ -481,13 +481,12 @@ export class Palette
     end
     local bar = Palette.barBase
     local panel = Palette.panelBase
-    -- Modern glass takes the wallpaper's colour, and lifts the colour of
-    -- what shows through it, as frosted glass does: a plain grey or white
-    -- over a blur only greys it.
+    -- Modern glass takes the wallpaper's colour. What shows through it
+    -- keeps its own colours (a lift turned a desert's sky teal and its
+    -- sand orange); windows' glass is frosted instead (`Frost`).
     if Palette.theme == "modern" then
       bar = Palette.glassOver(Palette.wallpaperTop, bar)
       panel = Palette.glassOver(Palette.wallpaperLow, panel)
-      Palette.glassSaturation = 1.6
     end
     -- Light glass shows less through, so dark text on it reads; the
     -- slider still runs it from clear to thick.

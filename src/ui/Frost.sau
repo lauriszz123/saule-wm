@@ -1,0 +1,99 @@
+-- The texture of frosted glass over a blur, as a Mac's sidebars and
+-- panels have it: a faint milky sheen, brighter at the top as light
+-- falls on glass, and a fine grain, so that what shows through reads as
+-- through glass and keeps its own colours (`Palette.glassSaturation`
+-- lifts none). Drawn after `Blur.draw`, inside the same rounded
+-- rectangle.
+
+import shine
+from uikit import *
+from Palette import Palette
+
+export class Frost
+  static local shader: Shader? = nil
+  static local white: Canvas? = nil
+  static local madeFor: integer = 0
+  static local tried: boolean = false
+
+  -- The sheen at the top and at the foot, and the grain's strength, as
+  -- shares of white: on dark glass, and on light.
+  static darkTop: float = 0.075
+  static darkFoot: float = 0.03
+  static lightTop: float = 0.12
+  static lightFoot: float = 0.05
+  static grain: float = 0.035
+
+  static local fn source() -> string
+    return String.join("\n", {
+      "uniform vec2 extent;",
+      "uniform float radius;",
+      "uniform float density;",
+      "uniform vec3 sheen;",
+      "#ifdef PIXEL",
+      "vec4 effect(vec4 colour, sampler2D image, vec2 uv, vec2 pixel) {",
+      "    vec2 p = uv * extent;",
+      "    vec2 off = p - clamp(p, vec2(radius), extent - radius);",
+      "    float cornered = sign(abs(off.x)) * sign(abs(off.y));",
+      "    float cover = mix(1.0, clamp(radius - length(off) + 0.5, 0.0, 1.0), cornered);",
+      "    vec2 dot = floor(p * density);",
+      "    float n = fract(sin(dot.x * 12.9898 + dot.y * 78.233) * 43758.5453);",
+      "    float a = mix(sheen.x, sheen.y, uv.y) + (n - 0.5) * sheen.z;",
+      "    a = clamp(a, 0.0, 1.0) * cover * colour.a;",
+      "    return vec4(vec3(a), a);",
+      "}",
+      "#endif",
+    })
+  end
+
+  static fn ready() -> boolean
+    if Frost.madeFor != Display.window then
+      Frost.madeFor = Display.window
+      Frost.tried = false
+      Frost.shader = nil
+      Frost.white = nil
+    end
+    if not Frost.tried then
+      Frost.tried = true
+      Frost.shader = Graphics.newShader(Frost.source())
+      local white = Graphics.newCanvas(1, 1)
+      -- Made while a frame is drawn: what it is drawn on is put back.
+      local target: Canvas? = Graphics.getCanvas()
+      Graphics.setCanvas(white)
+      Graphics.clear(1.0, 1.0, 1.0, 1.0)
+      if target != nil then
+        Graphics.setCanvas(target!)
+      else
+        Graphics.setCanvas()
+      end
+      Frost.white = white
+    end
+    return Frost.shader != nil and Frost.white != nil
+  end
+
+  -- Over the rectangle, rounded by `corner`, as much as `opacity`.
+  static fn draw(x: float, y: float, w: float, h: float, corner: float, opacity: float = 1.0) -> nil
+    if w <= 0.0 or h <= 0.0 or not Frost.ready() then
+      return
+    end
+    local top = Frost.darkTop
+    local foot = Frost.darkFoot
+    if not Palette.dark then
+      top = Frost.lightTop
+      foot = Frost.lightFoot
+    end
+    local shader = Frost.shader!
+    shader.send("extent", w, h)
+    shader.send("radius", Math.min(corner, Math.min(w, h) / 2.0))
+    -- A grain of one pixel, whatever the scale.
+    shader.send("density", Display.scale())
+    shader.send("sheen", top, foot, Frost.grain)
+    local mode: string = Graphics.getBlendMode()
+    Graphics.setShader(shader)
+    Graphics.setBlendMode("premultiplied")
+    Graphics.setColor(1.0, 1.0, 1.0, Math.min(opacity, 1.0))
+    Graphics.draw(Frost.white!, x, y, 0.0, w, h)
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    Graphics.setBlendMode(mode)
+    Graphics.setShader()
+  end
+end
