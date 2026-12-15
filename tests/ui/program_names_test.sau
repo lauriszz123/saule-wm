@@ -1,0 +1,20 @@
+from wm import Program
+
+-- An app asks for another by its file's name ("app-store", as Files asks
+-- for the App Store to install a package) or as the launcher lists it.
+describe "An app's name" do
+  test "is its file's, in words" do
+    expect(Program("/bin/apps/app-store").name).toBe("App Store")
+    expect(Program("/bin/apps/task-manager").name).toBe("Task Manager")
+  end
+
+  test "is asked for as listed or as its file is called" do
+    local store = Program("/bin/apps/app-store")
+    expect(store.isCalled("app-store")).toBeTrue()
+    expect(store.isCalled("App Store")).toBeTrue()
+    expect(store.isCalled("app store")).toBeTrue()
+    expect(store.isCalled("files")).toBeFalse()
+    expect(store.isCalled("app")).toBeFalse()
+    expect(Program("/bin/apps/files").isCalled("Files")).toBeTrue()
+  end
+end

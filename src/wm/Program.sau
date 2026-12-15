@@ -39,6 +39,12 @@ export class Program
     return self.path == Program.appsPath
   end
 
+  -- Whether `name` names it, as it is listed ("App Store") or as its
+  -- file is called ("app-store"): what an app asks to open another by.
+  fn isCalled(name: string) -> boolean
+    return String.lower(self.name) == String.lower(Program.nameOf(name))
+  end
+
   static fn nameOf(path: string) -> string
     local parts = String.split(path, "/")
     local file = parts[#parts]

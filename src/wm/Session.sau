@@ -4443,7 +4443,7 @@ export class Session
   -- name.
   fn openNamed(name: string, arguments: table<string>) -> boolean
     for program in self.programs() do
-      if String.lower(program.name) == String.lower(name) then
+      if program.isCalled(name) then
         self.startApp(program, arguments)
         return true
       end

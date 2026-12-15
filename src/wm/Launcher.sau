@@ -210,10 +210,9 @@ export class Launcher
   -- Start the installed app called `name`, whatever its case, with
   -- `arguments`. False when there is none by that name.
   static fn startNamed(name: string, arguments: table<string>) -> boolean
-    local wanted = String.lower(name)
     for path in Launcher.installed() do
       local program = Program(path)
-      if String.lower(program.name) == wanted then
+      if program.isCalled(name) then
         return Launcher.start(program, arguments)
       end
     end
