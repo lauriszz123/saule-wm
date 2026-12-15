@@ -83,6 +83,8 @@ export class WindowMotion extends View
       WindowMotion.glide *= slow
       Session.ghostTime *= slow
     end
+    -- The Dock waits for a window to have appeared (`Session.dockDue`).
+    Session.appearTime = WindowMotion.appear
   end
 
   -- Where the area the windows share is on the screen (`GhostLayer`,

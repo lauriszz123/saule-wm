@@ -692,6 +692,7 @@ export class Session
   -- app): brought up, it goes with it, at once. Kept, it stays.
   fn dropDock() -> nil
     self.dockHeld = false
+    self.dockKeptFor = ""
     if Session.dockInApps then
       return
     end
@@ -718,9 +719,51 @@ export class Session
   -- Brought up over the app, it goes back down on its spring (an app
   -- opened from it); kept, it stays.
   fn lowerDock() -> nil
+    self.dockKeptFor = ""
     if not Session.dockInApps then
       self.dockRaised = false
       self.dockHeld = false
+    end
+  end
+
+  -- An app opened from the Dock: the Dock stays while it opens, and goes
+  -- a second after it has appeared (`dockDue`), as an iPad's does, not
+  -- at once. The app's name (lower case) until then, and when it goes (0
+  -- while the app has not appeared yet). A computer's Dock that hides
+  -- stays out as long (`DockReveal`).
+  dockKeptFor: string = ""
+  dockKeptUntil: float = 0.0
+  dockKeptSince: float = 0.0
+  -- How long a window takes to appear (`WindowMotion.appear`, said by
+  -- the views), and how long the Dock stays after.
+  static appearTime: float = 0.25
+  static dockLinger: float = 1.0
+  -- How long it waits for an app that does not appear (it failed to
+  -- start).
+  static dockWait: float = 10.0
+
+  fn keepDockFor(name: string) -> nil
+    self.dockKeptFor = String.lower(name)
+    self.dockKeptUntil = 0.0
+    self.dockKeptSince = Os.clock()
+  end
+
+  -- Each frame: the app opened from the Dock has appeared, and the
+  -- Dock's second after it is over: it goes.
+  fn dockDue() -> nil
+    if self.dockKeptFor == "" then
+      return
+    end
+    local now = Os.clock()
+    if self.dockKeptUntil == 0.0 then
+      local front = self.frontClient() ?? self.focused
+      if front != nil and String.lower(self.appName(front!)) == self.dockKeptFor and not self.zooming() then
+        self.dockKeptUntil = now + Session.appearTime + Session.dockLinger
+      elseif now - self.dockKeptSince > Session.dockWait then
+        self.lowerDock()
+      end
+    elseif now >= self.dockKeptUntil then
+      self.lowerDock()
     end
   end
 
@@ -2018,7 +2061,7 @@ export class Session
       return
     end
     self.appsOpen = false
-    self.lowerDock()
+    self.keepDockFor(program.name)
     -- On a tablet, from an icon: the app zooms out of it, the home screen
     -- staying under it until it has (`AppZoom`).
     if origin != "" and self.tablet() and self.frontClient() == nil and not self.switcherOpen then

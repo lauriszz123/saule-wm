@@ -500,6 +500,8 @@ export class DockReveal extends View
       or (DockReveal.revealed and y >= foot - Dock.height - 6.0)
       or (DockReveal.at > 0.0 and self.session.dockMenu != "")
       or DockKeys.at > 0
+      -- An app opened from it, until a second after it has appeared.
+      or (DockReveal.at > 0.0 and self.session.dockKeptFor != "")
     DockReveal.revealed = wanted
     local to = 0.0
     if wanted and Dock.shown(self.session) then

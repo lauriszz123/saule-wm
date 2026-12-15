@@ -1,0 +1,75 @@
+import shine
+from uikit import *
+from wm import Session, Program
+from support.Tablet import Pad, app
+
+-- An app opened from a tablet's Dock over another app: the Dock stays
+-- while it opens, and goes a second after it has appeared, as an iPad's.
+describe "The Dock, an app opened from it" do
+  before do
+    Pad.fresh()
+  end
+
+  after do
+    Pad.done()
+  end
+
+  -- Web in front, the Dock brought up over it.
+  local raised = fn() -> Session
+    local session = Pad.session!
+    local web = app(session, 7, "Web")
+    session.focus(web)
+    session.showDock(true)
+    Pad.t!.pump(2)
+    return session
+  end
+
+  test "stays while the app opens" do
+    local session = raised()
+    session.dockOpen(Program("/bin/apps/editor"))
+    expect(session.dockWanted()).toBeTrue()
+    expect(session.dockKeptFor).toBe("editor")
+  end
+
+  test "goes a second after the app has appeared" do
+    local session = raised()
+    session.dockOpen(Program("/bin/apps/editor"))
+    session.dockDue()
+    expect(session.dockKeptUntil).toBe(0.0)
+    -- Its window comes, in front.
+    session.focus(app(session, 8, "Editor"))
+    session.dockDue()
+    expect(session.dockKeptUntil > 0.0).toBeTrue()
+    Fake.advance(1)
+    session.dockDue()
+    expect(session.dockWanted()).toBeTrue()
+    Fake.advance(1)
+    session.dockDue()
+    expect(session.dockWanted()).toBeFalse()
+    expect(session.dockKeptFor).toBe("")
+  end
+
+  test "waits for an app that has not appeared yet" do
+    local session = raised()
+    session.keepDockFor("Calendar")
+    Fake.advance(3)
+    session.dockDue()
+    expect(session.dockWanted()).toBeTrue()
+    expect(session.dockKeptUntil).toBe(0.0)
+  end
+
+  test "gives up on an app that never appears" do
+    local session = raised()
+    session.keepDockFor("Calendar")
+    Fake.advance(11)
+    session.dockDue()
+    expect(session.dockWanted()).toBeFalse()
+  end
+
+  test "goes at once with the app switcher" do
+    local session = raised()
+    session.dockOpen(Program("/bin/apps/editor"))
+    session.openSwitcher()
+    expect(session.dockKeptFor).toBe("")
+  end
+end

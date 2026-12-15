@@ -216,6 +216,7 @@ export class Desktop extends View
     -- has been shown long enough.
     self.session.answered()
     self.session.hudDue()
+    self.session.dockDue()
     self.session.powerDue()
     self.session.volumeDue()
     self.session.noticesDue()
