@@ -1,0 +1,51 @@
+import shine
+from uikit import *
+from wm import Session, System
+from support.Tablet import Pad
+from ui.Desktop import Desktop
+
+-- A tablet's screen off: any button wakes it at the lock screen and
+-- does nothing else, the volume buttons and a keyboard's keys as the
+-- power button does.
+
+-- The screen turned off by the power button, and gone dark.
+fn darkened() -> Session
+  local session = Pad.session!
+  session.pressPower()
+  Pad.t!.wait(1.0)
+  expect(session.screenOff).toBeTrue()
+  return session
+end
+
+describe "A tablet's screen off" do
+  before do
+    Pad.fresh()
+  end
+
+  after do
+    Pad.done()
+  end
+
+  for key in {"volumeup", "volumedown", "brightnessup", "mute", "space", "a"} do
+    test "wakes for ${key}, and nothing else is done" do
+      local session = darkened()
+      local volume = System.volume
+      local brightness = System.brightness
+      local muted = System.muted
+      -- As the buttons reach it, which the test's keyboard has none of.
+      Desktop.shortcut(session, KeyEvent(KeyEventKind.Down, key))
+      Pad.t!.pump(2)
+      expect(session.screenOff).toBeFalse()
+      expect(session.locked).toBeTrue()
+      expect(System.volume).toBe(volume)
+      expect(System.brightness).toBe(brightness)
+      expect(System.muted).toBe(muted)
+    end
+  end
+
+  test "wakes for the power button, still" do
+    local session = darkened()
+    session.pressPower()
+    expect(session.screenOff).toBeFalse()
+  end
+end

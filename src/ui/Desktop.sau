@@ -684,6 +684,16 @@ export class Desktop extends View
       return true
     end
 
+    -- A tablet's screen off: any button wakes it, at the lock screen, as
+    -- an iPad's does, and does nothing else: the volume is not changed in
+    -- the dark, and Enter would have unlocked one without a password,
+    -- dark, in a bag (touches do nothing either, `ScreenOff`). The power
+    -- button has its own: pressed it wakes, held it asks to turn off.
+    if session.tabletDevice() and session.screenOff and e.key != "power" then
+      session.wake("the key " .. e.key)
+      return true
+    end
+
     -- The computer's own keys, whatever is on the screen: the volume can
     -- be turned down at the lock screen, and a password typed in the
     -- right layout.
@@ -700,15 +710,6 @@ export class Desktop extends View
     -- The first-start setup has it before anything else is in use.
     if session.settingUp then
       return Desktop.setupKey(session, e)
-    end
-
-    -- A tablet's screen off: a keyboard's key wakes it, at the lock
-    -- screen, as an iPad's does, and does nothing else, as touches do
-    -- nothing (`ScreenOff`): Enter would have unlocked one without a
-    -- password, dark, in a bag. The computer's own keys went first.
-    if session.tabletDevice() and session.screenOff then
-      session.wake("the key " .. e.key)
-      return true
     end
 
     -- Choosing what to take a picture of: Escape puts it away, and Space
