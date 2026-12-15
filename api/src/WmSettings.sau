@@ -100,6 +100,12 @@ export extern interface WmSettings
   fn checkUpdate()
   fn downloadUpdate()
 
+  -- Choose the driver of the machine's NVIDIA chip: "automatic",
+  -- "nvidia" (NVIDIA's own) or "open" (nouveau). Used once the computer
+  -- restarts, its files downloaded first where they are missing; how it
+  -- goes is `MachineInfo.graphicsState`.
+  fn chooseGraphicsDriver(choice: string)
+
   -- Look on the internet for newer versions of the programs installed;
   -- and install those of them named in `names`. How it goes is
   -- `MachineInfo.packagesState`, what was found `packageUpdates`.

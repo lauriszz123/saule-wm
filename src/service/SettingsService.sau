@@ -16,6 +16,7 @@ from wm import Alerts, AppInfo, Client, Hardware, Keymap, Launcher, Layouts, Mac
 from ui import Clock, Dock, Palette
 from log import Logger
 from GraphicsCard import GraphicsCard
+from GraphicsDriver import GraphicsDriver
 from HostInfo import HostInfo
 from Preferences import Preferences
 from Storage import Storage
@@ -606,6 +607,11 @@ export class SettingsService implements WmSettings
     info.updateDetail = System.updateDetail
     info.onlineState = System.onlineState
     info.onlineDetail = System.onlineDetail
+    GraphicsDriver.take(System.read(System.folder() .. "/graphics"))
+    info.nvidiaDriver = GraphicsDriver.driver
+    info.graphicsChoice = GraphicsDriver.choice
+    info.graphicsState = GraphicsDriver.state
+    info.graphicsDetail = GraphicsDriver.detail
     info.latestVersion = System.latestVersion
     info.latestSize = System.latestSize
     info.latestNotes = System.latestNotes
@@ -790,6 +796,11 @@ export class SettingsService implements WmSettings
 
   fn checkPackages()
     System.checkPackages()
+  end
+
+  fn chooseGraphicsDriver(choice: string)
+    GraphicsDriver.choose(choice)
+    SettingsService.log.info("graphics driver chosen", {choice: choice})
   end
 
   fn installApp(package: string)

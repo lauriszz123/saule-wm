@@ -1,0 +1,74 @@
+-- The driver of an NVIDIA graphics chip, on Saule Linux: the one in use,
+-- the one chosen in Settings' Displays, and choosing.
+--
+-- Init gives each chip its driver as the machine starts, and says what it
+-- gave in `/run/saule/graphics`, a line a chip:
+--
+--   chip 0000:02:00.0 10de:139b nouveau nvidia=nvidia-580 laptop
+--
+-- `nvidia=` names NVIDIA's own driver's files for the chip, where there
+-- are any: only then is there a choice. saule-system keeps the choice and
+-- says how changing it goes, in its `graphics` file:
+--
+--   choice automatic|nvidia|open
+--   state idle | downloading | restart | failed WHY
+
+from wm import System
+
+export class GraphicsDriver
+  static local GIVEN: string = "/run/saule/graphics"
+
+  -- The NVIDIA chip's driver in use ("nvidia", "nouveau"), "" for none
+  -- with a choice; the choice, and how a change goes.
+  static driver: string = ""
+  static choice: string = "automatic"
+  static state: string = "idle"
+  static detail: string = ""
+
+  -- Init's lines are read once: they do not change until the next start.
+  static local given: string? = nil
+
+  -- Take saule-system's `graphics` file, as read.
+  static fn take(text: string) -> nil
+    if GraphicsDriver.given == nil then
+      GraphicsDriver.given = System.read(GraphicsDriver.GIVEN)
+      GraphicsDriver.driver = GraphicsDriver.inUse(GraphicsDriver.given!)
+    end
+    local choice = System.value(text, "choice")
+    if choice != "" then
+      GraphicsDriver.choice = choice
+    end
+    local state = System.value(text, "state")
+    GraphicsDriver.detail = ""
+    local space = String.indexOf(state, " ")
+    if space != nil then
+      GraphicsDriver.detail = String.sub(state, space! + 1)
+      state = String.sub(state, 1, space! - 1)
+    end
+    if state == "" then
+      state = "idle"
+    end
+    GraphicsDriver.state = state
+  end
+
+  -- The driver of the first chip in init's lines that NVIDIA's own driver
+  -- could run, "" where none could.
+  static fn inUse(given: string) -> string
+    for line in String.split(given, "\n") do
+      local words = String.split(line, " ")
+      if words[1] == "chip" and String.contains(line, " nvidia=") then
+        return words[4] ?? ""
+      end
+    end
+    return ""
+  end
+
+  -- Ask for `choice`: "automatic", "nvidia" or "open".
+  static fn choose(choice: string) -> nil
+    if choice == "automatic" or choice == "nvidia" or choice == "open" then
+      GraphicsDriver.choice = choice
+      GraphicsDriver.state = "restart"
+      System.ask("graphics choose " .. choice)
+    end
+  end
+end

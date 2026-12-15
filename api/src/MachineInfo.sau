@@ -68,6 +68,17 @@ export class MachineInfo
   -- installs as one from a file does (`updateState`).
   onlineState: string = "idle"
   onlineDetail: string = ""
+
+  -- The driver of an NVIDIA graphics chip (Saule Linux): "" where the
+  -- machine has none that NVIDIA's own driver runs; else the one in use
+  -- ("nvidia", NVIDIA's own, or "nouveau", the open one), the one chosen
+  -- ("automatic", "nvidia" or "open"), and how a change goes: "idle",
+  -- "downloading" (NVIDIA's files), "restart" (used once the computer
+  -- restarts) or "failed", with what went wrong.
+  nvidiaDriver: string = ""
+  graphicsChoice: string = "automatic"
+  graphicsState: string = "idle"
+  graphicsDetail: string = ""
   latestVersion: string = ""
   latestSize: integer = 0
   latestNotes: string = ""
