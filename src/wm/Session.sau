@@ -431,6 +431,11 @@ export class Session
   local given: table<string>
 
   local started: boolean
+  -- The display is the process's, started by the first session only (a
+  -- test makes one for each of its cases), under `display`: a test's has
+  -- a name no real one has.
+  static local displayStarted: boolean = false
+  static display: string = "saule.display"
 
   -- The window that had the keyboard when this was last settled, by id;
   -- 0 for none.
@@ -4427,6 +4432,15 @@ export class Session
     end
   end
 
+  -- Become the display, once.
+  static fn startDisplay() -> nil
+    if Session.displayStarted then
+      return
+    end
+    Session.displayStarted = true
+    Compositor.start(Session.display)
+  end
+
   -- Become the display and start `apps`. Needs the window manager's own
   -- window open first, so it runs on the first frame rather than earlier.
   fn start(apps: table<string>) -> nil
@@ -4436,7 +4450,7 @@ export class Session
 
     self.started = true
     self.given = apps
-    Compositor.start()
+    Session.startDisplay()
     Session.log.info(
       "display started",
       {host: Keymap.host, mod: Keymap.scheme()}
@@ -4516,6 +4530,11 @@ export class Session
       chore()
     end
 
+    -- What the apps want of the keyboard, to build the screen anew only
+    -- where that changed: a field tapped while it has the keys says
+    -- it wants text again (off and on), and nothing shown changes.
+    local textBefore = self.textShape()
+    local textSaid = false
     for ev in Compositor.poll() do
       match ev.kind
         case WindowEventKind.Opened then
@@ -4606,7 +4625,7 @@ export class Session
             if client!.textTouched then
               self.keyboardAway = false
             end
-            changed = self.windows("textinput")
+            textSaid = true
           end
 
         case WindowEventKind.Fullscreen then
@@ -4695,8 +4714,23 @@ export class Session
         case _ then nil
       end
     end
+    if textSaid and self.textShape() != textBefore then
+      changed = self.windows("textinput")
+    end
 
     return changed
+  end
+
+  -- Which windows want text, and whether just after a touch, in a line;
+  -- and whether the keyboard was put away.
+  local fn textShape() -> string
+    local parts: table<string> = {tostring(self.keyboardAway)}
+    for client in self.clients do
+      if client.wantsText then
+        Table.insert(parts, "${client.id}:${client.textTouched}")
+      end
+    end
+    return Table.concat(parts, ",")
   end
 
   fn find(id: integer) -> Client?
@@ -4722,6 +4756,20 @@ export class Session
     end
     if self.keyboardAt != 0 and self.keyboardAt != now and self.find(self.keyboardAt) != nil then
       Compositor.sendFocus(self.keyboardAt, false)
+    end
+    -- The on-screen keyboard is the app's that asked for it: another
+    -- window given the keys, it goes down, and comes back for a field
+    -- touched again, as an iPad's.
+    if self.keyboardAt != now then
+      local left = self.find(self.keyboardAt)
+      if left != nil then
+        left!.textTouched = false
+      end
+      if self.focused != nil then
+        self.focused!.textTouched = false
+      end
+      self.keyboardAsked = false
+      self.keyboardAway = false
     end
     if self.focused != nil and self.keyboardAt != now then
       self.focused!.focusedAt = Os.clock()

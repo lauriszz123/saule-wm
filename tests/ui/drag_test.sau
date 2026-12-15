@@ -3,6 +3,7 @@ from uikit import *
 from wm import Session, Client, Program, Launcher
 from ui.DragLayer import DragLayer
 from "wmapi" import WmAppEvents
+from support.Display import startDisplay
 
 -- Files dragged from one app's window to another's (`WmSettings.startDrag`,
 -- `DragLayer`): the app they come from says what it drags; the window
@@ -61,17 +62,10 @@ end
 -- The session asks the compositor about its windows (a Linux app's,
 -- say): one of the test's own, under a name no real one has, started
 -- once the test's window is open.
-class Display
-  static started: boolean = false
-end
-
 fn desk() -> Tester
   local session = Session()
   local t = Tester(DragLayer(session), width: 1280, height: 800)
-  if not Display.started then
-    Compositor.start("saule.display.drag-test.${Os.time()}")
-    Display.started = true
-  end
+  startDisplay()
   window(session, 1, "Documents", 100, 0.0)
   window(session, 2, "notes.txt", 200, 420.0)
   window(session, 3, "Terminal", 300, 840.0)

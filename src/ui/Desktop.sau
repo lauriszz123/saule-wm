@@ -384,7 +384,8 @@ export class Desktop extends View
     local app: View = Spacer()
     local appDock: View = Spacer()
     local appBar: View = Spacer()
-    local keys: View = Spacer()
+    -- The keyboard, there to go down with no app in front.
+    local keys: View = KeyboardSlide(session, over: false, key: "keyboardSlide")
     -- The app's Dock, built always (`AppDock`).
     -- None on a phone: its Dock is the home screen's only.
     if Dock.shown(session) and not session.phone() then

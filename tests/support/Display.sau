@@ -1,0 +1,14 @@
+import shine
+from wm import Session
+
+-- The tests' own display, under a name no real one has, started once the
+-- test's window is open. The process keeps it from one test file to the
+-- next: a later file is told it is started already, and goes on with it.
+export fn startDisplay() -> nil
+  Session.display = "saule.display.wm-test.${Os.time()}"
+  try
+    Session.startDisplay()
+  catch e: Error
+    -- Started by an earlier file of this run.
+  end
+end

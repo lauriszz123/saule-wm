@@ -12,6 +12,10 @@
 -- counted as a thirtieth of a second at most: the frame it is built in
 -- and the one the app lays itself out again in are slow on a small
 -- machine, and counted whole they would leave nothing of the slide.
+--
+-- It is there with no app in front too (`over` false), only to go down:
+-- an app closed or gone home from with the keyboard up takes it down
+-- with it, and the next app does not open under the last one's keys.
 
 import shine
 from uikit import *
@@ -22,6 +26,7 @@ from TouchKeyboard import TouchKeyboard
 
 export class KeyboardSlide extends View
   session: Session
+  over: boolean
 
   -- How long it takes up or down (seconds), and the longest a frame
   -- counts for.
@@ -34,9 +39,10 @@ export class KeyboardSlide extends View
     return true
   end
 
-  fn init(session: Session, key: string? = nil)
+  fn init(session: Session, over: boolean = true, key: string? = nil)
     self.super(key)
     self.session = session
+    self.over = over
   end
 
   -- The keyboard and the home bar's strip under it.
@@ -51,7 +57,7 @@ export class KeyboardSlide extends View
 
   fn tick(el: Element, dt: float) -> nil
     local session = self.session
-    local wanted = TouchInput.showsKeyboard(session)
+    local wanted = self.over and TouchInput.showsKeyboard(session)
     if not wanted and session.keyboardUp then
       -- Going down: the app has its room back already (`Desktop` gives
       -- it while the keyboard is not wanted).

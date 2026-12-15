@@ -1,0 +1,179 @@
+import shine
+from uikit import *
+from wm import Session, Client, System, TouchInput
+from ui.Desktop import Desktop
+from support.Display import startDisplay
+
+-- The on-screen keyboard on a tablet: it is the app's that asked for it.
+-- It goes down with that app (closed, left for another, or put behind the
+-- app switcher), and whatever it was over is drawn again as it goes.
+
+class Pad
+  static session: Session? = nil
+  static t: Tester? = nil
+  static round: integer = 0
+  static ready: boolean = false
+end
+
+-- One window for all the tests (the window manager's pictures are kept
+-- for the window they were made in), a new session in it for each.
+class Fresh extends View
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if el.data.scratch.round != Pad.round then
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    context.data().scratch.round = Pad.round
+    if not Pad.ready then
+      return Spacer()
+    end
+    return Desktop(Pad.session!, {}, key: "desktop${Pad.round}")
+  end
+end
+
+fn app(session: Session, id: integer, title: string) -> Client
+  local client = Client(id, title, session.current, 800.0, 1200.0, true)
+  client.pid = id * 10
+  Table.insert(session.clients, client)
+  session.workspace().add(client, session.split)
+  return client
+end
+
+-- A field in `client` touched: it asks for text just after the touch.
+fn typeIn(session: Session, client: Client) -> nil
+  session.home = false
+  session.focus(client)
+  client.wantsText = true
+  client.textTouched = true
+  session.note("textinput")
+end
+
+fn closeApp(session: Session, client: Client) -> nil
+  session.workspace().remove(client)
+  for i = #session.clients, 1, -1 do
+    if session.clients[i].id == client.id then
+      Table.remove(session.clients, i)
+    end
+  end
+  session.focus(session.workspace().focused)
+  session.note("closed")
+end
+
+-- How far up the keyboard is, once it has had time to go where it goes.
+fn settled() -> float
+  Pad.t!.wait(1.0)
+  return Pad.session!.keyboardLift
+end
+
+describe "The tablet's keyboard" do
+  before do
+    Fake.clock(1765700000)
+    AppLoop.partial = true
+    System.askedForm = "tablet"
+    Pad.session = Session()
+    Pad.round += 1
+    if Pad.t == nil then
+      Pad.t = Tester(Fresh(), device: Device.tabletUpright(), width: 800, height: 1280)
+      Pad.t!.moving = true
+      startDisplay()
+      Pad.ready = true
+      Pad.round += 1
+      Pad.t!.pump(2)
+    else
+      Pad.t!.pump(2)
+    end
+  end
+
+  after do
+    System.askedForm = nil
+  end
+
+  test "comes up for a field touched" do
+    local session = Pad.session!
+    typeIn(session, app(session, 7, "Editor"))
+    expect(settled()).toBe(1.0)
+  end
+
+  test "goes down with the app that asked for it, closed" do
+    local session = Pad.session!
+    app(session, 8, "Settings")
+    typeIn(session, app(session, 7, "Editor"))
+    expect(settled()).toBe(1.0)
+    closeApp(session, session.find(7)!)
+    expect(settled()).toBe(0.0)
+  end
+
+  test "goes down with its app closed to the home screen, and stays down for the next" do
+    local session = Pad.session!
+    local editor = app(session, 7, "Editor")
+    typeIn(session, editor)
+    expect(settled()).toBe(1.0)
+    closeApp(session, editor)
+    session.goHome()
+    expect(settled()).toBe(0.0)
+    local settings = app(session, 8, "Settings")
+    session.home = false
+    session.focus(settings)
+    session.note("opened")
+    Pad.t!.pump()
+    expect(session.keyboardLift).toBe(0.0)
+    expect(settled()).toBe(0.0)
+  end
+
+  test "is not another app's: one left with its field touched has it no more" do
+    local session = Pad.session!
+    local settings = app(session, 8, "Settings")
+    typeIn(session, settings)
+    expect(settled()).toBe(1.0)
+    local editor = app(session, 7, "Editor")
+    session.focus(editor)
+    session.note("opened")
+    expect(settled()).toBe(0.0)
+    closeApp(session, editor)
+    expect(session.focused!.id).toBe(8)
+    expect(settled()).toBe(0.0)
+  end
+
+  test "comes back for a field touched again in the app it went down for" do
+    local session = Pad.session!
+    local settings = app(session, 8, "Settings")
+    typeIn(session, settings)
+    local editor = app(session, 7, "Editor")
+    session.focus(editor)
+    session.note("opened")
+    expect(settled()).toBe(0.0)
+    session.focus(settings)
+    typeIn(session, settings)
+    expect(settled()).toBe(1.0)
+  end
+
+  test "goes down behind the app switcher" do
+    local session = Pad.session!
+    typeIn(session, app(session, 7, "Editor"))
+    expect(settled()).toBe(1.0)
+    session.openSwitcher()
+    expect(settled()).toBe(0.0)
+  end
+
+  test "is drawn over as it goes: the screen after is as drawn whole" do
+    local session = Pad.session!
+    local editor = app(session, 7, "Editor")
+    typeIn(session, editor)
+    expect(settled()).toBe(1.0)
+    closeApp(session, editor)
+    session.goHome()
+    expect(settled()).toBe(0.0)
+    local folder = Fake.home()
+    Graphics.captureScreenshot(folder .. "/drawn.png")
+    Repaint.changedEverywhere()
+    Pad.t!.pump()
+    Graphics.captureScreenshot(folder .. "/whole.png")
+    expect(Graphics.compareImages(folder .. "/whole.png", folder .. "/drawn.png", folder .. "/diff.png", 0)).toBe(0)
+  end
+end

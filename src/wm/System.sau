@@ -150,9 +150,9 @@ export class System
     return (short as float) / Window.getScale()
   end
 
-  -- The form asked for as this started (`SAULE_FORM`), whatever the
-  -- machine is; nil to follow it.
-  static local askedForm: string? = Os.getenv("SAULE_FORM")
+  -- The form asked for as this started (`SAULE_FORM`), or by a test,
+  -- whatever the machine is; nil to follow it.
+  static askedForm: string? = Os.getenv("SAULE_FORM")
   static local readAt: float = -1.0
 
   -- The folder's time at the last read of its files (-1: read them

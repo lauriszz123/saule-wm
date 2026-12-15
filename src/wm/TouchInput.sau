@@ -122,7 +122,8 @@ export class TouchInput
     if session.searching then
       return not session.keyboardAway
     end
-    if session.home or session.focused == nil then
+    -- Down behind the app switcher, and for an app quit from it.
+    if session.home or session.focused == nil or session.switcherOpen then
       return false
     end
     if session.keyboardAsked then
