@@ -59,6 +59,19 @@ end
 
 -- An app installed from the App Store or a file: see saule-linux's
 -- `system/src/apps.rs`.
+-- An app being installed or removed (saule-linux's `apps/jobs.rs`).
+export class LinuxJob
+  id: string
+  phase: string
+  percent: integer
+
+  fn init(id: string, phase: string, percent: integer)
+    self.id = id
+    self.phase = phase
+    self.percent = percent
+  end
+end
+
 export class LinuxApp
   id: string
   name: string
@@ -303,8 +316,9 @@ export class System
   static installedApps: table<LinuxApp> = {}
   static appsState: string = "idle"
   static appsDetail: string = ""
-  static appsStep: integer = 0
-  static appsSteps: integer = 0
+  -- Each app being installed or removed: its id, "waiting",
+  -- "downloading", "installing" or "removing", and its percent.
+  static appsJobs: table<LinuxJob> = {}
   static packagesState: string = "idle"
   static packagesDetail: string = ""
   static packagesChecked: integer = 0
@@ -643,17 +657,18 @@ export class System
     if System.appsState == "" then
       System.appsState = "idle"
     end
-    local doing = String.split(System.value(text, "doing"), " ")
-    System.appsStep = Machine.whole(doing[1] ?? "")
-    System.appsSteps = Machine.whole(doing[2] ?? "")
     local apps: table<LinuxApp> = {}
+    local jobs: table<LinuxJob> = {}
     for line in String.split(text, "\n") do
       local fields = String.split(line, "\t")
       if fields[1] == "app" and #fields >= 4 then
         Table.insert(apps, LinuxApp(fields[2]!, fields[3]!, fields[4]!))
+      elseif fields[1] == "job" and #fields >= 4 then
+        Table.insert(jobs, LinuxJob(fields[2]!, fields[3]!, Machine.whole(fields[4]!)))
       end
     end
     System.installedApps = apps
+    System.appsJobs = jobs
   end
 
   -- What a request may carry: one line, no tabs.
@@ -663,24 +678,31 @@ export class System
 
   static fn installApp(package: string) -> nil
     if System.plain(package) and not String.contains(package, " ") then
-      System.appsState = "installing"
-      System.appsDetail = "deb:" .. package
       System.ask("apps install " .. package)
     end
   end
 
+  -- The App Store's app `id`, installed the way the system's catalog
+  -- says this machine installs it (Ubuntu's package or Flathub's).
+  static fn getApp(id: string) -> nil
+    if System.plain(id) and not String.contains(id, " ") then
+      System.ask("apps get " .. id)
+    end
+  end
+
+  -- The App Store's catalog made again now.
+  static fn refreshStore() -> nil
+    System.ask("store refresh")
+  end
+
   static fn installAppFile(path: string, password: string) -> nil
     if System.plain(path) and not String.contains(password, "\t") and not String.contains(password, "\n") then
-      System.appsState = "installing"
-      System.appsDetail = "file:" .. path
       System.ask("apps file " .. password .. "\t" .. path)
     end
   end
 
   static fn removeApp(id: string) -> nil
     if System.plain(id) and not String.contains(id, " ") then
-      System.appsState = "removing"
-      System.appsDetail = id
       System.ask("apps remove " .. id)
     end
   end

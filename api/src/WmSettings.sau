@@ -118,6 +118,12 @@ export extern interface WmSettings
   -- (`InstalledApp.id`); open one. How it goes is
   -- `MachineInfo.appsState`.
   fn installApp(package: string)
+  -- The App Store's app `id` (its catalog's), installed as the system
+  -- installs it on this machine: Ubuntu's package or Flathub's. How it
+  -- goes is `MachineInfo.appsState`.
+  fn getApp(id: string)
+  -- The App Store's catalog fetched again now, not at its daily time.
+  fn refreshStore()
   fn installAppFile(path: string, password: string)
   fn removeApp(id: string)
   fn openApp(entry: string)

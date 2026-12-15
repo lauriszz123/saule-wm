@@ -11,7 +11,7 @@
 
 import shine
 from uikit import Activity, Color, Date, Display, Element, MotionPrefs, Repaint
-from "wmapi" import PackageUpdate, InstalledApp, BarMenu, BarMenuItem, FoundFile, SearchAgent, WmAppEvents, BluetoothDevice, MachineInfo, Presets, SoundOutput, StorageReport, SystemInfo, SystemLook, Fonts, WifiNetwork, WmOptions, WmService, WmSettings
+from "wmapi" import PackageUpdate, AppJob, InstalledApp, BarMenu, BarMenuItem, FoundFile, SearchAgent, WmAppEvents, BluetoothDevice, MachineInfo, Presets, SoundOutput, StorageReport, SystemInfo, SystemLook, Fonts, WifiNetwork, WmOptions, WmService, WmSettings
 from wm import Alerts, AppInfo, Client, Hardware, Keymap, Launcher, Layouts, Machine, Media, Pointer, Power, Program, Rotation, Session, Split, System, Zones
 from ui import Clock, Dock, Palette
 from log import Logger
@@ -654,8 +654,15 @@ export class SettingsService implements WmSettings
     info.installedApps = apps
     info.appsState = System.appsState
     info.appsDetail = System.appsDetail
-    info.appsStep = System.appsStep
-    info.appsSteps = System.appsSteps
+    local jobs: table<AppJob> = {}
+    for each in System.appsJobs do
+      local job = AppJob()
+      job.id = each.id
+      job.phase = each.phase
+      job.percent = each.percent
+      Table.insert(jobs, job)
+    end
+    info.appsJobs = jobs
 
     info.layoutsOffered = Layouts.offered()
     info.layout = Layouts.code()
@@ -806,6 +813,15 @@ export class SettingsService implements WmSettings
   fn installApp(package: string)
     System.installApp(package)
     SettingsService.log.info("app asked for", {package: package})
+  end
+
+  fn getApp(id: string)
+    System.getApp(id)
+    SettingsService.log.info("store app asked for", {id: id})
+  end
+
+  fn refreshStore()
+    System.refreshStore()
   end
 
   fn installAppFile(path: string, password: string)

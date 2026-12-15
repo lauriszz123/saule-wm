@@ -12,7 +12,7 @@ from WifiNetwork import WifiNetwork
 from SoundOutput import SoundOutput
 from BluetoothDevice import BluetoothDevice
 from PackageUpdate import PackageUpdate
-from InstalledApp import InstalledApp
+from InstalledApp import AppJob, InstalledApp
 
 export class MachineInfo
   -- Whether anything answers for the computer at all: on Saule Linux.
@@ -115,15 +115,13 @@ export class MachineInfo
   packagesPercent: integer = 0
   packagesAllPercent: integer = 0
 
-  -- The apps installed (`InstalledApp`), and installing or removing one:
-  -- "idle", "installing" or "removing" with the app's id after it (an
-  -- app from a file: `file:PATH`), or "failed" with what went wrong;
-  -- while installing, the package of how many.
+  -- The apps installed (`InstalledApp`); those being installed or
+  -- removed (`AppJob`), each on its own; and "idle", or "failed" with
+  -- what went wrong last in `appsDetail`.
   installedApps: table<InstalledApp> = {}
+  appsJobs: table<AppJob> = {}
   appsState: string = "idle"
   appsDetail: string = ""
-  appsStep: integer = 0
-  appsSteps: integer = 0
 
   -- The screen's backlight: whether there is one to set, and how bright
   -- from 0 to 100.

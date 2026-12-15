@@ -3,10 +3,23 @@
 -- bridge from its desktop entry.
 
 export class InstalledApp
-  -- What it is asked for by: `deb:PACKAGE` or `appimage:NAME`.
+  -- What it is asked for by: `deb:PACKAGE`, `flatpak:ID` or
+  -- `appimage:NAME`.
   id: string = ""
   -- Its name, as its desktop entry says.
   name: string = ""
   -- Its desktop entry: the file's name without `.desktop`.
   entry: string = ""
+end
+
+-- An app being installed or removed: as many at once as were asked for,
+-- each going on its own (saule-linux's `system/src/apps/jobs.rs`).
+export class AppJob
+  -- The id the app will have (`flatpak:ID`, `deb:PACKAGE`), or the file
+  -- it comes from (`file:PATH`).
+  id: string = ""
+  -- "waiting" (its turn), "downloading", "installing" or "removing".
+  phase: string = ""
+  -- How much of it is done, 0 to 100.
+  percent: integer = 0
 end

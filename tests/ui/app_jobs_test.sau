@@ -1,0 +1,31 @@
+import shine
+from uikit import *
+from wm import System
+
+-- saule-system's `apps` file (saule-linux's `system/src/apps.rs`), as
+-- the window manager reads it.
+describe "The apps being installed" do
+  test "are read each with how far it is, beside the apps installed" do
+    local folder = Os.tmpname()
+    Os.mkdir(folder)
+    local file = Io.open(folder .. "/apps", IoMode.Write)!
+    file.write("state failed Unable to reach Flathub.\n"
+      .. "job\tflatpak:org.gnome.Chess\tdownloading\t42\n"
+      .. "job\tdeb:vlc\twaiting\t0\n"
+      .. "app\tflatpak:org.gimp.GIMP\tGIMP\torg.gimp.GIMP\n")
+    file.close()
+    Os.setenv("SAULE_SYSTEM", folder)
+    System.soon()
+    System.refresh()
+    expect(#System.appsJobs).toBe(2)
+    expect(System.appsJobs[1]!.id).toBe("flatpak:org.gnome.Chess")
+    expect(System.appsJobs[1]!.phase).toBe("downloading")
+    expect(System.appsJobs[1]!.percent).toBe(42)
+    expect(System.appsJobs[2]!.phase).toBe("waiting")
+    expect(System.installedApps[1]!.entry).toBe("org.gimp.GIMP")
+    expect(System.appsState).toBe("failed")
+    expect(System.appsDetail).toBe("Unable to reach Flathub.")
+    Os.unsetenv("SAULE_SYSTEM")
+    System.soon()
+  end
+end
