@@ -1,0 +1,94 @@
+import shine
+from uikit import *
+from wm import Session
+from support.Tablet import Pad, app
+
+-- The apps (`Session.programs`) and the Dock's (`Session.dockPrograms`):
+-- each lists the apps' folder and the Linux apps', and a build of the
+-- screen asks for them many times, so they are made once a frame.
+describe "The lists of apps" do
+  local folder = ""
+
+  before do
+    -- Apps to list, as a tablet has them.
+    folder = Os.tmpname() .. "-apps"
+    Os.mkdir(folder)
+    for name in {"calculator", "clock", "editor", "files", "settings", "terminal", "weather", "web"} do
+      Io.open(folder .. "/" .. name, IoMode.Write)!.close()
+    end
+    Os.setenv("SAULE_APPS", folder)
+    Pad.fresh()
+  end
+
+  after do
+    Pad.done()
+    Os.unsetenv("SAULE_APPS")
+    for name in Os.list(folder) do
+      Os.remove(folder .. "/" .. name)
+    end
+    Os.remove(folder)
+  end
+
+  test "are made once a frame, however often asked for" do
+    local session = Pad.session!
+    session.programs()
+    session.dockPrograms()
+    local apps = session.programsKept
+    local dock = session.dockProgramsKept
+    expect(apps != nil and dock != nil).toBeTrue()
+    session.programs()
+    session.dockPrograms()
+    expect(session.programsKept == apps).toBeTrue()
+    expect(session.dockProgramsKept == dock).toBeTrue()
+  end
+
+  test "are made again the next frame" do
+    local session = Pad.session!
+    session.programs()
+    local apps = session.programsKept
+    Pad.t!.pump(1)
+    session.programs()
+    expect(session.programsKept == apps).toBeFalse()
+  end
+
+  test "are the caller's to change, the kept one as it was" do
+    local session = Pad.session!
+    local first = session.programs()
+    local count = #first
+    Table.insert(first, first[1]!)
+    expect(#session.programs()).toBe(count)
+  end
+
+  test "the Dock's follows an app kept in it in the same frame" do
+    local session = Pad.session!
+    local before = session.dockPrograms()
+    local names: table<string> = {}
+    for program in before do
+      Table.insert(names, String.lower(program.name))
+    end
+    local other = ""
+    for program in session.programs() do
+      local name = String.lower(program.name)
+      if not Table.contains(names, name) and Session.dockable(name) then
+        other = name
+        break
+      end
+    end
+    expect(other != "").toBeTrue()
+    session.keepInDock(other, true)
+    local after: table<string> = {}
+    for program in session.dockPrograms() do
+      Table.insert(after, String.lower(program.name))
+    end
+    expect(Table.contains(after, other)).toBeTrue()
+  end
+
+  test "the Dock's follows a window opened in the same frame" do
+    local session = Pad.session!
+    session.dockPrograms()
+    local said = session.dockProgramsFor
+    app(session, 9, "Editor")
+    session.dockPrograms()
+    expect(session.dockProgramsFor == said).toBeFalse()
+  end
+end

@@ -129,6 +129,8 @@ export class Desktop extends View
     end
 
     self.session.start(self.apps)
+    -- The apps as they are now, listed again once this frame.
+    self.session.forgetPrograms()
 
     -- The home screen's Dock rising into its place, an app gone home
     -- from under it (`Session.dockRise`).

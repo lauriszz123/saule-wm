@@ -2081,6 +2081,15 @@ export class Session
   end
 
   fn dockPrograms() -> table<Program>
+    local said = self.dockSaid()
+    if self.dockProgramsKept == nil or self.dockProgramsFor != said then
+      self.dockProgramsKept = self.dockProgramsListed()
+      self.dockProgramsFor = said
+    end
+    return Session.copied(self.dockProgramsKept!)
+  end
+
+  fn dockProgramsListed() -> table<Program>
     -- The apps kept in the Dock in order, with those that stay there
     -- (`fixedInDock`) where a fresh Dock has them when they are missing:
     -- Files first, Apps after it.
@@ -4028,6 +4037,47 @@ export class Session
   -- App Store or from a file (`System.installedApps`), opened by the Linux apps
   -- bridge: one list, by name, as they are on a Mac.
   fn programs() -> table<Program>
+    if self.programsKept == nil then
+      self.programsKept = self.programsListed()
+    end
+    return Session.copied(self.programsKept!)
+  end
+
+  -- What `programs` and `dockPrograms` found this frame. Each lists the
+  -- apps' folder, names every app and sorts them, and the Dock's reads
+  -- the Linux apps' list as well; one build of the screen asked for them
+  -- a dozen times, a third of a "sync" frame. Forgotten as each frame
+  -- starts (`Desktop.tick`); the Dock's as well where what it is made
+  -- from is not as it was (`dockSaid`).
+  programsKept: table<Program>? = nil
+  dockProgramsKept: table<Program>? = nil
+  dockProgramsFor: string = ""
+
+  fn forgetPrograms() -> nil
+    self.programsKept = nil
+    self.dockProgramsKept = nil
+  end
+
+  -- A list to change as the caller likes, the kept one as it was.
+  static fn copied(programs: table<Program>) -> table<Program>
+    local out: table<Program> = {}
+    for program in programs do
+      Table.insert(out, program)
+    end
+    return out
+  end
+
+  -- What the Dock's apps are made from, here: the apps kept and their
+  -- order, the form, and the windows (a Linux app's is in it while open).
+  fn dockSaid() -> string
+    local parts: table<string> = {String.join(",", self.dockKept), String.join(",", self.dockOrder), tostring(self.tablet())}
+    for client in self.clients do
+      Table.insert(parts, tostring(client.id))
+    end
+    return String.join("|", parts)
+  end
+
+  fn programsListed() -> table<Program>
     local all = Launcher.programs(self.given)
     if #System.installedApps == 0 then
       return all
