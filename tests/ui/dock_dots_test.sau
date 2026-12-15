@@ -1,0 +1,46 @@
+import shine
+from uikit import *
+from ui.DockApp import DockDots
+
+-- The dots under a Dock icon: they move when the windows change and then
+-- rest, with nothing worked out at the frames after.
+class Shown
+  static windows: integer = 1
+end
+
+class Host extends View
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if el.data.scratch.windows != Shown.windows then
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    context.data().scratch.windows = Shown.windows
+    return DockDots(Shown.windows).frame(width: 40.0, height: 4.0).aligned(Alignment.center())
+  end
+end
+
+describe "The dots under a Dock icon" do
+  test "rest once in place, and move again for a new window" do
+    Shown.windows = 1
+    local t = Tester(Host(), width: 200, height: 100)
+    t.wait(1.0)
+    local before = DockDots.worked
+    t.pump(30)
+    expect(DockDots.worked).toBe(before)
+
+    Shown.windows = 3
+    t.pump(5)
+    expect(DockDots.worked > before).toBeTrue()
+    t.wait(1.0)
+    local after = DockDots.worked
+    t.pump(30)
+    expect(DockDots.worked).toBe(after)
+    t.close()
+  end
+end

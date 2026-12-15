@@ -1,0 +1,61 @@
+import shine
+from uikit import *
+from wm import Flight
+from ui.Recorder import Recorder
+from support.Tablet import Pad
+
+-- The flight recorder's eye on the screen: a change noted within a tenth
+-- of a second, the state not worked out again at every frame.
+class Frames
+  static at: float = 100.0
+end
+
+-- One frame of the loop, `dt` seconds after the last.
+fn frame(dt: float) -> nil
+  Frames.at += dt
+  local t = FrameTimes()
+  t.start = Frames.at
+  t.ended = Frames.at
+  Recorder.frame(t)
+end
+
+fn noted(said: string) -> boolean
+  for line in Flight.lines() do
+    if String.contains(line, said) then
+      return true
+    end
+  end
+  return false
+end
+
+describe "The flight recorder" do
+  before do
+    Pad.fresh()
+    Recorder.start(Pad.session!)
+    frame(0.0)
+  end
+
+  after do
+    AppLoop.frameWatch = nil
+    AppLoop.pointerWatch = nil
+    Pad.done()
+  end
+
+  test "looks at the screen ten times a second, not at every frame" do
+    local before = Recorder.looks
+    for i = 1, 60 do
+      frame(1.0 / 60.0)
+    end
+    local looked = Recorder.looks - before
+    expect(looked >= 7).toBeTrue()
+    expect(looked <= 11).toBeTrue()
+  end
+
+  test "notes the switcher opening within a tenth of a second" do
+    Pad.session!.switcherOpen = true
+    for i = 1, 7 do
+      frame(1.0 / 60.0)
+    end
+    expect(noted("switcher closed → open")).toBeTrue()
+  end
+end

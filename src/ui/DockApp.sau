@@ -576,6 +576,8 @@ export class DockDots extends View
   static most: integer = 5
   static size: float = 4.0
   static apart: float = 7.0
+  -- Frames on which some dots moved, or were looked at to see if they had.
+  static worked: integer = 0
 
   fn init(windows: integer, key: string? = nil)
     self.super(key)
@@ -605,6 +607,12 @@ export class DockDots extends View
   fn tick(el: Element, dt: float) -> nil
     local state = el.data.scratch
     local count = Math.min(self.windows, DockDots.most)
+    -- At rest for as many windows as there are: nothing to work out, at
+    -- every frame, for every app in the Dock.
+    if state.restsFor == count then
+      return
+    end
+    DockDots.worked += 1
     local at = (state.at as table<float>?) ?? {}
     local there = (state.there as table<float>?) ?? {}
     local strong = (state.strong as table<float>?) ?? {}
@@ -662,6 +670,9 @@ export class DockDots extends View
     if moved then
       el.markNeedsPaint()
       Repaint.request()
+      state.restsFor = nil
+    else
+      state.restsFor = count
     end
   end
 

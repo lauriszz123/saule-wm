@@ -51,8 +51,16 @@ export class Recorder
   static local pinchLast: float = 0.0
   static local pinchAt: float = -1.0
 
-  -- What the screen showed at the last frame, by name.
+  -- What the screen showed when last looked at, by name.
   static local shown: table<string, string> = {}
+  -- How often the screen's state is looked at, in seconds: not at every
+  -- frame, where working it out (the windows in order of use, each app's
+  -- name) took a twentieth of a tablet's frame. A change is noted within
+  -- that long of it.
+  static watchEvery: float = 0.1
+  static local watchedAt: float = -1.0
+  -- How many times it has been looked at.
+  static looks: integer = 0
 
   static fn start(session: Session) -> nil
     Recorder.session = session
@@ -100,7 +108,10 @@ export class Recorder
       Flight.note("touch", String.format("pinch %.2f → %.2f", Recorder.pinchFirst, Recorder.pinchLast))
       Recorder.pinchAt = -1.0
     end
-    Recorder.watchState()
+    if Recorder.watchedAt < 0.0 or now - Recorder.watchedAt >= Recorder.watchEvery then
+      Recorder.watchedAt = now
+      Recorder.watchState()
+    end
     if now - Recorder.writtenAt >= Recorder.writeEvery then
       Recorder.writtenAt = now
       Flight.write()
@@ -242,6 +253,7 @@ export class Recorder
       return
     end
     local session = Recorder.session!
+    Recorder.looks += 1
     local now: table<string, string> = {}
     local yes = fn(on: boolean) -> string
       if on then
