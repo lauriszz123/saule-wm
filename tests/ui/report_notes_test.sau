@@ -1,0 +1,20 @@
+import shine
+from uikit import *
+from wm import Session
+from support.Tablet import Pad
+
+describe "The report's notes" do
+  test "say the scale the screen is drawn at, not the 0 of one chosen to suit it" do
+    Pad.fresh()
+    local s = Pad.session!
+    local scale = ""
+    for note in s.reportNotes() do
+      if String.starts(note, "scale=") then
+        scale = note
+      end
+    end
+    expect(scale).toBe("scale=" .. tostring(Window.getScale()) .. " (automatic)")
+    expect(scale != "scale=0.0").toBe(true)
+    Pad.done()
+  end
+end

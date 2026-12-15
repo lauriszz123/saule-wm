@@ -2822,29 +2822,43 @@ export class Session
     return String.join("+", said)
   end
 
+  -- How the scale was chosen, said after the scale in a report.
+  static fn scaleChosen(scale: float) -> string
+    if scale <= 0.0 then
+      return " (automatic)"
+    end
+    return " (chosen)"
+  end
+
   -- A report of the computer, for finding out why something does not
   -- work on it, written by the system to the USB drive plugged in. What
   -- the system cannot see for itself is said with it: what draws the
   -- screen, and how.
   fn saveReport() -> nil
+    if not System.there then
+      self.notify("System Report Unavailable", "System reports can only be saved on Saule Linux.")
+      return
+    end
+    System.saveReport(String.join("; ", self.reportNotes()))
+    Session.log.info("report asked for")
+  end
+
+  -- What the report says of the screen, as "name=value" lines of its
+  -- System section.
+  fn reportNotes() -> table<string>
     local drawn = Graphics.getRenderer()
     if drawn == "" then
       drawn = "the processor"
     end
     local w, h = Window.getSize()
-    local notes = {
+    return {
       "drawn by=" .. drawn,
       "why=" .. String.replace(Graphics.getRendererProblem(), ";", ","),
       "screen=" .. tostring(w) .. "x" .. tostring(h),
-      "scale=" .. tostring(self.scale),
+      -- As drawn, and as chosen (0, what suits the screen: automatic).
+      "scale=" .. tostring(Window.getScale()) .. Session.scaleChosen(self.scale),
       "windows=" .. tostring(#self.clients),
     }
-    if not System.there then
-      self.notify("System Report Unavailable", "System reports can only be saved on Saule Linux.")
-      return
-    end
-    System.saveReport(String.join("; ", notes))
-    Session.log.info("report asked for")
   end
 
   -- A picture of the screen as it is, kept in Pictures as a PNG named
