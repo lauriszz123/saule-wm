@@ -71,27 +71,26 @@ export class GrowingCard extends SingleChildView
     return true
   end
 
+  -- While it grows or shrinks the whole window is drawn again: a card
+  -- going back from a taller one (Bluetooth's into the connections')
+  -- was drawn past its own box and past Control Centre's grid, and
+  -- painting only what changed there left the taller card's foot on the
+  -- screen (lauriszz123/saule-wm#14). A card moves for about a third of
+  -- a second.
   fn tick(el: Element, dt: float) -> nil
     local now: fn() -> CardBox = self.box
     local b = now()
     local scratch: table = el.data.scratch
     local was: CardBox? = scratch.box as CardBox?
     scratch.box = b
-    if was == nil then
-      return
+    if was != nil then
+      local w = was!
+      if w.x == b.x and w.y == b.y and w.w == b.w and w.h == b.h then
+        return
+      end
     end
-    local w = was!
-    if w.x == b.x and w.y == b.y and w.w == b.w and w.h == b.h then
-      return
-    end
-    local m = Element.paintMargin
-    el.markMovedWithin(
-      Math.min(w.x, b.x) - m,
-      Math.min(w.y, b.y) - m,
-      Math.max(w.x + w.w, b.x + b.w) + m,
-      Math.max(w.y + w.h, b.y + b.h) + m,
-      false
-    )
+    Repaint.changedEverywhere()
+    Repaint.requestMarked()
   end
 
   fn paint(el: Element, x: float, y: float) -> nil
