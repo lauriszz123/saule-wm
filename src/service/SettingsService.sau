@@ -10,7 +10,7 @@
 -- room for windows at all.
 
 import shine
-from uikit import Color, Date, Display, Element, MotionPrefs, Repaint
+from uikit import Activity, Color, Date, Display, Element, MotionPrefs, Repaint
 from "wmapi" import PackageUpdate, InstalledApp, BarMenu, BarMenuItem, FoundFile, SearchAgent, WmAppEvents, BluetoothDevice, MachineInfo, Presets, SoundOutput, StorageReport, SystemInfo, SystemLook, Fonts, WifiNetwork, WmOptions, WmService, WmSettings
 from wm import Alerts, AppInfo, Client, Hardware, Keymap, Launcher, Layouts, Machine, Media, Pointer, Power, Program, Rotation, Session, Split, System, Zones
 from ui import Clock, Dock, Palette
@@ -22,6 +22,8 @@ from Storage import Storage
 
 export class SettingsService implements WmSettings
   static local log: Logger = Logger("wm.settings")
+  -- Whether the graphics chips were named ahead of time (see the chore).
+  static local named: boolean = false
 
   session: Session
 
@@ -75,6 +77,14 @@ export class SettingsService implements WmSettings
       end
       Preferences.frame()
       Storage.collect()
+      -- The graphics chips named once, before Settings first asks (its
+      -- About): naming one can read the whole pci.ids list, 0.1 s on the
+      -- tablet, which held the zoom of Settings opening the first time
+      -- after each start. Done once nothing was touched for 3 s.
+      if not SettingsService.named and Activity.idle() > 3.0 then
+        SettingsService.named = true
+        GraphicsCard.cards()
+      end
     end)
     local saved = Preferences.load()
     if saved != nil then
