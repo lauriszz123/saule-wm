@@ -1,0 +1,74 @@
+-- A Control Centre module that sinks as one while a finger is held on any
+-- part of it, its buttons too, as an iPad's: a little at once, then
+-- slowly further until it opens out into its card (`ControlCards`).
+-- Each part says how far through its hold it is (`Pressable.onHolding`)
+-- to `held`.
+
+import shine
+from uikit import *
+
+export class HeldModule extends SingleChildView
+  -- How far the hold has gone, 0 to 1: a press on any part of it.
+  static share: float = 0.0
+  -- Smaller by this much at the press, and by `deep` more at the hold.
+  static pressed: float = 0.03
+  static deep: float = 0.08
+
+  fn init(child: View, key: string? = nil)
+    self.super(child, key)
+  end
+
+  -- What each part is told to say: how far a finger's hold has gone.
+  static fn held(share: float) -> nil
+    HeldModule.share = share
+  end
+
+  -- How large it is drawn at `share` of the way through a hold: pressed
+  -- in at once, then further, slow at first.
+  static fn scale(share: float) -> float
+    if share <= 0.0 then
+      return 1.0
+    end
+    return 1.0 - HeldModule.pressed - HeldModule.deep * share * share
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Drawn again as the hold goes on: eased toward where it is, so a let
+  -- go comes back up smoothly.
+  fn tick(el: Element, dt: float) -> nil
+    local state = el.data.scratch
+    local at = (state.at as float?) ?? 1.0
+    local target = HeldModule.scale(HeldModule.share)
+    if MotionPrefs.reduced then
+      target = 1.0
+    end
+    if at == target then
+      return
+    end
+    local next = at + (target - at) * Math.min(dt * 24.0, 1.0)
+    if Math.abs(next - target) < 0.0005 then
+      next = target
+    end
+    state.at = next
+    el.markNeedsPaint()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local k = (el.data.scratch.at as float?) ?? 1.0
+    if k == 1.0 then
+      el.paintChildren(x, y)
+      return
+    end
+    local cx = x + el.size.width / 2.0
+    local cy = y + el.size.height / 2.0
+    Graphics.push()
+    Graphics.translate(cx, cy)
+    Graphics.scale(k, k)
+    Graphics.translate(-cx, -cy)
+    el.paintChildren(x, y)
+    Graphics.pop()
+  end
+end
