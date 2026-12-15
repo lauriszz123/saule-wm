@@ -305,6 +305,15 @@ export class Desktop extends View
   -- itself out again once it is there.
   static local opened: string = ""
 
+  static fn tabletKeys(session: Session, full: Client?) -> View
+    if not session.tablet() then
+      return Spacer()
+    end
+    -- None for an app filling all of the screen (a game): it has none.
+    local over = full != nil and not full!.fullscreen
+    return KeyboardSlide(session, over: over, key: "keyboardSlide")
+  end
+
   static fn opening(session: Session) -> nil
     local scale = Window.getScale()
     local width = 0
@@ -391,8 +400,6 @@ export class Desktop extends View
     local app: View = Spacer()
     local appDock: View = Spacer()
     local appBar: View = Spacer()
-    -- The keyboard, there to go down with no app in front.
-    local keys: View = KeyboardSlide(session, over: false, key: "keyboardSlide")
     -- The app's Dock, built always (`AppDock`).
     -- None on a phone: its Dock is the home screen's only.
     if Dock.shown(session) and not session.phone() then
@@ -415,7 +422,6 @@ export class Desktop extends View
       if not room then
         appBar = HomeBar(session, key: "homeBar")
       end
-      keys = KeyboardSlide(session, key: "keyboardSlide")
     end
     return ZStack(children: {
       Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Motion(child: home, opacity: seen), key: "home"),
@@ -426,7 +432,6 @@ export class Desktop extends View
       Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: app, key: "app"),
       Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: appDock, key: "dock"),
       Positioned(left: 0.0, right: 0.0, bottom: 0.0, height: HomeBar.height, child: appBar, key: "bar"),
-      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: keys, key: "keys"),
     })
   end
 
@@ -558,6 +563,11 @@ export class Desktop extends View
       about,
       Desktop.cover(Desktop.switcher(session), "switcher"),
       Desktop.cover(Desktop.appSwitcher(session), "appSwitcher"),
+      -- A tablet's keyboard under the app in front: over the switcher,
+      -- so it is seen going down as the app shrinks into its card. There
+      -- with no app in front too, only to go down: an app closed or gone
+      -- home from with it up takes it down with it.
+      Desktop.cover(Desktop.tabletKeys(session, full), "tabletKeys"),
       thumbnail,
       shotTools,
       shot,

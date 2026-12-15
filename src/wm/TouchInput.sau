@@ -122,8 +122,9 @@ export class TouchInput
     if session.searching then
       return not session.keyboardAway
     end
-    -- Down behind the app switcher, and for an app quit from it.
-    if session.home or session.focused == nil or session.switcherOpen then
+    -- Down as the app shrinks into the switcher, and up again only once
+    -- it is back filling the screen; down for an app quit from it.
+    if session.home or session.focused == nil or session.switcherShown() then
       return false
     end
     if session.keyboardAsked then

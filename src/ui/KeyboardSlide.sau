@@ -134,7 +134,7 @@ export class KeyboardSlide extends View
     local keys = VStack(alignment: StackAlignment.Fill) do
       TouchKeyboard(session, key: "keyboard").frame(height: TouchKeyboard.height()).lazy()
       strip.frame(height: HomeBar.height)
-    end.background(Palette.windowBlank)
+    end.background(Palette.windowBlank).accessibility(role: AccessRole.Group, label: "Keyboard")
     local high = KeyboardSlide.height()
     return ZStack(children: {
       Placed(child: keys, place: fn() -> ZStackData

@@ -16,6 +16,18 @@ fn typeIn(session: Session, client: Client) -> nil
   session.note("textinput")
 end
 
+-- What the screen says, in the order it is drawn.
+fn said(node: AccessNode, into: table<string> = {}) -> table<string>
+  local label = node.semantics.label
+  if label != nil then
+    Table.insert(into, label!)
+  end
+  for child in node.children do
+    said(child, into)
+  end
+  return into
+end
+
 -- How far up the keyboard is, once it has had time to go where it goes.
 fn settled() -> float
   Pad.t!.wait(1.0)
@@ -90,12 +102,53 @@ describe "The tablet's keyboard" do
     expect(settled()).toBe(1.0)
   end
 
-  test "goes down behind the app switcher" do
+  test "slides down as the app shrinks into the switcher, over it" do
     local session = Pad.session!
     typeIn(session, app(session, 7, "Editor"))
     expect(settled()).toBe(1.0)
     session.openSwitcher()
+    Pad.t!.pump(4)
+    -- Going, not gone: seen on its way down.
+    expect(session.keyboardLift > 0.2 and session.keyboardLift < 1.0).toBeTrue()
+    -- Drawn after (over) the switcher's card.
+    local order = said(Pad.t!.tree())
+    local card = Table.indexOf(order, "Editor") ?? 0
+    local keys = Table.indexOf(order, "Keyboard") ?? 0
+    expect(card > 0).toBeTrue()
+    expect(keys > card).toBeTrue()
     expect(settled()).toBe(0.0)
+  end
+
+  test "slides up again once its app is back filling the screen" do
+    local session = Pad.session!
+    local editor = app(session, 7, "Editor")
+    typeIn(session, editor)
+    expect(settled()).toBe(1.0)
+    session.openSwitcher()
+    expect(settled()).toBe(0.0)
+    session.switchTo(editor)
+    local early = 0
+    local rose: table<float> = {}
+    for i = 1, 60 do
+      Pad.t!.pump()
+      if session.switcherShown() and session.keyboardLift > 0.0 then
+        early += 1
+      end
+      if not session.switcherShown() then
+        Table.insert(rose, session.keyboardLift)
+      end
+    end
+    -- Not under the card coming back, and then up over some frames, not
+    -- all at once.
+    expect(early).toBe(0)
+    local between = 0
+    for lift in rose do
+      if lift > 0.0 and lift < 1.0 then
+        between += 1
+      end
+    end
+    expect(between > 4).toBeTrue()
+    expect(session.keyboardLift).toBe(1.0)
   end
 
   test "is drawn over as it goes: the screen after is as drawn whole" do
