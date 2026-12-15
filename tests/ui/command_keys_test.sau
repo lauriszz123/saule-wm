@@ -1,0 +1,39 @@
+import shine
+from uikit import *
+from wm import Session, Keymap
+from ui.ClientWindow import ClientWindow
+
+-- A key with the sun key (Mod) held.
+fn withMod(key: string, shift: boolean = false) -> KeyEvent
+  return KeyEvent(KeyEventKind.Down, key: key, shift: shift, meta: true)
+end
+
+describe "Command keys" do
+  test "windowed, the sun key with A, C, V, X or Z goes to the app as Command" do
+    local session = Session()
+    -- Saule Linux's Mod, whatever the computer the tests run on has.
+    local mod = Keymap.mod
+    Keymap.mod = {"super"}
+    session.windowed = true
+    for key in {"a", "c", "v", "x", "z"} do
+      expect(ClientWindow.commandKey(session, withMod(key))).toBe(true)
+    end
+    -- Shift with Z only: redo.
+    expect(ClientWindow.commandKey(session, withMod("z", true))).toBe(true)
+    expect(ClientWindow.commandKey(session, withMod("a", true))).toBe(false)
+    -- Not a key of the list.
+    expect(ClientWindow.commandKey(session, withMod("q"))).toBe(false)
+    Keymap.mod = mod
+  end
+
+  test "tiled, the sun key's shortcuts stay the window manager's" do
+    local session = Session()
+    -- Saule Linux's Mod, whatever the computer the tests run on has.
+    local mod = Keymap.mod
+    Keymap.mod = {"super"}
+    session.windowed = false
+    expect(ClientWindow.commandKey(session, withMod("a"))).toBe(false)
+    expect(ClientWindow.commandKey(session, withMod("v"))).toBe(false)
+    Keymap.mod = mod
+  end
+end
