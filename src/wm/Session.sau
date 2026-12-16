@@ -569,8 +569,12 @@ export class Session
     if focused != nil and focused!.fullscreen and focused!.workspace == self.current and not focused!.minimised then
       return focused
     end
+    -- On a computer, another window with the keyboard is what is shown:
+    -- one filling the screen is not over it (it goes into the Dock,
+    -- `putAsideFull`). It hid the window the switcher had picked.
+    local another = not self.tablet() and focused != nil and focused!.workspace == self.current and not focused!.minimised
     for client in self.clients do
-      if client.fullscreen and client.workspace == self.current and not client.minimised and not client.leaving then
+      if not another and client.fullscreen and client.workspace == self.current and not client.minimised and not client.leaving then
         return client
       end
     end
@@ -1943,6 +1947,8 @@ export class Session
   -- Give `client` the keyboard wherever it is: brought back if it was
   -- minimised, its workspace shown if it is on another.
   fn reveal(client: Client) -> nil
+    -- Picked again as it goes into the Dock: it stays.
+    client.minimising = false
     self.fronted(client)
     if client.minimised then
       self.restore(client)
@@ -4932,6 +4938,7 @@ export class Session
   local fn sync(shown: boolean = true) -> nil
     local was = self.focused
     self.focused = self.workspace().focused
+    self.putAsideFull(was)
     -- The window that had the keyboard and hasn't now is told, whatever
     -- took it away (minimised, another workspace shown): a window never
     -- told keeps thinking the keys held at that moment are held still.
@@ -4970,6 +4977,30 @@ export class Session
     if shown or self.focused != was then
       self.note("sync")
     end
+  end
+
+  -- A window filling the screen (`was`) whose keyboard another app's
+  -- window has taken, on a computer: the switcher's pick, one opened
+  -- over it, one chosen in the Dock. It goes into the Dock, as a game
+  -- filling the screen does on Windows, and as a Mac's full-screen app
+  -- keeps to a space of its own: it does not stand over the window that
+  -- has the keys. Picked again, it fills the screen again. Its own
+  -- second window (a game's settings) leaves it where it is.
+  local fn putAsideFull(was: Client?) -> nil
+    local now = self.focused
+    if was == nil or now == nil or was! == now! or self.tablet() then
+      return
+    end
+    if not was!.fullscreen or was!.minimised or was!.minimising or was!.leaving then
+      return
+    end
+    if was!.workspace != self.current or now!.workspace != self.current then
+      return
+    end
+    if was!.pid != 0 and was!.pid == now!.pid then
+      return
+    end
+    self.minimise(was!)
   end
 
   local fn remove(id: integer) -> nil

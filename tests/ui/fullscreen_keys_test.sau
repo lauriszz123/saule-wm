@@ -9,9 +9,12 @@ from support.Display import startDisplay
 -- (lauriszz123/saule-linux#117). A game's Dock menu came up empty and
 -- stayed, and Super+Tab did nothing while it was there.
 
-fn window(session: Session, id: integer, title: string, full: boolean) -> Client
+fn window(session: Session, id: integer, title: string, full: boolean, pid: integer = 0) -> Client
   local client = Client(id, title, session.current, 800.0, 600.0, true)
-  client.pid = id * 10
+  client.pid = pid
+  if pid == 0 then
+    client.pid = id * 10
+  end
   Table.insert(session.clients, client)
   session.workspace().add(client, session.split)
   session.focus(client)
@@ -70,5 +73,86 @@ describe "Over a window filling the screen" do
     expect(session.switching).toBeTrue()
     expect(session.dockMenu).toBe("")
     Keymap.mod = mod
+  end
+
+  -- Super+Tab from a game filling the screen to another app's window, as
+  -- on a Mac or Windows: the window picked is shown and has the keys,
+  -- and the game goes into the Dock. It stood over the window picked,
+  -- which had the keyboard unseen.
+  test "switching away from a game filling the screen shows the window picked" do
+    local session = Session()
+    session.settingUp = false
+    local editor = window(session, 3, "Editor", false)
+    local game = window(session, 4, "Game", true)
+    session.switchStep(1)
+    session.switchDone()
+    expect(session.focused!.id).toBe(3)
+    expect(session.fullscreenClient() == nil).toBeTrue()
+    expect(game.minimising).toBeTrue()
+    expect(editor.minimising).toBeFalse()
+  end
+
+  test "picked again, the game fills the screen again" do
+    local session = Session()
+    session.settingUp = false
+    window(session, 3, "Editor", false)
+    local game = window(session, 4, "Game", true)
+    session.switchStep(1)
+    session.switchDone()
+    session.switchStep(1)
+    session.switchDone()
+    expect(session.focused!.id).toBe(4)
+    expect(game.minimising).toBeFalse()
+    expect(session.fullscreenClient()!.id).toBe(4)
+  end
+
+  test "picked from the Dock once it is there, the game fills the screen again" do
+    local session = Session()
+    session.settingUp = false
+    window(session, 3, "Editor", false)
+    local game = window(session, 4, "Game", true)
+    session.switchStep(1)
+    session.switchDone()
+    -- Gone down into the Dock (a quarter of a second on).
+    game.leftAt = -10.0
+    session.leavingDue()
+    expect(game.minimised).toBeTrue()
+    session.switchStep(1)
+    session.switchDone()
+    expect(game.minimised).toBeFalse()
+    expect(session.focused!.id).toBe(4)
+    expect(session.fullscreenClient()!.id).toBe(4)
+  end
+
+  test "Super+M minimises a game filling the screen" do
+    local session = Session()
+    session.settingUp = false
+    local mod = Keymap.mod
+    local minimise = Keymap.minimise
+    Keymap.mod = {"super"}
+    Keymap.minimise = {"super", "m"}
+    window(session, 3, "Editor", false)
+    local game = window(session, 4, "Game", true)
+    expect(Desktop.shortcut(session, KeyEvent(KeyEventKind.Down, key: "m", meta: true))).toBeTrue()
+    expect(game.minimising).toBeTrue()
+    Keymap.mod = mod
+    Keymap.minimise = minimise
+  end
+
+  test "a window opened over the game is shown, the game put away" do
+    local session = Session()
+    session.settingUp = false
+    local game = window(session, 4, "Game", true)
+    window(session, 5, "Settings", false)
+    expect(session.fullscreenClient() == nil).toBeTrue()
+    expect(game.minimising).toBeTrue()
+  end
+
+  test "the game's own second window leaves it where it is" do
+    local session = Session()
+    session.settingUp = false
+    local game = window(session, 4, "Game", true)
+    window(session, 6, "Game Options", false, pid: game.pid)
+    expect(game.minimising).toBeFalse()
   end
 end
