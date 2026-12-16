@@ -1,0 +1,39 @@
+import shine
+from uikit import *
+from wm import Session, Search, Program
+from ui.DockMenu import DockMenu
+
+-- The Dock's menu for a Linux app the Dock has but the apps list does not
+-- (lauriszz123/saule-linux#117): a game from Flathub, its menu empty and
+-- with no Quit, could not be left.
+
+describe "The Dock menu of a Linux app" do
+  test "finds the app the Dock shows, not only the apps list's" do
+    local list = Os.tmpname()
+    local f = Io.open(list, IoMode.Write)!
+    f.write("org.srb2.SRB2.desktop\tSonic Robo Blast 2\n")
+    f.close()
+    local before = Search.linuxList
+    Search.linuxList = list
+    local session = Session()
+    session.dockKept = {"files", "sonic robo blast 2"}
+    session.forgetPrograms()
+
+    local named = fn(programs: table<Program>) -> boolean
+      for each in programs do
+        if String.lower(each.name) == "sonic robo blast 2" then
+          return true
+        end
+      end
+      return false
+    end
+    expect(named(session.programs())).toBeFalse()
+    expect(named(session.dockPrograms())).toBeTrue()
+    local found = DockMenu.programNamed(session, "sonic robo blast 2")
+    expect(found).not.toBeNil()
+    expect(found!.name).toBe("Sonic Robo Blast 2")
+
+    Search.linuxList = before
+    Os.remove(list)
+  end
+end

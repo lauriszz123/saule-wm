@@ -34,16 +34,29 @@ export class DockMenu extends View
     self.session = session
   end
 
+  -- The app an icon in the Dock is: one of the apps, or, for a Linux app
+  -- the Dock found by its open window or kept, the Dock's own. A Linux
+  -- game whose name was in neither list opened an empty menu, with no
+  -- Quit (lauriszz123/saule-linux#117).
+  static fn programNamed(session: Session, name: string) -> Program?
+    for each in session.programs() do
+      if String.lower(each.name) == name then
+        return each
+      end
+    end
+    for each in session.dockPrograms() do
+      if String.lower(each.name) == name then
+        return each
+      end
+    end
+    return nil
+  end
+
   fn body(context: BuildContext) -> View
     local session = self.session
     local name = session.dockMenu
     MenuKeys.begin("dock " .. name)
-    local program: Program? = nil
-    for each in session.programs() do
-      if String.lower(each.name) == name then
-        program = each
-      end
-    end
+    local program = DockMenu.programNamed(session, name)
     local items: table<View> = {}
     if program != nil then
       local app = program!
