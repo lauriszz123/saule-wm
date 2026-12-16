@@ -32,11 +32,30 @@ export class GraphicsDriver
   -- Init's lines are read once: they do not change until the next start.
   static local given: string? = nil
 
+  -- A choice tapped and not yet taken by the system: the file as it was
+  -- then, and when. Settings asks how things stand the moment a tap is
+  -- sent; the file still said the old choice, and the tap was undone
+  -- on screen (lauriszz123/saule-linux#129). Shown as chosen until the
+  -- file changes, or `answerWithin` seconds pass with no answer.
+  static local askedOver: string? = nil
+  static local askedAt: float = 0.0
+  static answerWithin: float = 5.0
+  static local last: string = ""
+
   -- Take saule-system's `graphics` file, as read.
   static fn take(text: string) -> nil
     if GraphicsDriver.given == nil then
       GraphicsDriver.given = System.read(GraphicsDriver.GIVEN)
       GraphicsDriver.driver = GraphicsDriver.inUse(GraphicsDriver.given!)
+    end
+    GraphicsDriver.last = text
+    local over = GraphicsDriver.askedOver
+    if over != nil then
+      local waited = (Os.timeMillis() as float) / 1000.0 - GraphicsDriver.askedAt
+      if text == over! and waited < GraphicsDriver.answerWithin then
+        return
+      end
+      GraphicsDriver.askedOver = nil
     end
     local choice = System.value(text, "choice")
     if choice != "" then
@@ -83,6 +102,8 @@ export class GraphicsDriver
           GraphicsDriver.state = "checking"
         end
       end
+      GraphicsDriver.askedOver = GraphicsDriver.last
+      GraphicsDriver.askedAt = (Os.timeMillis() as float) / 1000.0
       System.ask("graphics choose " .. choice)
     end
   end

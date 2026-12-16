@@ -13,6 +13,31 @@ describe "The NVIDIA driver" do
     expect(GraphicsDriver.state).toBe("restart")
   end
 
+  test "a choice tapped stays shown while the system has not answered yet" do
+    -- As after a start NVIDIA's driver stopped: Settings asks how things
+    -- stand as soon as the tap is sent, before the system has the choice.
+    local before = "choice nvidia\nstate stopped\n"
+    GraphicsDriver.take(before)
+    GraphicsDriver.choose("automatic")
+    GraphicsDriver.take(before)
+    expect(GraphicsDriver.choice).toBe("automatic")
+    expect(GraphicsDriver.state).toBe("checking")
+    -- The system's answer, once it comes, is what is shown.
+    GraphicsDriver.take("choice automatic\nstate restart\n")
+    expect(GraphicsDriver.state).toBe("restart")
+    GraphicsDriver.take("choice nvidia\nstate restart\n")
+    expect(GraphicsDriver.choice).toBe("nvidia")
+  end
+
+  test "a choice the system never answers is let go of" do
+    GraphicsDriver.take("choice nvidia\nstate idle\n")
+    GraphicsDriver.choose("open")
+    GraphicsDriver.answerWithin = 0.0
+    GraphicsDriver.take("choice nvidia\nstate idle\n")
+    GraphicsDriver.answerWithin = 5.0
+    expect(GraphicsDriver.choice).toBe("nvidia")
+  end
+
   test "a download says how far it has come" do
     GraphicsDriver.take("choice nvidia\nstate downloading 45000000 113000000\n")
     expect(GraphicsDriver.state).toBe("downloading")
