@@ -1,0 +1,64 @@
+-- The apps recording from the microphone, opened from the bar's
+-- microphone: each by its name, to be muted or heard again, as a Mac's
+-- Control Centre lists them.
+--
+--   Microphone
+--   Discord                     (🎙)   lit: heard
+--   OBS Studio                  (🎙̸)   grey, struck through: muted
+
+from uikit import *
+from wm import Recorder, Recorders, Session, System
+from Palette import Palette
+from DeviceGlyph import DeviceGlyph
+
+export class MicPanel
+  static fn rows(session: Session) -> table<View>
+    local rows: table<View> = {
+      Text("Microphone", style: TextStyle(Palette.text, TextRole.Body.size(), Palette.boldFace()))
+    }
+    for app in Recorders.apps do
+      Table.insert(rows, MicPanel.row(session, app))
+    end
+    if #Recorders.apps == 0 then
+      Table.insert(rows, MicPanel.note("No app is using the microphone."))
+    end
+    return rows
+  end
+
+  -- An app by its name, and a round button with the microphone: lit
+  -- while the app hears it, grey and struck through once muted.
+  static fn row(session: Session, app: Recorder) -> View
+    local flip = fn()
+      local to = "1"
+      if app.muted then
+        to = "0"
+      end
+      System.ask("microphone mute " .. app.id .. " " .. to)
+      app.muted = not app.muted
+      session.refresh()
+    end
+    local said = "Mute " .. app.shownName()
+    local kind = "mic"
+    local fill = Palette.accent
+    local ink = Palette.white()
+    if app.muted then
+      said = "Unmute " .. app.shownName()
+      kind = "micoff"
+      fill = Palette.onGlass(0.14)
+      ink = Palette.text
+    end
+    local size = 26.0
+    local picture = DeviceGlyph(kind, ink).frame(width: size * 0.62, height: size * 0.62).centered()
+    local disc = picture.frame(width: size, height: size).background(fill, size / 2.0)
+    local button = GestureArea(child: disc, onTap: flip).accessibility(role: AccessRole.Button, label: said)
+    local name = Text(app.shownName()).font(TextRole.Callout.size()).foregroundStyle(Palette.text).lineLimit(1).expanded()
+    return HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      show(name)
+      show(button)
+    end
+  end
+
+  static fn note(text: string) -> Text
+    return Text(text).font(TextRole.Callout.size()).foregroundStyle(Palette.dimText)
+  end
+end

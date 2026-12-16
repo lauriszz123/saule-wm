@@ -22,6 +22,7 @@ from Machine import Machine
 from Launcher import Launcher
 from Flight import Flight
 from Peripherals import Peripherals
+from Recorders import Recorders
 
 -- A Wi-Fi network in range.
 export class SeenNetwork
@@ -410,6 +411,8 @@ export class System
       local devices = System.read(folder .. "/devices")
       Peripherals.take(devices)
       devices = Peripherals.shown(devices)
+      local microphone = System.read(folder .. "/microphone")
+      Recorders.take(microphone)
       -- Tablet or laptop (saule-linux's system/src/form.rs);
       -- `SAULE_FORM` as this started says which whatever the machine is.
       local form = System.read(folder .. "/form")
@@ -472,8 +475,8 @@ export class System
       System.takeApps(apps)
       local synced = String.split(System.value(clockFile, "synced"), " ")[1] ?? ""
       System.clockSynced = Machine.whole(synced)
-      System.texts = power .. sound .. network .. display .. login .. bluetooth .. clockFile .. disks .. update .. form .. apps .. devices
-      System.textsRest = power .. network .. login .. bluetooth .. clockFile .. disks .. update .. form .. apps .. devices
+      System.texts = power .. sound .. network .. display .. login .. bluetooth .. clockFile .. disks .. update .. form .. apps .. devices .. microphone
+      System.textsRest = power .. network .. login .. bluetooth .. clockFile .. disks .. update .. form .. apps .. devices .. microphone
     end
     if clock - System.batteryAt >= System.batteryEvery then
       System.batteryAt = clock

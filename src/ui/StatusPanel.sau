@@ -19,6 +19,7 @@ from wm import Media, Notice, Peripherals, Playing, Power, SeenNetwork, Session,
 from Clock import Clock
 from Palette import Palette
 from DrivesPanel import DrivesPanel
+from MicPanel import MicPanel
 from SoundRows import SoundRows
 from StatusGlyph import StatusGlyph
 from StatusItems import StatusItems
@@ -78,6 +79,8 @@ export class StatusPanel extends View
         rows = ControlCentre.rows(session)
       case "drives" then
         rows = DrivesPanel.rows()
+      case "microphone" then
+        rows = MicPanel.rows(session)
       case _ then
         rows = StatusPanel.sound(session)
     end

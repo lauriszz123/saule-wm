@@ -1,0 +1,56 @@
+-- The apps recording from the microphone, for the bar's microphone and
+-- its list, each to be muted.
+--
+-- saule-system says them in its `microphone` file (saule-linux's
+-- `system/src/microphone.rs`), a line an app, tabs between the fields:
+--
+--   app  ID  MUTED 0|1  NAME
+--
+-- and mutes one when asked `microphone mute ID 0|1`. An app recording
+-- straight from the card (`alsa:PID`) is muted by the microphone's own
+-- switch, which mutes it for every app.
+
+export class Recorder
+  id: string
+  muted: boolean
+  name: string
+
+  fn init(id: string, muted: boolean, name: string)
+    self.id = id
+    self.muted = muted
+    self.name = name
+  end
+
+  -- As shown: a Flathub app's id by its last part ("Discord" of
+  -- "com.discordapp.Discord").
+  fn shownName() -> string
+    if String.contains(self.name, ".") and not String.contains(self.name, " ") then
+      local parts = String.split(self.name, ".")
+      return parts[#parts] ?? self.name
+    end
+    if self.name == "" then
+      return "An app"
+    end
+    return self.name
+  end
+
+  -- Muted by the microphone's own switch: every app at once.
+  fn atTheCard() -> boolean
+    return String.starts(self.id, "alsa:")
+  end
+end
+
+export class Recorders
+  static apps: table<Recorder> = {}
+
+  static fn take(text: string) -> nil
+    local found: table<Recorder> = {}
+    for line in String.split(text, "\n") do
+      local fields = String.split(line, "\t")
+      if fields[1] == "app" and #fields >= 4 then
+        Table.insert(found, Recorder(fields[2]!, fields[3] == "1", fields[4]!))
+      end
+    end
+    Recorders.apps = found
+  end
+end

@@ -14,7 +14,7 @@
 -- right instead.
 
 from uikit import *
-from wm import Layouts, Peripheral, Peripherals, Power, Session, System
+from wm import Layouts, Peripheral, Peripherals, Power, Recorders, Session, System
 from Palette import Palette
 from StatusGlyph import StatusGlyph
 from DeviceGlyph import DeviceGlyph
@@ -63,6 +63,12 @@ export class StatusItems extends View
       Table.insert(items, StatusItems.item(session, "notifications", "moon", 0, "", self.still, self.ink ?? Palette.text))
     end
 
+    -- The microphone in use, in orange, as a Mac shows it: a click lists
+    -- the apps using it, each to be muted.
+    if #Recorders.apps > 0 then
+      Table.insert(items, StatusItems.microphone(session, self.still))
+    end
+
     -- What is connected, each with its battery beside it; a phone's bar
     -- has room for one.
     local room = #Peripherals.connected
@@ -106,6 +112,25 @@ export class StatusItems extends View
       spacing: 2.0,
       children: items
     )
+  end
+
+  static fn microphone(session: Session, still: boolean) -> View
+    local names: table<string> = {}
+    for app in Recorders.apps do
+      Table.insert(names, app.shownName())
+    end
+    local said = "Microphone in use by " .. String.join(", ", names)
+    local face = DeviceGlyph("mic", Palette.orange).frame(width: 16.0, height: 18.0)
+    local inset = EdgeInsets.symmetric(horizontal: 4.0, vertical: 2.0)
+    if still then
+      return face.padding(insets: inset).accessibility(role: AccessRole.Image, label: said)
+    end
+    local open = fn()
+      session.togglePanel("microphone")
+    end
+    local area = GestureArea(child: face.padding(insets: inset), onTap: open)
+    return Tooltip(child: area, message: said, delay: 0.6)
+      .accessibility(role: AccessRole.MenuItem, label: said, expanded: session.panel == "microphone")
   end
 
   -- A device connected: its picture, and a small battery standing beside

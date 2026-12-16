@@ -11,6 +11,8 @@
 --   airplane     seen from above, nose up
 --   cup          a cup with its handle and steam: Keep Awake
 --   nightshift   a sun half set, with a moon over it
+--   mic          a microphone on its stand
+--   micoff       the same, struck through: muted
 --   control      two switches
 --   upright      an accessory's battery, standing, filled from its foot
 --                as far as it is full (`level`), green while charging
@@ -40,6 +42,8 @@ export class DeviceGlyph extends View
   static fn has(kind: string) -> boolean
     return kind == "controller" or kind == "mouse" or kind == "speaker" or kind == "phone" or kind == "control"
       or kind == "drive" or kind == "usb" or kind == "airplane" or kind == "cup" or kind == "nightshift"
+      or kind == "mic"
+      or kind == "micoff"
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
@@ -77,6 +81,10 @@ export class DeviceGlyph extends View
       case "airplane" then DeviceGlyph.airplane(cx, cy, s)
       case "cup" then DeviceGlyph.cup(cx, cy, s)
       case "nightshift" then DeviceGlyph.nightshift(cx, cy, s)
+      case "mic" then DeviceGlyph.mic(cx, cy, s)
+      case "micoff" then
+        DeviceGlyph.mic(cx, cy, s)
+        Graphics.line(cx - s * 0.34, cy - s * 0.42, cx + s * 0.34, cy + s * 0.40)
       case "upright" then self.upright(x, y, w, h)
       case _ then nil
     end
@@ -196,6 +204,17 @@ export class DeviceGlyph extends View
       Graphics.line(cx + Math.cos(a) * s * 0.28, y + Math.sin(a) * s * 0.28, cx + Math.cos(a) * s * 0.38, y + Math.sin(a) * s * 0.38)
     end
     Graphics.circle("fill", cx + s * 0.22, cy - s * 0.30, s * 0.10)
+  end
+
+  static fn mic(cx: float, cy: float, s: float) -> nil
+    local w = s * 0.26
+    local top = cy - s * 0.44
+    local h = s * 0.50
+    Graphics.rectangle("fill", cx - w / 2.0, top, w, h, w / 2.0, w / 2.0)
+    -- The cradle round its foot, the stand and its base.
+    Graphics.arc("line", cx, cy - s * 0.04, s * 0.22, 0.0, Math.pi, "open")
+    Graphics.line(cx, cy + s * 0.18, cx, cy + s * 0.36)
+    Graphics.line(cx - s * 0.14, cy + s * 0.38, cx + s * 0.14, cy + s * 0.38)
   end
 
   -- Two switches, the upper off (its knob on the left), the lower on.

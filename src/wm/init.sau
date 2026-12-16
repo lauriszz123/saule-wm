@@ -17,6 +17,7 @@ export from Zones import *
 export from Setup import *
 export from AppInfo import *
 export from Peripherals import *
+export from Recorders import *
 export from System import *
 export from Layouts import *
 export from Hardware import *

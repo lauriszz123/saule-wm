@@ -77,6 +77,7 @@ describe "A computer's bar and Control Centre" do
       .. "device\theadphones\t40\t1\tBuds\n"
       .. "device\tkeyboard\t-1\t0\tUSB Keyboard\n"
       .. "device\tusb\t-1\t0\tArduino Uno\n")
+    write(folder .. "/microphone", "app\tpulse:12\t0\tcom.discordapp.Discord\napp\tpulse:15\t1\tOBS Studio\n")
     write(folder .. "/disks", "drive\tsdb1\t/run/media/PHOTOS\tPHOTOS\t16000000000\tvfat\n")
     Os.mkdir(folder .. "/requests")
     local supplies = Os.tmpname()
@@ -132,6 +133,27 @@ describe "A computer's bar and Control Centre" do
     expect(has(labels, "USB Keyboard")).toBeTrue()
     expect(has(labels, "Arduino Uno")).toBeTrue()
     expect(has(labels, "PHOTOS")).toBeTrue()
+  end
+
+  test "the microphone in use is shown, and its list mutes an app" do
+    expect(has(said(Screen.t!.tree()), "Microphone in use by Discord, OBS Studio")).toBeTrue()
+    Screen.session!.togglePanel("microphone")
+    Screen.t!.wait(1.0)
+    local shots = Os.getenv("SAULE_WM_SHOTS")
+    if shots != nil then
+      Graphics.captureScreenshot(shots! .. "/microphone.png")
+    end
+    expect(Screen.t!.has("Unmute OBS Studio")).toBeTrue()
+    Screen.t!.tap("Mute Discord")
+    local asked = false
+    for name in Os.list(System.folder() .. "/requests") do
+      if System.read(System.folder() .. "/requests/" .. name) == "microphone mute pulse:12 1\n" then
+        asked = true
+      end
+    end
+    expect(asked).toBeTrue()
+    Screen.session!.closePanel()
+    Screen.t!.wait(0.5)
   end
 
   test "the drive's list ejects it" do

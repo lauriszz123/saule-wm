@@ -33,8 +33,9 @@ export class Palette
 
   -- The system's own colours, the same in every theme: what lights a
   -- round button of Control Centre, says a battery is charging, and
-  -- marks what can't be undone.
+  -- marks what can't be undone; the microphone in use is orange.
   static red: Color = Color(1.0, 0.27, 0.23)
+  static orange: Color = Color(1.0, 0.62, 0.04)
   static yellow: Color = Color(1.0, 0.80, 0.0)
   static green: Color = Color(0.30, 0.82, 0.40)
   static indigo: Color = Color(0.37, 0.36, 0.90)
