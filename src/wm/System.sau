@@ -21,6 +21,7 @@ from shine import Window
 from Machine import Machine
 from Launcher import Launcher
 from Flight import Flight
+from Peripherals import Peripherals
 
 -- A Wi-Fi network in range.
 export class SeenNetwork
@@ -406,6 +407,9 @@ export class System
       local clockFile = System.read(folder .. "/clock")
       local disks = System.read(folder .. "/disks")
       local update = System.read(folder .. "/update")
+      local devices = System.read(folder .. "/devices")
+      Peripherals.take(devices)
+      devices = Peripherals.shown(devices)
       -- Tablet or laptop (saule-linux's system/src/form.rs);
       -- `SAULE_FORM` as this started says which whatever the machine is.
       local form = System.read(folder .. "/form")
@@ -468,8 +472,8 @@ export class System
       System.takeApps(apps)
       local synced = String.split(System.value(clockFile, "synced"), " ")[1] ?? ""
       System.clockSynced = Machine.whole(synced)
-      System.texts = power .. sound .. network .. display .. login .. bluetooth .. clockFile .. disks .. update .. form .. apps
-      System.textsRest = power .. network .. login .. bluetooth .. clockFile .. disks .. update .. form .. apps
+      System.texts = power .. sound .. network .. display .. login .. bluetooth .. clockFile .. disks .. update .. form .. apps .. devices
+      System.textsRest = power .. network .. login .. bluetooth .. clockFile .. disks .. update .. form .. apps .. devices
     end
     if clock - System.batteryAt >= System.batteryEvery then
       System.batteryAt = clock
@@ -545,6 +549,7 @@ export class System
   static fn soon() -> nil
     System.readAt = -1.0
     System.stamp = -1
+    System.batteryAt = -100.0
   end
 
   -- When the folder at `path` last changed, in whole seconds; nil
@@ -894,7 +899,9 @@ export class System
       -- seconds late).
       if kind == "Mains" or kind == "USB" or String.starts(kind, "USB_") then
         Table.insert(System.adapters, supply .. "/online")
-      elseif not System.battery and kind == "Battery" then
+      -- A controller's or a mouse's battery (`scope` "Device") is not
+      -- the computer's: listed first, it was shown as if it were.
+      elseif not System.battery and kind == "Battery" and String.trim(System.read(supply .. "/scope")) != "Device" then
         local full = String.trim(System.read(supply .. "/capacity"))
         if full != "" then
           System.battery = true

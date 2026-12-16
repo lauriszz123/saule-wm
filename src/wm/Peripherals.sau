@@ -1,0 +1,70 @@
+-- The devices connected beside the computer that the bar shows: game
+-- controllers, and Bluetooth keyboards, mice, headphones and speakers,
+-- each with its battery where it has one. And a controller being played
+-- with, which counts as somebody being there as a key does: a game played
+-- with a controller alone no longer dims the screen.
+--
+-- saule-system says them in its `devices` file (saule-linux's
+-- `system/src/devices.rs`), tabs between the fields:
+--
+--   used     N                            goes up while a controller is used
+--   device   KIND  BATTERY  CHARGING 0|1  NAME
+
+from uikit import Activity
+
+-- One device: what it is ("controller", "keyboard", "mouse",
+-- "headphones", "speaker", "phone", "bluetooth"), how full its battery
+-- is (-1: it does not say), and its name.
+export class Peripheral
+  kind: string
+  battery: integer
+  charging: boolean
+  name: string
+
+  fn init(kind: string, battery: integer, charging: boolean, name: string)
+    self.kind = kind
+    self.battery = battery
+    self.charging = charging
+    self.name = name
+  end
+end
+
+export class Peripherals
+  static connected: table<Peripheral> = {}
+  -- What `used` said last: nil before the file was first read.
+  static local used: integer? = nil
+
+  -- The `devices` file, as read: the devices, and a controller used since
+  -- it was last read counted as somebody there.
+  static fn take(text: string) -> nil
+    local found: table<Peripheral> = {}
+    local used: integer? = nil
+    for line in String.split(text, "\n") do
+      local fields = String.split(line, "\t")
+      if fields[1] == "used" and #fields >= 2 then
+        used = fields[2]! as integer?
+      elseif fields[1] == "device" and #fields >= 5 then
+        local battery = (fields[3]! as integer?) ?? -1
+        Table.insert(found, Peripheral(fields[2]!, battery, fields[4] == "1", fields[5]!))
+      end
+    end
+    Peripherals.connected = found
+    if used != nil and Peripherals.used != nil and used! != Peripherals.used! then
+      Activity.touch()
+    end
+    Peripherals.used = used ?? Peripherals.used
+  end
+
+  -- The lines that are the devices, without `used`: what the bar is
+  -- built again for when it changes, where `used` moves on all through a
+  -- game.
+  static fn shown(text: string) -> string
+    local lines: table<string> = {}
+    for line in String.split(text, "\n") do
+      if not String.starts(line, "used") then
+        Table.insert(lines, line)
+      end
+    end
+    return String.join("\n", lines)
+  end
+end

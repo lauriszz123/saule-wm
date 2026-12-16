@@ -1,0 +1,75 @@
+import shine
+from uikit import *
+from wm import System, Peripherals
+
+-- A file at `path` saying `text`.
+local fn write(path: string, text: string) -> nil
+  local file = Io.open(path, IoMode.Write)!
+  file.write(text)
+  file.close()
+end
+
+-- A power supply in `folder`, as the kernel lists one.
+local fn supply(folder: string, name: string, scope: string, capacity: string) -> nil
+  Os.mkdir(folder .. "/" .. name)
+  write(folder .. "/" .. name .. "/type", "Battery\n")
+  write(folder .. "/" .. name .. "/scope", scope .. "\n")
+  write(folder .. "/" .. name .. "/capacity", capacity .. "\n")
+  write(folder .. "/" .. name .. "/status", "Discharging\n")
+end
+
+describe "The devices connected" do
+  test "a controller's battery is not taken for the computer's" do
+    local supplies = Os.tmpname()
+    Os.mkdir(supplies)
+    -- Made last, a folder in memory lists it first, as the Inspiron's
+    -- kernel listed the DualSense's.
+    supply(supplies, "BAT0", "System", "90")
+    supply(supplies, "ps-controller-battery-50:ee:32:03:d9:07", "Device", "15")
+    Os.setenv("SAULE_POWER_SUPPLY", supplies)
+    System.soon()
+    System.refresh()
+    expect(System.battery).toBe(true)
+    expect(System.charge).toBe(90)
+    Os.unsetenv("SAULE_POWER_SUPPLY")
+    System.soon()
+  end
+
+  test "are read each with its battery" do
+    local folder = Os.tmpname()
+    Os.mkdir(folder)
+    write(folder .. "/devices", "used\t0\n"
+      .. "device\tcontroller\t85\t0\tDualSense Wireless Controller\n"
+      .. "device\theadphones\t-1\t0\tBuds\n")
+    Os.setenv("SAULE_SYSTEM", folder)
+    System.soon()
+    System.refresh()
+    expect(#Peripherals.connected).toBe(2)
+    expect(Peripherals.connected[1]!.kind).toBe("controller")
+    expect(Peripherals.connected[1]!.battery).toBe(85)
+    expect(Peripherals.connected[2]!.battery).toBe(-1)
+    Os.unsetenv("SAULE_SYSTEM")
+    System.soon()
+  end
+
+  test "a controller being played with keeps the screen from dimming" do
+    local folder = Os.tmpname()
+    Os.mkdir(folder)
+    Os.setenv("SAULE_SYSTEM", folder)
+    write(folder .. "/devices", "used\t4\n")
+    System.soon()
+    System.refresh()
+    Activity.at = Activity.at - 600.0
+    write(folder .. "/devices", "used\t9\n")
+    System.soon()
+    System.refresh()
+    expect(Activity.idle() < 5.0).toBe(true)
+    -- Read again with nothing pressed: still left alone.
+    Activity.at = Activity.at - 600.0
+    System.soon()
+    System.refresh()
+    expect(Activity.idle() > 500.0).toBe(true)
+    Os.unsetenv("SAULE_SYSTEM")
+    System.soon()
+  end
+end
