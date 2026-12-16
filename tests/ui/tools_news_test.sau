@@ -1,0 +1,30 @@
+import shine
+from uikit import *
+from wm import System
+
+-- What the window manager says of the command-line tools installing
+-- (lauriszz123/saule-linux#119): that it started, once, and how it ended.
+
+fn state(name: string) -> string
+  return "state\t${name}\ndone\t0\t10\npackage\tzsh\n"
+end
+
+describe "The command-line tools" do
+  test "starting to install is said once, then how it ended" do
+    System.takeTools(state("idle"))
+    System.takeToolsNews()
+    System.takeTools(state("installing"))
+    expect(System.takeToolsNews()).toEqual({"installing"})
+    System.takeTools(state("installing"))
+    expect(System.takeToolsNews()).toEqual({})
+    System.takeTools(state("failed"))
+    expect(System.takeToolsNews()).toEqual({"failed"})
+    -- Tried again: neither the start nor the failure said again.
+    System.takeTools(state("installing"))
+    System.takeTools(state("failed"))
+    expect(System.takeToolsNews()).toEqual({})
+    System.takeTools(state("installing"))
+    System.takeTools(state("done"))
+    expect(System.takeToolsNews()).toEqual({"done"})
+  end
+end

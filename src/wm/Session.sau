@@ -4693,7 +4693,13 @@ export class Session
       )
     end
     for news in System.takeToolsNews() do
-      if news == "done" then
+      if news == "installing" then
+        self.notify(
+          "Installing Command-Line Tools",
+          "This continues in the background. A notification appears when they're installed.",
+          "terminal"
+        )
+      elseif news == "done" then
         self.notify("Command-Line Tools Installed", "New Terminal windows open with zsh.", "terminal")
       else
         self.notify(

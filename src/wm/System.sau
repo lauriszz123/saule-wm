@@ -504,17 +504,25 @@ export class System
   static toolsState: string = ""
 
   -- What became of an installing of them since it was last asked:
-  -- "done" or "failed", each said once (`takeToolsNews`).
+  -- "installing" as it starts, "done" or "failed" as it ends; the start
+  -- and a failure each said once, as one failed is tried again and again
+  -- (`takeToolsNews`). Nothing said as they started installing left the
+  -- first minutes after an update with no sign of it (#119).
   static local toolsNews: table<string> = {}
   static local toolsFailedSaid: boolean = false
+  static local toolsStartSaid: boolean = false
 
-  static local fn takeTools(text: string) -> nil
+  static fn takeTools(text: string) -> nil
     local state = ""
     for line in String.split(text, "\n") do
       local parts = String.split(line, "\t")
       if parts[1] == "state" then
         state = parts[2] ?? ""
       end
+    end
+    if state == "installing" and System.toolsState != "installing" and not System.toolsStartSaid then
+      System.toolsStartSaid = true
+      Table.insert(System.toolsNews, "installing")
     end
     if System.toolsState == "installing" and state != "installing" then
       if state == "done" then
