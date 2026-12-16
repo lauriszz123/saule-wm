@@ -18,6 +18,7 @@ from uikit import *
 from wm import Media, Notice, Peripherals, Playing, Power, SeenNetwork, Session, SoundCard, System
 from Clock import Clock
 from Palette import Palette
+from DrivesPanel import DrivesPanel
 from StatusGlyph import StatusGlyph
 from StatusItems import StatusItems
 from SystemMenu import SystemMenu
@@ -74,6 +75,8 @@ export class StatusPanel extends View
         rows = StatusPanel.notifications(session)
       case "control" then
         rows = ControlCentre.rows(session)
+      case "drives" then
+        rows = DrivesPanel.rows()
       case _ then
         rows = StatusPanel.sound(session)
     end

@@ -1,0 +1,41 @@
+-- The drives plugged in, opened from the bar's drive: each by its name,
+-- to be ejected before it is pulled out, as from a Mac's Finder. One
+-- ejected goes from the list, and from the bar with the last.
+--
+--   Drives
+--   ▭  PHOTOS                Eject
+--   ▭  Backup                Eject
+
+from uikit import *
+from wm import Drive, System
+from Palette import Palette
+from DeviceGlyph import DeviceGlyph
+
+export class DrivesPanel
+  static fn rows() -> table<View>
+    local rows: table<View> = {
+      Text("Drives", style: TextStyle(Palette.text, TextRole.Body.size(), Palette.boldFace()))
+    }
+    for drive in System.drives do
+      Table.insert(rows, DrivesPanel.row(drive))
+    end
+    return rows
+  end
+
+  static fn row(drive: Drive) -> View
+    local name = drive.label
+    if name == "" then
+      name = String.split(drive.path, "/")[#String.split(drive.path, "/")] ?? drive.device
+    end
+    local eject = fn()
+      System.ask("eject " .. drive.device)
+    end
+    local word = Text("Eject").font(TextRole.Callout.size()).foregroundStyle(Palette.dimText)
+    local button = HoverRow(word.padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 1.0)), eject, radius: 4.0)
+    return HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      DeviceGlyph("drive", Palette.text).frame(width: 20.0, height: 18.0)
+      Text(name).font(TextRole.Callout.size()).foregroundStyle(Palette.text).lineLimit(1).expanded()
+      button.accessibility(role: AccessRole.Button, label: "Eject " .. name)
+    end
+  end
+end

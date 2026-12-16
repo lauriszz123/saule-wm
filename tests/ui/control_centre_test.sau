@@ -4,9 +4,10 @@ from wm import Session, System
 from ui.Desktop import Desktop
 from support.Display import startDisplay
 
--- A computer's bar with a controller and earbuds connected, and its
--- Control Centre: the devices each with its battery, the computer's own
--- battery its own, the sound in Control Centre and not on the bar.
+-- A computer's bar with a controller and earbuds connected, a keyboard
+-- and an Arduino by USB, and a drive, and its Control Centre: the devices
+-- each with its battery, the computer's own battery its own, the sound in
+-- Control Centre and not on the bar, the drive ejected from its list.
 
 class Screen
   static session: Session? = nil
@@ -73,7 +74,11 @@ describe "A computer's bar and Control Centre" do
     write(folder .. "/bluetooth", "radio on\nscanning 0\n")
     write(folder .. "/devices", "used\t0\n"
       .. "device\tcontroller\t85\t0\tDualSense Wireless Controller\n"
-      .. "device\theadphones\t40\t1\tBuds\n")
+      .. "device\theadphones\t40\t1\tBuds\n"
+      .. "device\tkeyboard\t-1\t0\tUSB Keyboard\n"
+      .. "device\tusb\t-1\t0\tArduino Uno\n")
+    write(folder .. "/disks", "drive\tsdb1\t/run/media/PHOTOS\tPHOTOS\t16000000000\tvfat\n")
+    Os.mkdir(folder .. "/requests")
     local supplies = Os.tmpname()
     Os.mkdir(supplies)
     Os.mkdir(supplies .. "/BAT0")
@@ -120,6 +125,32 @@ describe "A computer's bar and Control Centre" do
     if shots != nil then
       Graphics.captureScreenshot(shots! .. "/bar.png")
     end
+  end
+
+  test "USB devices and the drive show on the bar" do
+    local labels = said(Screen.t!.tree())
+    expect(has(labels, "USB Keyboard")).toBeTrue()
+    expect(has(labels, "Arduino Uno")).toBeTrue()
+    expect(has(labels, "PHOTOS")).toBeTrue()
+  end
+
+  test "the drive's list ejects it" do
+    Screen.session!.togglePanel("drives")
+    Screen.t!.wait(1.0)
+    local shots = Os.getenv("SAULE_WM_SHOTS")
+    if shots != nil then
+      Graphics.captureScreenshot(shots! .. "/drives.png")
+    end
+    Screen.t!.tap("Eject PHOTOS")
+    local ejected = false
+    for name in Os.list(System.folder() .. "/requests") do
+      if System.read(System.folder() .. "/requests/" .. name) == "eject sdb1\n" then
+        ejected = true
+      end
+    end
+    expect(ejected).toBeTrue()
+    Screen.session!.closePanel()
+    Screen.t!.wait(0.5)
   end
 
   test "Control Centre has the switches, the sound and the devices" do

@@ -6,6 +6,8 @@
 --   mouse        rounded, its two buttons split down the middle
 --   speaker      a box with its cone and its tweeter
 --   phone        upright, with its home bar
+--   drive        a USB stick: its body, the plug on top with two holes
+--   usb          anything else plugged in: USB's own sign, a trident
 --   control      two switches
 --   upright      an accessory's battery, standing, filled from its foot
 --                as far as it is full (`level`), green while charging
@@ -34,6 +36,7 @@ export class DeviceGlyph extends View
   -- Whether there is a drawing for `kind`.
   static fn has(kind: string) -> boolean
     return kind == "controller" or kind == "mouse" or kind == "speaker" or kind == "phone" or kind == "control"
+      or kind == "drive" or kind == "usb"
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
@@ -66,6 +69,8 @@ export class DeviceGlyph extends View
       case "speaker" then DeviceGlyph.speaker(cx, cy, s)
       case "phone" then DeviceGlyph.phone(cx, cy, s)
       case "control" then DeviceGlyph.control(cx, cy, s)
+      case "drive" then DeviceGlyph.drive(cx, cy, s)
+      case "usb" then DeviceGlyph.usb(cx, cy, s)
       case "upright" then self.upright(x, y, w, h)
       case _ then nil
     end
@@ -123,6 +128,33 @@ export class DeviceGlyph extends View
     local ph = s * 0.80
     Graphics.rectangle("line", cx - pw / 2.0, cy - ph / 2.0, pw, ph, s * 0.09, s * 0.09)
     Graphics.line(cx - pw * 0.2, cy + ph * 0.36, cx + pw * 0.2, cy + ph * 0.36)
+  end
+
+  static fn drive(cx: float, cy: float, s: float) -> nil
+    local bw = s * 0.42
+    Graphics.rectangle("line", cx - bw / 2.0, cy - s * 0.14, bw, s * 0.56, s * 0.07, s * 0.07)
+    local pw = s * 0.28
+    local top = cy - s * 0.40
+    Graphics.rectangle("line", cx - pw / 2.0, top, pw, s * 0.26)
+    local hole = s * 0.06
+    Graphics.rectangle("fill", cx - pw * 0.30 - hole / 2.0, top + s * 0.08, hole, hole)
+    Graphics.rectangle("fill", cx + pw * 0.30 - hole / 2.0, top + s * 0.08, hole, hole)
+  end
+
+  -- Its stem from a round foot up to an arrow; a branch out to each side,
+  -- the left ending round, the right square.
+  static fn usb(cx: float, cy: float, s: float) -> nil
+    local top = cy - s * 0.30
+    Graphics.line(cx, cy + s * 0.32, cx, top)
+    Graphics.polygon("fill", {cx, cy - s * 0.44, cx - s * 0.09, top, cx + s * 0.09, top})
+    Graphics.circle("fill", cx, cy + s * 0.36, s * 0.07)
+    Graphics.line(cx, cy + s * 0.14, cx - s * 0.22, cy - s * 0.02)
+    Graphics.line(cx - s * 0.22, cy - s * 0.02, cx - s * 0.22, cy - s * 0.10)
+    Graphics.circle("fill", cx - s * 0.22, cy - s * 0.13, s * 0.055)
+    Graphics.line(cx, cy + s * 0.22, cx + s * 0.22, cy + s * 0.06)
+    Graphics.line(cx + s * 0.22, cy + s * 0.06, cx + s * 0.22, cy - s * 0.04)
+    local box = s * 0.10
+    Graphics.rectangle("fill", cx + s * 0.22 - box / 2.0, cy - s * 0.04 - box, box, box)
   end
 
   -- Two switches, the upper off (its knob on the left), the lower on.

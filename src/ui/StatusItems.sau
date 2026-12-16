@@ -72,6 +72,11 @@ export class StatusItems extends View
     for i = 1, room do
       Table.insert(items, StatusItems.device(session, Peripherals.connected[i]!, self.still, self.ink ?? Palette.text))
     end
+    -- The drives plugged in, one picture for them all: a click lists
+    -- them, each to be ejected.
+    if #System.drives > 0 and not (System.form == "phone" and room > 0) then
+      Table.insert(items, StatusItems.item(session, "drives", "drive", #System.drives, "", self.still, self.ink ?? Palette.text))
+    end
 
     if System.there and (System.wired or System.radio != "none") then
       local kind, level = StatusItems.network()
@@ -160,6 +165,7 @@ export class StatusItems extends View
       case "headphones" then return "Headphones"
       case "speaker" then return "Speaker"
       case "phone" then return "Phone"
+      case "usb" then return "USB Device"
       case _ then return "Bluetooth Device"
     end
   end
@@ -290,6 +296,11 @@ export class StatusItems extends View
     match kind
       case "moon" then return "Do Not Disturb is on"
       case "control" then return "Control Centre"
+      case "drive" then
+        if level == 1 then
+          return System.drives[1]!.label
+        end
+        return tostring(level) .. " drives"
       case "wired" then return "Ethernet: connected"
       case "wifi-off" then return "Wi-Fi: off"
       case "wifi" then
