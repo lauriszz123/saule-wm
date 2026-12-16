@@ -1,0 +1,31 @@
+from service.GraphicsDriver import GraphicsDriver
+
+-- How choosing the NVIDIA chip's driver is shown, from the system's
+-- `graphics` file (lauriszz123/saule-linux#116): at once, and as it goes.
+
+describe "The NVIDIA driver" do
+  test "chosen, it is looked for at once, not said to need a restart" do
+    GraphicsDriver.take("choice automatic\nstate idle\n")
+    GraphicsDriver.choose("nvidia")
+    expect(GraphicsDriver.state).toBe("checking")
+    GraphicsDriver.take("choice automatic\nstate idle\n")
+    GraphicsDriver.choose("open")
+    expect(GraphicsDriver.state).toBe("restart")
+  end
+
+  test "a download says how far it has come" do
+    GraphicsDriver.take("choice nvidia\nstate downloading 45000000 113000000\n")
+    expect(GraphicsDriver.state).toBe("downloading")
+    expect(GraphicsDriver.detail).toBe("45000000 113000000")
+    -- Chosen again while it comes: it goes on saying so.
+    GraphicsDriver.choose("nvidia")
+    expect(GraphicsDriver.state).toBe("downloading")
+    expect(GraphicsDriver.detail).toBe("45000000 113000000")
+  end
+
+  test "a failure keeps its reason" do
+    GraphicsDriver.take("choice nvidia\nstate failed The graphics driver could not be installed. (no room)\n")
+    expect(GraphicsDriver.state).toBe("failed")
+    expect(GraphicsDriver.detail).toBe("The graphics driver could not be installed. (no room)")
+  end
+end

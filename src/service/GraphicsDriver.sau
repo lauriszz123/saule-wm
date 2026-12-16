@@ -11,7 +11,11 @@
 -- says how changing it goes, in its `graphics` file:
 --
 --   choice automatic|nvidia|open
---   state idle | downloading | restart | failed WHY
+--   state idle | checking | downloading DONE TOTAL | installing | restart
+--         | failed WHY
+--
+-- What follows the state's first word is its `detail`: how far a download
+-- has come, in bytes, or why it failed.
 
 from wm import System
 
@@ -63,11 +67,22 @@ export class GraphicsDriver
     return ""
   end
 
-  -- Ask for `choice`: "automatic", "nvidia" or "open".
+  -- Ask for `choice`: "automatic", "nvidia" or "open". Shown at once as
+  -- the system takes it: NVIDIA's driver looked for (and fetched if it is
+  -- not here), the open one only to be restarted into. A tap said nothing
+  -- on screen for the minutes NVIDIA's driver took to come.
   static fn choose(choice: string) -> nil
     if choice == "automatic" or choice == "nvidia" or choice == "open" then
       GraphicsDriver.choice = choice
-      GraphicsDriver.state = "restart"
+      local busy = GraphicsDriver.state == "downloading" or GraphicsDriver.state == "installing"
+      if not busy then
+        GraphicsDriver.detail = ""
+        if choice == "open" then
+          GraphicsDriver.state = "restart"
+        else
+          GraphicsDriver.state = "checking"
+        end
+      end
       System.ask("graphics choose " .. choice)
     end
   end
