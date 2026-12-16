@@ -1,0 +1,176 @@
+-- What Saule Linux's disks hold, as saule-system counted it (`storage`
+-- in its folder): the window manager, running as its own account, can
+-- read none of a person's home nor where Flathub's and Ubuntu's apps
+-- are installed. And the main drive as one volume, as a Mac shows it:
+-- the system's partition and the data's added together.
+
+from "wmapi" import StorageCategory, StorageVolume
+from wm import System
+
+-- One place counted: what it is, where, and what it takes.
+export class StorageCount
+  kind: string = ""
+  path: string = ""
+  bytes: integer = 0
+end
+
+export class StorageCounts
+  -- How often saule-system is asked to count again, in milliseconds; it
+  -- counts at most every 30 seconds whatever it is asked.
+  static every: integer = 10000
+  static local askedAt: integer = 0
+
+  -- What each kind counted is called in Storage.
+  static names: table<string, string> = {
+    ["apps"]: "Applications",
+    ["documents"]: "Documents",
+    ["settings"]: "Settings",
+  }
+
+  -- Ask for a count, unless one was asked for lately.
+  static fn ask() -> nil
+    local now = Math.floor(Os.clock() * 1000.0)
+    if StorageCounts.askedAt != 0 and now - StorageCounts.askedAt < StorageCounts.every then
+      return
+    end
+    StorageCounts.askedAt = now
+    System.tell("storage")
+  end
+
+  -- The places as last counted; none before the first count.
+  static fn read() -> table<StorageCount>
+    return StorageCounts.parse(System.read(System.folder() .. "/storage"))
+  end
+
+  static fn parse(text: string) -> table<StorageCount>
+    local found: table<StorageCount> = {}
+    for line in String.split(text, "\n") do
+      local parts = String.split(line, "\t")
+      local bytes: integer? = nil
+      if #parts == 3 then
+        bytes = parts[3] as integer?
+      end
+      if bytes != nil then
+        local count = StorageCount()
+        count.kind = parts[1]
+        count.path = parts[2]
+        count.bytes = bytes!
+        Table.insert(found, count)
+      end
+    end
+    return found
+  end
+
+  -- `volumes` with the main one's drive as one volume: every other
+  -- partition of that drive added to it. `diskOf` names a partition's
+  -- drive. The volumes given are left as they are; what was added is
+  -- in `into` (a partition's mount point: the main volume's).
+  static fn merged(
+    volumes: table<StorageVolume>,
+    main: string,
+    diskOf: fn(string) -> string,
+    into: table<string, string>
+  ) -> table<StorageVolume>
+    local first: StorageVolume? = nil
+    for volume in volumes do
+      if volume.mount == main then
+        first = volume
+      end
+    end
+    if first == nil then
+      return volumes
+    end
+    local drive = diskOf(StorageCounts.deviceName(first!.device))
+    local whole = StorageCounts.copy(first!)
+    local out: table<StorageVolume> = {}
+    for volume in volumes do
+      if volume.mount == main then
+        Table.insert(out, whole)
+      elseif diskOf(StorageCounts.deviceName(volume.device)) == drive then
+        whole.total += volume.total
+        whole.used += volume.used
+        whole.free += volume.free
+        into[volume.mount] = main
+      else
+        Table.insert(out, volume)
+      end
+    end
+    return out
+  end
+
+  -- The categories counted, each on the volume its place is on (`mountOf`
+  -- finds it; `into`, as `merged` made it, takes it to the main volume),
+  -- and "Saule Linux" on the main volume: what the system's partitions
+  -- hold but the apps counted on them (`partitions`: their mount points
+  -- and what is used on each).
+  static fn categories(
+    counts: table<StorageCount>,
+    mountOf: fn(string) -> string,
+    into: table<string, string>,
+    partitions: table<string, integer>
+  ) -> table<StorageCategory>
+    local bytes: table<string, integer> = {}
+    local order: table<string> = {}
+    local onPartition: table<string, integer> = {}
+    for count in counts do
+      local name: string? = StorageCounts.names[count.kind]
+      if name != nil then
+        local mount = mountOf(count.path)
+        if partitions[mount] != nil then
+          onPartition[mount] = (onPartition[mount] ?? 0) + count.bytes
+        end
+        local volume = into[mount] ?? mount
+        local key = name! .. "\t" .. volume
+        if bytes[key] == nil then
+          Table.insert(order, key)
+        end
+        bytes[key] = (bytes[key] ?? 0) + count.bytes
+      end
+    end
+    local out: table<StorageCategory> = {}
+    for key in order do
+      local parts = String.split(key, "\t")
+      Table.insert(out, StorageCounts.category(parts[1], parts[2], bytes[key] ?? 0))
+    end
+    for mount, used in partitions do
+      local rest = Math.max(used - (onPartition[mount] ?? 0), 0)
+      Table.insert(out, StorageCounts.category("Saule Linux", into[mount] ?? mount, rest))
+    end
+    return out
+  end
+
+  static fn category(name: string, volume: string, bytes: integer) -> StorageCategory
+    local category = StorageCategory()
+    category.name = name
+    category.volume = volume
+    category.bytes = bytes
+    return category
+  end
+
+  -- `/dev/mmcblk1p2` → `mmcblk1p2`.
+  static fn deviceName(device: string) -> string
+    if String.starts(device, "/dev/") then
+      return String.sub(device, 6)
+    end
+    return device
+  end
+
+  static fn copy(volume: StorageVolume) -> StorageVolume
+    local out = StorageVolume()
+    out.name = volume.name
+    out.model = volume.model
+    out.serial = volume.serial
+    out.rpm = volume.rpm
+    out.connection = volume.connection
+    out.kind = volume.kind
+    out.mount = volume.mount
+    out.device = volume.device
+    out.fileSystem = volume.fileSystem
+    out.driveBytes = volume.driveBytes
+    out.total = volume.total
+    out.used = volume.used
+    out.free = volume.free
+    out.main = volume.main
+    return out
+  end
+end

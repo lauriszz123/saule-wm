@@ -1,0 +1,96 @@
+from "wmapi" import StorageCategory, StorageVolume
+from service.Storage import Storage
+from service.StorageCounts import StorageCounts, StorageCount
+
+-- Settings' Storage on an installed Saule Linux (lauriszz123/saule-linux#143):
+-- the drive as one volume, the system's partition and the data's added
+-- together, and what is on it as saule-system counted it. The system's
+-- partition was a disk of its own called "disk", the apps on it and on
+-- the data partition were Zero KB, and nearly all of it was Other.
+
+fn volume(device: string, mount: string, total: integer, used: integer) -> StorageVolume
+  local out = StorageVolume()
+  out.device = device
+  out.mount = mount
+  out.total = total
+  out.used = used
+  out.free = total - used
+  out.driveBytes = 31270000000
+  return out
+end
+
+fn drive(name: string) -> string
+  -- As Storage.diskOf does on the Iconia: mmcblk1p2 → mmcblk1.
+  if String.starts(name, "mmcblk1") then
+    return "mmcblk1"
+  end
+  return name
+end
+
+fn on(categories: table<StorageCategory>, name: string, mount: string) -> integer
+  local bytes = 0
+  for category in categories do
+    if category.name == name and category.volume == mount then
+      bytes += category.bytes
+    end
+  end
+  return bytes
+end
+
+fn tablet() -> table<StorageVolume>
+  return {
+    volume("/dev/mmcblk1p2", "/data", 30000000000, 9000000000),
+    volume("/dev/mmcblk1p1", "/run/saule/disk", 528000000, 109500000),
+    volume("/dev/sdb1", "/run/media/Stick", 8000000000, 1000000),
+  }
+end
+
+describe "Storage on an installed Saule Linux" do
+  test "shows the main drive as one volume, both its partitions added" do
+    local into: table<string, string> = {}
+    local volumes = StorageCounts.merged(tablet(), "/data", drive, into)
+    expect(#volumes).toBe(2)
+    expect(volumes[1].mount).toBe("/data")
+    expect(volumes[1].total).toBe(30528000000)
+    expect(volumes[1].used).toBe(9109500000)
+    expect(volumes[2].mount).toBe("/run/media/Stick")
+    expect(into["/run/saule/disk"]).toBe("/data")
+  end
+
+  test "leaves the volumes it was given as they were" do
+    local given = tablet()
+    StorageCounts.merged(given, "/data", drive, {})
+    expect(given[1].total).toBe(30000000000)
+  end
+
+  test "puts what was counted on the volume it is on" do
+    local counts = StorageCounts.parse(
+      "apps\t/run/saule/disk/disk/2026.12.16.2351/bin/apps\t47000000\n"
+        .. "apps\t/data/system/var/lib/flatpak\t5000000000\n"
+        .. "apps\t/data/home/lrc/.local/share/flatpak\t1000000000\n"
+        .. "settings\t/data/home/lrc/.config/saule\t2000\n"
+        .. "documents\t/data/home/lrc\t700000000\n"
+    )
+    expect(#counts).toBe(5)
+    local into: table<string, string> = {}
+    local found = tablet()
+    StorageCounts.merged(found, "/data", drive, into)
+    local categories = StorageCounts.categories(counts, fn(path: string) -> string
+      return Storage.mountOf(found, path)
+    end, into, {["/run/saule/disk"]: 109500000})
+    expect(on(categories, "Applications", "/data")).toBe(6047000000)
+    expect(on(categories, "Documents", "/data")).toBe(700000000)
+    expect(on(categories, "Settings", "/data")).toBe(2000)
+    -- The system's partition but the apps on it.
+    expect(on(categories, "Saule Linux", "/data")).toBe(62500000)
+  end
+
+  test "takes what the system holds in memory from what df says of /" do
+    Storage.parse(
+      "Filesystem 1024-blocks Used Available Capacity Mounted on\n"
+        .. "rootfs 1900000 108400 1791600 6% /\n"
+        .. "/dev/mmcblk1p2 29296875 8789062 20507813 30% /data\n"
+    )
+    expect(Storage.inMemory()).toBe(108400 * 1024)
+  end
+end

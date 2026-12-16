@@ -20,6 +20,7 @@
 
 from "wmapi" import StorageCategory, StorageReport, StorageVolume
 from wm import Keymap
+from service.StorageCounts import StorageCounts
 
 export class Storage
   -- What a folder may hold before counting it stops: a home of a hundred
@@ -47,6 +48,10 @@ export class Storage
     "mnt",
     "media",
   }
+
+  -- What the system's own files take in memory, as `df` said of `/`
+  -- (0: not said).
+  static local rootUsed: integer = 0
 
   -- The volumes as last found, and when (0: never).
   static local lastVolumes: table<StorageVolume> = {}
@@ -78,6 +83,21 @@ export class Storage
     else
       main = Storage.mountOf(volumes, home)
     end
+    -- On Saule Linux, the main drive as one volume, and what is on it
+    -- as saule-system counted it.
+    local into: table<string, string> = {}
+    local partitions: table<string, integer> = {}
+    local found = volumes
+    if Keymap.host == "saule" and main != "" then
+      volumes = StorageCounts.merged(found, main, fn(name: string) -> string
+        return Storage.diskOf(name)
+      end, into)
+      for volume in found do
+        if into[volume.mount] != nil then
+          partitions[volume.mount] = volume.used
+        end
+      end
+    end
     for volume in volumes do
       volume.main = volume.mount == main
     end
@@ -100,7 +120,15 @@ export class Storage
 
     report.persistent = data != "" or Keymap.host != "saule"
     report.keptIn = Storage.settingsFolder()
-    report.categories = Storage.categories(ordered, main, home)
+    if Keymap.host == "saule" then
+      StorageCounts.ask()
+      local counted = StorageCounts.categories(StorageCounts.read(), fn(path: string) -> string
+        return Storage.mountOf(found, path)
+      end, into, partitions)
+      report.categories = Storage.systemCategories(counted)
+    else
+      report.categories = Storage.categories(ordered, main, home)
+    end
     return report
   end
 
@@ -116,6 +144,10 @@ export class Storage
     local main = data
     if main == "" then
       main = Storage.mountOf(volumes, Os.getenv("HOME") ?? "")
+    elseif Keymap.host == "saule" then
+      volumes = StorageCounts.merged(volumes, main, fn(name: string) -> string
+        return Storage.diskOf(name)
+      end, {})
     end
     for volume in volumes do
       if volume.mount == main then
@@ -191,6 +223,9 @@ export class Storage
     local lines = String.split(out, "\n")
     for i = 2, #lines do
       local volume = Storage.parseLine(lines[i])
+      if volume != nil and volume!.mount == "/" then
+        Storage.rootUsed = volume!.used
+      end
       if volume != nil and Storage.isDrive(volume!) then
         local before: StorageVolume? = seen[volume!.device]
         if before == nil then
@@ -481,7 +516,7 @@ export class Storage
     volume.fileSystem = "rootfs"
     volume.total = Storage.memoryBytes()
     volume.driveBytes = volume.total
-    volume.used = Storage.systemBytes()
+    volume.used = Storage.inMemory()
     volume.free = Math.max(volume.total - volume.used, 0)
     return volume
   end
@@ -519,6 +554,27 @@ export class Storage
       Table.insert(out, Storage.category("Saule Linux", "/", rest))
     end
     return out
+  end
+
+  -- On Saule Linux: what saule-system counted (`counted`), and in memory
+  -- the wallpapers and the system's own files.
+  static fn systemCategories(counted: table<StorageCategory>) -> table<StorageCategory>
+    local out = counted
+    local wallpapers = Storage.sized("/usr/share/saule/wallpapers", Storage.forever)
+    Table.insert(out, Storage.category("Wallpapers", "/", wallpapers))
+    local rest = Math.max(Storage.inMemory() - wallpapers, 0)
+    Table.insert(out, Storage.category("Saule Linux", "/", rest))
+    return out
+  end
+
+  -- What the system takes in memory: what `df` said of `/`, the memory
+  -- it was moved into, not the programs installed over `/usr`, which are
+  -- on the disk; counted where `df` has not said.
+  static fn inMemory() -> integer
+    if Storage.rootUsed > 0 then
+      return Storage.rootUsed
+    end
+    return Storage.systemBytes()
   end
 
   static fn category(name: string, volume: string, bytes: integer) -> StorageCategory
