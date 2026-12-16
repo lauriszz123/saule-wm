@@ -1,0 +1,74 @@
+import shine
+from uikit import *
+from wm import Session, Client, Keymap
+from ui.Desktop import Desktop
+from support.Display import startDisplay
+
+-- A window filling the whole screen, as a game does: the window manager's
+-- keys still work over it, a Dock menu open or not
+-- (lauriszz123/saule-linux#117). A game's Dock menu came up empty and
+-- stayed, and Super+Tab did nothing while it was there.
+
+fn window(session: Session, id: integer, title: string, full: boolean) -> Client
+  local client = Client(id, title, session.current, 800.0, 600.0, true)
+  client.pid = id * 10
+  Table.insert(session.clients, client)
+  session.workspace().add(client, session.split)
+  session.focus(client)
+  client.fullscreen = full
+  return client
+end
+
+-- A window for the display the window manager's session talks to.
+class Opened
+  static t: Tester? = nil
+
+  static fn start() -> nil
+    if Opened.t == nil then
+      Opened.t = Tester(Spacer(), width: 200, height: 100)
+      startDisplay()
+    end
+  end
+end
+
+fn tab() -> KeyEvent
+  return KeyEvent(KeyEventKind.Down, key: "tab", meta: true)
+end
+
+describe "Over a window filling the screen" do
+  before do
+    Opened.start()
+  end
+
+  test "Super+Tab brings up the switcher" do
+    local session = Session()
+    session.settingUp = false
+    -- Saule Linux's Mod, whatever the computer the tests run on has; set
+    -- after the session, which chooses it for that computer.
+    local mod = Keymap.mod
+    Keymap.mod = {"super"}
+    window(session, 3, "Editor", false)
+    window(session, 4, "Game", true)
+    expect(session.fullscreenClient()!.id).toBe(4)
+    expect(Desktop.shortcut(session, tab())).toBeTrue()
+    expect(session.switching).toBeTrue()
+    Keymap.mod = mod
+  end
+
+  test "Super+Tab brings up the switcher with a Dock menu open, and closes the menu" do
+    local session = Session()
+    session.settingUp = false
+    -- Saule Linux's Mod, whatever the computer the tests run on has; set
+    -- after the session, which chooses it for that computer.
+    local mod = Keymap.mod
+    Keymap.mod = {"super"}
+    window(session, 3, "Editor", false)
+    window(session, 4, "Game", true)
+    session.openDockMenu("editor", 400.0)
+    expect(session.dockMenu).toBe("editor")
+    expect(Desktop.shortcut(session, tab())).toBeTrue()
+    expect(session.switching).toBeTrue()
+    expect(session.dockMenu).toBe("")
+    Keymap.mod = mod
+  end
+end

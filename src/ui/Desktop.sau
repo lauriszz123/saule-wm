@@ -747,14 +747,20 @@ export class Desktop extends View
     end
 
     -- So has the app's menu, an app's Dock menu, and the card about an
-    -- app: Escape closes.
+    -- app: Escape closes. A key with Mod closes them too and goes on to
+    -- do what it does, as a Mac's Command+Tab does with a menu open: a
+    -- game's Dock menu left open over it kept Super+Tab from leaving the
+    -- game (lauriszz123/saule-linux#117).
     if session.appMenuOpen or session.about != nil or session.dockMenu != "" then
-      if e.key == "escape" or e.key == "return" then
+      local leaving = Keys.modHeld(e)
+      if leaving or e.key == "escape" or e.key == "return" then
         session.closeAppMenu()
         session.closeAbout()
         session.closeDockMenu()
       end
-      return true
+      if not leaving then
+        return true
+      end
     end
 
     -- Mission Control: Escape, or its shortcut again, puts it away; the
