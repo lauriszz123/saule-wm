@@ -1,18 +1,23 @@
--- What stands at the right of the bar before the clock, as on a Mac: the
--- network, the sound and the battery, each a small picture of how it is.
+-- What stands at the right of the bar before the clock, as on a Mac:
+-- what is connected (a controller, earbuds) with its battery, the network
+-- and the computer's battery, then Control Centre, where the sound,
+-- Bluetooth and the rest are. Each is a small picture of how it is.
 -- Clicking one opens its panel under it (see `StatusPanel`), and lights
 -- it while the panel is open.
 --
---   …                                  ⌔  🔊  ▭ 82%   Tue 24 Nov  14:05
+--   …                          🎮▭  ⌔  ▭ 82%  ⊜   Tue 24 Nov  14:05
 --
--- Only what the computer has is shown: no battery on a desktop, no sound
--- without a card, and nothing at all where nobody answers for the
--- computer (the window manager nested in another desktop).
+-- Only what the computer has is shown: no battery on a desktop, and
+-- nothing at all where nobody answers for the computer (the window
+-- manager nested in another desktop). On a tablet's bar only how things
+-- stand, without Control Centre's switches: it is pulled down from the
+-- right instead.
 
 from uikit import *
-from wm import Layouts, Power, Session, System
+from wm import Layouts, Peripheral, Peripherals, Power, Session, System
 from Palette import Palette
 from StatusGlyph import StatusGlyph
+from DeviceGlyph import DeviceGlyph
 
 export class StatusItems extends View
   session: Session
@@ -58,13 +63,19 @@ export class StatusItems extends View
       Table.insert(items, StatusItems.item(session, "notifications", "moon", 0, "", self.still, self.ink ?? Palette.text))
     end
 
+    -- What is connected, each with its battery beside it; a phone's bar
+    -- has room for one.
+    local room = #Peripherals.connected
+    if System.form == "phone" then
+      room = Math.min(room, 1)
+    end
+    for i = 1, room do
+      Table.insert(items, StatusItems.device(session, Peripherals.connected[i]!, self.still, self.ink ?? Palette.text))
+    end
+
     if System.there and (System.wired or System.radio != "none") then
       local kind, level = StatusItems.network()
       Table.insert(items, StatusItems.item(session, "network", kind, level, "", self.still, self.ink ?? Palette.text))
-    end
-    if System.there and System.card then
-      local kind, level = StatusItems.sound()
-      Table.insert(items, StatusItems.item(session, "sound", kind, level, "", self.still, self.ink ?? Palette.text))
     end
     if System.battery then
       local kind = "battery"
@@ -78,12 +89,79 @@ export class StatusItems extends View
       )
     end
 
+    -- Control Centre: the sound, Bluetooth, the screen's brightness, Do
+    -- Not Disturb. Not on a tablet, where it is pulled down.
+    if not self.still and System.there then
+      Table.insert(items, StatusItems.item(session, "control", "control", 0, "", false, self.ink ?? Palette.text))
+    end
+
     return HStack(
       alignment: StackAlignment.Center,
       sizing: StackSize.Fit,
       spacing: 2.0,
       children: items
     )
+  end
+
+  -- A device connected: its picture, and a small battery standing beside
+  -- it where it says how full it is, as one item. A click opens Control
+  -- Centre, where they are listed with their names.
+  static fn device(session: Session, device: Peripheral, still: boolean, ink: Color) -> View
+    local parts: table<View> = {StatusItems.picture(device.kind, ink).frame(width: 20.0, height: 18.0)}
+    if device.battery >= 0 then
+      Table.insert(parts, DeviceGlyph("upright", ink, device.battery, device.charging).frame(width: 9.0, height: 18.0))
+    end
+    local row = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 1.0, children: parts)
+    local inset = EdgeInsets.symmetric(horizontal: 4.0, vertical: 2.0)
+    local said = StatusItems.deviceSaid(device)
+    if still then
+      return row.padding(insets: inset).accessibility(role: AccessRole.Image, label: said)
+    end
+    local open = fn()
+      session.togglePanel("control")
+    end
+    local area = GestureArea(child: row.padding(insets: inset), onTap: open)
+    return Tooltip(child: area, message: said, delay: 0.6)
+      .accessibility(role: AccessRole.MenuItem, label: said, expanded: session.panel == "control")
+  end
+
+  -- The picture of a device of `kind`.
+  static fn picture(kind: string, ink: Color) -> View
+    if DeviceGlyph.has(kind) then
+      return DeviceGlyph(kind, ink)
+    end
+    if kind == "keyboard" or kind == "headphones" then
+      return StatusGlyph(kind, 0, ink)
+    end
+    return StatusGlyph("bluetooth", 0, ink)
+  end
+
+  -- "DualSense Wireless Controller: 85%", "Buds: charging, 40%".
+  static fn deviceSaid(device: Peripheral) -> string
+    local name = device.name
+    if name == "" then
+      name = StatusItems.kindName(device.kind)
+    end
+    if device.battery < 0 then
+      return name
+    end
+    if device.charging then
+      return name .. ": charging, " .. tostring(device.battery) .. "%"
+    end
+    return name .. ": " .. tostring(device.battery) .. "%"
+  end
+
+  -- What a device of `kind` is called where it has no name.
+  static fn kindName(kind: string) -> string
+    match kind
+      case "controller" then return "Game Controller"
+      case "keyboard" then return "Keyboard"
+      case "mouse" then return "Mouse"
+      case "headphones" then return "Headphones"
+      case "speaker" then return "Speaker"
+      case "phone" then return "Phone"
+      case _ then return "Bluetooth Device"
+    end
   end
 
   -- What the menu bar says beside the battery, as chosen in Settings:
@@ -178,9 +256,11 @@ export class StatusItems extends View
       fill = Palette.workspace
     end
 
-    local parts: table<View> = {
-      StatusGlyph(kind, level, ink).frame(width: 22.0, height: 18.0),
-    }
+    local face: View = StatusGlyph(kind, level, ink)
+    if DeviceGlyph.has(kind) then
+      face = DeviceGlyph(kind, ink)
+    end
+    local parts: table<View> = {face.frame(width: 22.0, height: 18.0)}
     if said != "" then
       Table.insert(parts, Text(said).font(12.0).foregroundStyle(ink))
     end
@@ -209,6 +289,7 @@ export class StatusItems extends View
   static fn tip(kind: string, level: integer) -> string
     match kind
       case "moon" then return "Do Not Disturb is on"
+      case "control" then return "Control Centre"
       case "wired" then return "Ethernet: connected"
       case "wifi-off" then return "Wi-Fi: off"
       case "wifi" then

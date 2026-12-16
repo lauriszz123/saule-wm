@@ -1,0 +1,194 @@
+-- Control Centre on a computer, as a Mac's: opened from its switches at
+-- the bar's right, it holds what the bar no longer shows. Modules of
+-- glass on the panel's own:
+--
+--   ╭───────────────╮ ╭──────────────╮
+--   │ (⌔) Wi-Fi     │ │ (☾) Do Not   │
+--   │     Home      │ │     Disturb  │
+--   │ (ᛒ) Bluetooth │ ╰──────────────╯
+--   │     On        │
+--   ╰───────────────╯
+--   ╭──────────────────────────────╮
+--   │ Display                      │
+--   │ ☀ ─────────●──────────       │
+--   ╰──────────────────────────────╯
+--   ╭──────────────────────────────╮
+--   │ Sound                      › │
+--   │ 🔈 ───────●────────────      │
+--   ╰──────────────────────────────╯
+--   (what is playing, under the sound's ›)
+--   ╭──────────────────────────────╮
+--   │ Devices                      │
+--   │ 🎮 DualSense           85%   │
+--   ╰──────────────────────────────╯
+--
+-- A round button switches; its name opens more: the networks, Settings'
+-- Bluetooth, the sound's outputs. What the computer has not got is left
+-- out. A tablet's Control Centre is its own (`TabletPanel.control`).
+
+from uikit import *
+from wm import Peripheral, Peripherals, Session, System
+from Palette import Palette
+from StatusGlyph import StatusGlyph
+from StatusItems import StatusItems
+
+export class ControlCentre
+  static fn rows(session: Session) -> table<View>
+    local rows: table<View> = {}
+
+    local connections: table<View> = {}
+    if System.radio != "none" then
+      local kind, level = StatusItems.network()
+      if System.radio == "on" and System.wifi != "joined" then
+        level = 3
+      end
+      local said = "Off"
+      if System.wifiOn() then
+        said = System.wifiName
+        if said == "" then
+          said = "Not Connected"
+        end
+      end
+      Table.insert(connections, ControlCentre.switch(kind, level, System.wifiOn(), "Wi-Fi", said, fn()
+        System.setRadio(not System.wifiOn())
+        session.refresh()
+      end, fn()
+        session.openPanel("network")
+      end))
+    end
+    if System.bluetooth != "none" then
+      local on = System.blueOn()
+      local said = "Off"
+      if on then
+        said = "On"
+      end
+      Table.insert(connections, ControlCentre.switch("bluetooth", 0, on, "Bluetooth", said, fn()
+        if on then
+          System.askBluetooth("off", "")
+        else
+          System.askBluetooth("on", "")
+        end
+        session.refresh()
+      end, fn()
+        session.closePanel()
+        session.openNamed("Settings", {"Bluetooth"})
+      end))
+    end
+    local quiet = Session.doNotDisturb
+    local focus = ControlCentre.switch("moon", 0, quiet, "Do Not", "Disturb", fn()
+      Session.doNotDisturb = not quiet
+      session.lookChanged = true
+      session.refresh()
+    end, nil)
+    local top: table<View> = {}
+    if #connections > 0 then
+      Table.insert(top, ControlCentre.module(VStack(alignment: StackAlignment.Leading, spacing: 10.0, children: connections)).expanded())
+    end
+    Table.insert(top, ControlCentre.module(focus).expanded())
+    Table.insert(rows, HStack(alignment: StackAlignment.Leading, spacing: 8.0, children: top))
+
+    if System.backlight then
+      local slider = Slider(value: (System.brightness as float) / 100.0, onChanged: fn(next: float)
+        System.setBrightness(Math.max((next * 100.0 + 0.5) as integer, 5))
+        session.refresh()
+      end)
+      Table.insert(rows, ControlCentre.module(VStack(alignment: StackAlignment.Fill, spacing: 6.0) do
+        show(ControlCentre.title("Display"))
+        HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+          StatusGlyph("brightness", 0, Palette.text).frame(width: 22.0, height: 18.0)
+          slider.expanded()
+        end
+      end))
+    end
+
+    if System.card then
+      local kind, level = StatusItems.sound()
+      local slider = Slider(value: (System.volume as float) / 100.0, onChanged: fn(next: float)
+        System.setVolume((next * 100.0 + 0.5) as integer)
+        session.refresh()
+      end)
+      local heading = HStack(alignment: StackAlignment.Center) do
+        show(ControlCentre.title("Sound"))
+        Spacer()
+        StatusGlyph("chevron", 0, Palette.dimText).frame(width: 12.0, height: 16.0)
+      end
+      local more = GestureArea(child: heading, onTap: fn()
+        session.openPanel("sound")
+      end)
+      Table.insert(rows, ControlCentre.module(VStack(alignment: StackAlignment.Fill, spacing: 6.0) do
+        show(more)
+        HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+          StatusGlyph(kind, level, Palette.text).frame(width: 22.0, height: 18.0)
+          slider.expanded()
+        end
+      end))
+    end
+
+    if #Peripherals.connected > 0 then
+      local list: table<View> = {ControlCentre.title("Devices")}
+      for device in Peripherals.connected do
+        Table.insert(list, ControlCentre.device(device))
+      end
+      Table.insert(rows, ControlCentre.module(VStack(alignment: StackAlignment.Fill, spacing: 6.0, children: list)))
+    end
+    return rows
+  end
+
+  -- In bold, as a Mac's Control Centre heads its modules.
+  static fn title(text: string) -> Text
+    return Text(text, style: TextStyle(Palette.text, TextRole.Body.size(), Palette.boldFace()))
+  end
+
+  static fn note(text: string) -> Text
+    return Text(text).font(TextRole.Callout.size()).foregroundStyle(Palette.dimText)
+  end
+
+  -- A module: its own glass, a little lighter than the panel's.
+  static fn module(child: View) -> View
+    local inset = EdgeInsets.all(10.0)
+    return child.padding(insets: inset).background(Palette.onGlass(0.08), 10.0)
+  end
+
+  -- A round button lit in the accent when on, with its name and how it
+  -- stands beside it. The button switches; the name opens more, where
+  -- there is more (`more`).
+  static fn switch(kind: string, level: integer, on: boolean, title: string, said: string, flip: Action, more: Action?) -> View
+    local fill = Palette.onGlass(0.14)
+    local ink = Palette.text
+    if on then
+      fill = Palette.accent
+      ink = Palette.white()
+    end
+    local glyph = StatusGlyph(kind, level, ink).frame(width: 18.0, height: 16.0).centered()
+    local disc = Pressable(glyph.frame(width: 28.0, height: 28.0).background(fill, 14.0), onTap: flip, shrink: 0.9, radius: 14.0)
+    local words: View = VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, spacing: 0.0) do
+      show(ControlCentre.title(title))
+      show(ControlCentre.note(said).lineLimit(1))
+    end
+    if more != nil then
+      words = GestureArea(child: words, onTap: more!)
+    end
+    return HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      show(disc)
+      words.expanded()
+    end
+      .accessibility(role: AccessRole.Button, label: title, value: said)
+  end
+
+  -- A device connected: its picture, its name, and how full its battery is.
+  static fn device(device: Peripheral) -> View
+    local name = device.name
+    if name == "" then
+      name = StatusItems.kindName(device.kind)
+    end
+    local battery = ""
+    if device.battery >= 0 then
+      battery = tostring(device.battery) .. "%"
+    end
+    return HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      StatusItems.picture(device.kind, Palette.text).frame(width: 20.0, height: 18.0)
+      Text(name).font(TextRole.Callout.size()).foregroundStyle(Palette.text).lineLimit(1).expanded()
+      show(ControlCentre.note(battery))
+    end
+  end
+end

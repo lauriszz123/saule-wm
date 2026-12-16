@@ -1,0 +1,165 @@
+-- Small line drawings of what is connected beside the computer, in the
+-- bar's ink as `StatusGlyph`'s are, and Control Centre's own: two
+-- switches, one on and one off, as a Mac's.
+--
+--   controller   a game pad: its two grips, the cross and two buttons
+--   mouse        rounded, its two buttons split down the middle
+--   speaker      a box with its cone and its tweeter
+--   phone        upright, with its home bar
+--   control      two switches
+--   upright      an accessory's battery, standing, filled from its foot
+--                as far as it is full (`level`), green while charging
+
+import shine
+from uikit import *
+from Palette import Palette
+
+export class DeviceGlyph extends View
+  kind: string
+  colour: Color
+  -- How full, 0 to 100, and charging: an upright battery's.
+  level: integer
+  charging: boolean
+  -- While its shadow is drawn: the shadow's colour.
+  shading: Color? = nil
+
+  fn init(kind: string, colour: Color, level: integer = 0, charging: boolean = false, key: string? = nil)
+    self.super(key)
+    self.kind = kind
+    self.colour = colour
+    self.level = level
+    self.charging = charging
+  end
+
+  -- Whether there is a drawing for `kind`.
+  static fn has(kind: string) -> boolean
+    return kind == "controller" or kind == "mouse" or kind == "speaker" or kind == "phone" or kind == "control"
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    if TextStyle.shadowFor(self.colour) > 0.0 then
+      TextStyle.castShadow(self.colour, fn(dx: float, dy: float, colour: Color)
+        self.shading = colour
+        self.drawn(el, x + dx, y + dy)
+      end)
+      self.shading = nil
+    end
+    self.drawn(el, x, y)
+  end
+
+  local fn drawn(el: Element, x: float, y: float) -> nil
+    local w = el.size.width
+    local h = el.size.height
+    local s = Math.min(w, h)
+    local cx = x + w / 2.0
+    local cy = y + h / 2.0
+    local c = self.shading ?? self.colour
+    Graphics.setColor(c.r, c.g, c.b, c.a)
+    Graphics.setLineWidth(Math.max(s * 0.08, 1.2))
+    match self.kind
+      case "controller" then DeviceGlyph.controller(cx, cy, s)
+      case "mouse" then DeviceGlyph.mouse(cx, cy, s)
+      case "speaker" then DeviceGlyph.speaker(cx, cy, s)
+      case "phone" then DeviceGlyph.phone(cx, cy, s)
+      case "control" then DeviceGlyph.control(cx, cy, s)
+      case "upright" then self.upright(x, y, w, h)
+      case _ then nil
+    end
+  end
+
+  -- `points`, given as shares of `s` from the middle, as a closed line.
+  static fn outline(cx: float, cy: float, s: float, points: table<float>) -> nil
+    local at: table<float> = {}
+    local i = 1
+    while i < #points do
+      Table.insert(at, cx + points[i]! * s)
+      Table.insert(at, cy + points[i + 1]! * s)
+      i += 2
+    end
+    Graphics.polygon("line", at)
+  end
+
+  static fn controller(cx: float, cy: float, s: float) -> nil
+    -- Wide across the top, the grips coming down and out at each side.
+    DeviceGlyph.outline(cx, cy, s, {
+      -0.30, -0.24, 0.30, -0.24,
+      0.40, -0.18, 0.47, 0.04, 0.47, 0.20,
+      0.40, 0.27, 0.32, 0.26, 0.20, 0.10,
+      -0.20, 0.10, -0.32, 0.26, -0.40, 0.27,
+      -0.47, 0.20, -0.47, 0.04, -0.40, -0.18,
+    })
+    -- The cross on the left, two buttons on the right.
+    local arm = s * 0.08
+    local px = cx - s * 0.24
+    local py = cy - s * 0.04
+    Graphics.setLineWidth(Math.max(s * 0.06, 1.0))
+    Graphics.line(px - arm, py, px + arm, py)
+    Graphics.line(px, py - arm, px, py + arm)
+    Graphics.circle("fill", cx + s * 0.18, cy - s * 0.01, s * 0.04)
+    Graphics.circle("fill", cx + s * 0.28, cy - s * 0.09, s * 0.04)
+  end
+
+  static fn mouse(cx: float, cy: float, s: float) -> nil
+    local mw = s * 0.46
+    local mh = s * 0.76
+    Graphics.rectangle("line", cx - mw / 2.0, cy - mh / 2.0, mw, mh, mw / 2.0, mw / 2.0)
+    Graphics.line(cx, cy - mh / 2.0, cx, cy - mh * 0.12)
+  end
+
+  static fn speaker(cx: float, cy: float, s: float) -> nil
+    local bw = s * 0.54
+    local bh = s * 0.80
+    Graphics.rectangle("line", cx - bw / 2.0, cy - bh / 2.0, bw, bh, s * 0.08, s * 0.08)
+    Graphics.circle("line", cx, cy + bh * 0.14, s * 0.15)
+    Graphics.circle("fill", cx, cy - bh * 0.26, s * 0.055)
+  end
+
+  static fn phone(cx: float, cy: float, s: float) -> nil
+    local pw = s * 0.44
+    local ph = s * 0.80
+    Graphics.rectangle("line", cx - pw / 2.0, cy - ph / 2.0, pw, ph, s * 0.09, s * 0.09)
+    Graphics.line(cx - pw * 0.2, cy + ph * 0.36, cx + pw * 0.2, cy + ph * 0.36)
+  end
+
+  -- Two switches, the upper off (its knob on the left), the lower on.
+  static fn control(cx: float, cy: float, s: float) -> nil
+    local pw = s * 0.80
+    local ph = s * 0.30
+    local left = cx - pw / 2.0
+    for row = 0, 1 do
+      local top = cy - s * 0.38 + (row as float) * s * 0.46
+      Graphics.rectangle("line", left, top, pw, ph, ph / 2.0, ph / 2.0)
+      local knob = left + ph / 2.0
+      if row == 1 then
+        knob = left + pw - ph / 2.0
+      end
+      Graphics.circle("fill", knob, top + ph / 2.0, ph * 0.30)
+    end
+  end
+
+  -- Standing, its cap on top, filled from the foot; the fill green while
+  -- charging, as the computer's battery is.
+  local fn upright(x: float, y: float, w: float, h: float) -> nil
+    local bh = Math.min(h * 0.78, w * 1.9)
+    local bw = bh * 0.52
+    local left = x + (w - bw) / 2.0
+    local top = y + (h - bh) / 2.0 + 1.0
+    Graphics.setLineWidth(1.0)
+    Graphics.rectangle("line", left + 0.5, top + 0.5, bw - 1.0, bh - 1.0, 2.0, 2.0)
+    Graphics.rectangle("fill", left + bw * 0.3, top - 1.5, bw * 0.4, 1.5, 0.5, 0.5)
+    local share = (Math.clamp(self.level, 0, 100) as float) / 100.0
+    if share <= 0.0 then
+      return
+    end
+    if self.charging and self.shading == nil then
+      Palette.green.apply()
+    end
+    local room = bh - 4.0
+    local fill = Math.max(room * share, 1.0)
+    Graphics.rectangle("fill", left + 2.0, top + 2.0 + room - fill, bw - 4.0, fill, 1.0, 1.0)
+  end
+end

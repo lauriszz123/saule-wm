@@ -1,0 +1,137 @@
+import shine
+from uikit import *
+from wm import Session, System
+from ui.Desktop import Desktop
+from support.Display import startDisplay
+
+-- A computer's bar with a controller and earbuds connected, and its
+-- Control Centre: the devices each with its battery, the computer's own
+-- battery its own, the sound in Control Centre and not on the bar.
+
+class Screen
+  static session: Session? = nil
+  static t: Tester? = nil
+  -- The display started (`startDisplay`): only then is the desktop there,
+  -- whose session would start one of its own otherwise.
+  static ready: boolean = false
+end
+
+class Whole extends View
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if Screen.ready and el.data.scratch.ready != true then
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    if not Screen.ready then
+      return Spacer()
+    end
+    context.data().scratch.ready = true
+    return Desktop(Screen.session!, {}, key: "desktop")
+  end
+end
+
+local fn write(path: string, text: string) -> nil
+  local file = Io.open(path, IoMode.Write)!
+  file.write(text)
+  file.close()
+end
+
+-- Every label on the screen, in the order it is drawn.
+local fn said(node: AccessNode, into: table<string> = {}) -> table<string>
+  local label = node.semantics.label
+  if label != nil then
+    Table.insert(into, label!)
+  end
+  for child in node.children do
+    said(child, into)
+  end
+  return into
+end
+
+local fn has(labels: table<string>, wanted: string) -> boolean
+  for label in labels do
+    if label == wanted then
+      return true
+    end
+  end
+  return false
+end
+
+describe "A computer's bar and Control Centre" do
+  before do
+    local folder = Os.tmpname()
+    Os.mkdir(folder)
+    for name in {"display", "login", "network", "power", "sound"} do
+      write(folder .. "/" .. name, System.read("dev/system/" .. name))
+    end
+    write(folder .. "/bluetooth", "radio on\nscanning 0\n")
+    write(folder .. "/devices", "used\t0\n"
+      .. "device\tcontroller\t85\t0\tDualSense Wireless Controller\n"
+      .. "device\theadphones\t40\t1\tBuds\n")
+    local supplies = Os.tmpname()
+    Os.mkdir(supplies)
+    Os.mkdir(supplies .. "/BAT0")
+    write(supplies .. "/BAT0/type", "Battery\n")
+    write(supplies .. "/BAT0/capacity", "90\n")
+    write(supplies .. "/BAT0/status", "Discharging\n")
+    Os.mkdir(supplies .. "/ps-controller-battery-50:ee:32:03:d9:07")
+    write(supplies .. "/ps-controller-battery-50:ee:32:03:d9:07/type", "Battery\n")
+    write(supplies .. "/ps-controller-battery-50:ee:32:03:d9:07/scope", "Device\n")
+    write(supplies .. "/ps-controller-battery-50:ee:32:03:d9:07/capacity", "85\n")
+    Os.setenv("SAULE_SYSTEM", folder)
+    Os.setenv("SAULE_POWER_SUPPLY", supplies)
+    -- A laptop, whatever a test before this one asked.
+    System.askedForm = "laptop"
+    System.soon()
+    System.refresh()
+    Fake.clock(1765700000)
+    AppLoop.partial = true
+    if Screen.t == nil then
+      Screen.session = Session()
+      Screen.t = Tester(Whole(), width: 1536, height: 864)
+      startDisplay()
+      Screen.ready = true
+    end
+    Screen.t!.pump(3)
+  end
+
+  after do
+    Os.unsetenv("SAULE_SYSTEM")
+    Os.unsetenv("SAULE_POWER_SUPPLY")
+    System.askedForm = nil
+    System.soon()
+  end
+
+  test "shows each device with its battery, the computer's battery, and Control Centre" do
+    local labels = said(Screen.t!.tree())
+    expect(has(labels, "DualSense Wireless Controller: 85%")).toBeTrue()
+    expect(has(labels, "Buds: charging, 40%")).toBeTrue()
+    expect(has(labels, "Battery: 90%")).toBeTrue()
+    expect(has(labels, "Control Centre")).toBeTrue()
+    -- The sound is in Control Centre now.
+    expect(has(labels, "Sound: 60%")).toBeFalse()
+    local shots = Os.getenv("SAULE_WM_SHOTS")
+    if shots != nil then
+      Graphics.captureScreenshot(shots! .. "/bar.png")
+    end
+  end
+
+  test "Control Centre has the switches, the sound and the devices" do
+    Screen.session!.togglePanel("control")
+    Screen.t!.wait(1.0)
+    local shots = Os.getenv("SAULE_WM_SHOTS")
+    if shots != nil then
+      Graphics.captureScreenshot(shots! .. "/control.png")
+    end
+    local labels = said(Screen.t!.tree())
+    expect(has(labels, "Wi-Fi")).toBeTrue()
+    expect(has(labels, "Bluetooth")).toBeTrue()
+    expect(has(labels, "Do Not")).toBeTrue()
+  end
+end
