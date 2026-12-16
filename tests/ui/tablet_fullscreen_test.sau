@@ -1,0 +1,61 @@
+import shine
+from uikit import *
+from wm import Session, Client
+from support.Tablet import Pad, app
+
+-- A game filling a tablet's whole screen (Sonic Robo Blast 2): its home
+-- bar is there, hidden, as an iPad's is over a game. A first swipe up
+-- shows it, with its keyboard button; only a second leaves the game.
+-- With no home bar there was no way to the keyboard or out of the game.
+
+fn game(session: Session) -> Client
+  local client = app(session, 9, "Sonic Robo Blast 2")
+  client.fullscreen = true
+  session.home = false
+  session.focus(client)
+  return client
+end
+
+-- From the middle of the home bar, at the foot of the screen: the test's
+-- window has a title bar of 24 points over it.
+fn swipeUp() -> nil
+  local w, h = Window.getSize()
+  local scale = Window.getScale()
+  Pad.t!.dragAt((w as float) / scale / 2.0, (h as float) / scale - 24.0 - 12.0, 0.0, -300.0, steps: 6)
+  Pad.t!.pump(4)
+end
+
+describe "A game filling a tablet's screen" do
+  before do
+    Pad.fresh()
+  end
+
+  after do
+    Pad.done()
+  end
+
+  test "is not left by a first swipe up, which shows the home bar" do
+    local session = Pad.session!
+    session.settingUp = false
+    session.locked = false
+    game(session)
+    Pad.t!.pump(3)
+    expect(session.homeBarUntil).toBe(0.0)
+    swipeUp()
+    expect(session.home).toBeFalse()
+    expect(session.switcherOpen).toBeFalse()
+    expect(session.homeBarUntil > Os.clock()).toBeTrue()
+  end
+
+  test "is left by a second swipe up while the home bar is shown" do
+    local session = Pad.session!
+    session.settingUp = false
+    session.locked = false
+    game(session)
+    Pad.t!.pump(3)
+    swipeUp()
+    swipeUp()
+    Pad.t!.pump(30)
+    expect(session.home or session.switcherOpen).toBeTrue()
+  end
+end

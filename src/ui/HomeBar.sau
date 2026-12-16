@@ -16,6 +16,11 @@
 -- its icon, or out of its card in the switcher) and goes as the app
 -- shrinks away, as an iPad's does.
 --
+-- Over an app that asked for the whole screen (a game), it is guarded,
+-- as an iPad's is: no line, and a swipe up only shows it, with its
+-- keyboard button, for `shownFor`; a swipe while it is shown does what it
+-- always does. A game is not left by a finger slipping off its foot.
+--
 -- A tap on it does nothing. At its right, with an app in front, a button
 -- brings the on-screen keyboard up where it does not come by itself
 -- (`Session.offersKeyboard`). On the home screen the strip has no
@@ -52,6 +57,10 @@ from Dock import Dock
 export class HomeBar extends View
   session: Session
   onHome: boolean
+  guarded: boolean
+
+  -- How long a guarded bar stays shown after the swipe that showed it.
+  static shownFor: float = 4.0
 
   static height: float = 24.0
 
@@ -89,10 +98,17 @@ export class HomeBar extends View
   -- finger was not going either way.
   static settled: float = 120.0
 
-  fn init(session: Session, onHome: boolean = false, key: string? = nil)
+  fn init(session: Session, onHome: boolean = false, guarded: boolean = false, key: string? = nil)
     self.super(key)
     self.session = session
     self.onHome = onHome
+    self.guarded = guarded
+  end
+
+  -- Whether it does what its swipes do: not guarded, or shown by a swipe
+  -- a moment ago.
+  fn open() -> boolean
+    return not self.guarded or Os.clock() < self.session.homeBarUntil
   end
 
   -- A finger stopped on its way up opens the switcher there and then;
@@ -112,6 +128,18 @@ export class HomeBar extends View
     local target = 1.0
     if session.zooming() or session.switcherShown() then
       target = 0.0
+    end
+    -- Guarded: shown only for a while after a swipe, and built again as
+    -- it goes, for its keyboard button.
+    local open = self.open()
+    if open != ((track.wasOpen as boolean?) ?? true) then
+      track.wasOpen = open
+      el.markNeedsBuild()
+    end
+    if not open then
+      target = 0.0
+    elseif self.guarded then
+      Repaint.requestMarkedAt(Timer.getTime() + (session.homeBarUntil - Os.clock()) + 0.05)
     end
     local line = (track.line as float?) ?? 0.0
     if line == target then
@@ -179,7 +207,7 @@ export class HomeBar extends View
         .background(Palette.text.withAlpha(0.5), radius: 2.5), opacity: line)
         .centered()
       local layers: table<View> = {handle}
-      if TouchInput.offersKeyboard(session) then
+      if TouchInput.offersKeyboard(session) and self.open() then
         local glyph = StatusGlyph("keyboard", 0, Palette.text.withAlpha(0.7)).frame(width: 22.0, height: 16.0)
         local keys = Pressable(
           glyph.centered().frame(width: 44.0, height: HomeBar.height),
@@ -195,6 +223,8 @@ export class HomeBar extends View
     return GestureArea(
       child: strip.frame(height: HomeBar.height),
       onTapAt: fn(x: float, y: float)
+        -- Guarded and hidden: this swipe only shows it.
+        track.showing = not self.open()
         track.x = x
         track.y = y
         track.restX = x
@@ -252,6 +282,9 @@ export class HomeBar extends View
           end
           track.axis = axis
         end
+        if (track.showing as boolean?) ?? false then
+          return
+        end
         if axis == "y" then
           if onHome and #session.windowsInUse() == 0 then
             return
@@ -277,6 +310,19 @@ export class HomeBar extends View
       onTapUp: fn()
         local dx = (track.dx as float?) ?? 0.0
         local lift = -((track.dy as float?) ?? 0.0)
+        if (track.showing as boolean?) ?? false then
+          track.showing = false
+          track.axis = ""
+          track.dx = 0.0
+          track.dy = 0.0
+          track.down = false
+          if lift > HomeBar.rise then
+            Flight.note("gesture", "home bar guarded: shown")
+            session.homeBarUntil = Os.clock() + HomeBar.shownFor
+            context.markNeedsBuild()
+          end
+          return
+        end
         local mode = (track.mode as string?) ?? ""
         local zone = 0.0
         if mode == "dock" then

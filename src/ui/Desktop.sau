@@ -346,6 +346,15 @@ export class Desktop extends View
   -- app builds next to nothing and the motion that goes with it starts
   -- on time (a home screen built afresh took 60 to 100 ms on the
   -- Iconia, which the app's zoom into its icon lost in a frame or two).
+  -- The status bar over a tablet's app in front: none over one that
+  -- asked for the whole screen.
+  static fn barOver(session: Session, front: Client) -> View
+    if front.fullscreen then
+      return Spacer()
+    end
+    return StatusBar(session, front: front)
+  end
+
   static fn tabletScreen(session: Session, full: Client?) -> View
     -- The home screen: every app, and the Dock to open or go back to
     -- one. A swipe down on it brings the search over it, with the
@@ -416,7 +425,7 @@ export class Desktop extends View
       local column = VStack(alignment: StackAlignment.Fill) do
         ZStack(children: {
           Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: TabletSlide(session, full!, key: "tabletSlide"), key: "slide"),
-          Positioned(left: 0.0, top: 0.0, right: 0.0, height: Palette.barHeight, child: StatusBar(session, front: full!), key: "bar"),
+          Positioned(left: 0.0, top: 0.0, right: 0.0, height: Palette.barHeight, child: Desktop.barOver(session, full!), key: "bar"),
         }).expanded()
         if room then
           Spacer().frame(height: KeyboardSlide.height())
@@ -424,7 +433,7 @@ export class Desktop extends View
       end
       app = Covering(column, key: "covering")
       if not room then
-        appBar = HomeBar(session, key: "homeBar")
+        appBar = HomeBar(session, guarded: full!.fullscreen, key: "homeBar")
       end
     end
     return ZStack(children: {
@@ -485,8 +494,10 @@ export class Desktop extends View
     -- A window that asked for the whole screen has it: no bar, no Dock,
     -- no gaps or frame. What comes over the screen (the launcher, a
     -- question, the lock screen) still comes over it.
+    -- On a tablet it is laid out as any app in front, for its home bar
+    -- (guarded: `HomeBar`) and its keyboard.
     local full = session.fullscreenClient()
-    if full != nil and full!.fullscreen then
+    if full != nil and full!.fullscreen and not session.tablet() then
       screen = ClientWindow(full!, session, key: "fullscreen " .. tostring(full!.id))
     elseif session.tablet() then
       screen = Desktop.tabletScreen(session, full)

@@ -154,6 +154,10 @@ export class TabletApps extends View
       below = Math.max(HomeBar.height, HomeBar.dockOver(session))
     end
     local window: View = ClientWindow(client, session, below: below, key: "tablet " .. id)
+    -- One that asked for the whole screen has it: no bar's edge.
+    if client.fullscreen then
+      return ZStack(children: {window}, key: "pane " .. id)
+    end
     if top and session.underBar(client) then
       window = ClientWindow(client, session, under: Palette.barHeight, below: below, key: "tablet " .. id)
     elseif top then

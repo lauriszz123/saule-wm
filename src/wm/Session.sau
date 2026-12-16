@@ -597,6 +597,10 @@ export class Session
   -- (`keyboardAway`).
   keyboardAsked: boolean = false
   keyboardAway: boolean = false
+  -- Over an app filling the whole screen on a tablet (a game), the home
+  -- bar is hidden: a first swipe up shows it until this time
+  -- (`Os.clock`), and only then does a swipe go home (`HomeBar.guarded`).
+  homeBarUntil: float = 0.0
   -- How far up the keyboard under an app has slid (0 to 1), and whether
   -- the app has been made room for (`KeyboardSlide`).
   keyboardLift: float = 0.0
