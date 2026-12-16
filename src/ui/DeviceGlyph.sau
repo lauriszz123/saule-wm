@@ -8,6 +8,9 @@
 --   phone        upright, with its home bar
 --   drive        a USB stick: its body, the plug on top with two holes
 --   usb          anything else plugged in: USB's own sign, a trident
+--   airplane     seen from above, nose up
+--   cup          a cup with its handle and steam: Keep Awake
+--   nightshift   a sun half set, with a moon over it
 --   control      two switches
 --   upright      an accessory's battery, standing, filled from its foot
 --                as far as it is full (`level`), green while charging
@@ -36,7 +39,7 @@ export class DeviceGlyph extends View
   -- Whether there is a drawing for `kind`.
   static fn has(kind: string) -> boolean
     return kind == "controller" or kind == "mouse" or kind == "speaker" or kind == "phone" or kind == "control"
-      or kind == "drive" or kind == "usb"
+      or kind == "drive" or kind == "usb" or kind == "airplane" or kind == "cup" or kind == "nightshift"
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
@@ -71,6 +74,9 @@ export class DeviceGlyph extends View
       case "control" then DeviceGlyph.control(cx, cy, s)
       case "drive" then DeviceGlyph.drive(cx, cy, s)
       case "usb" then DeviceGlyph.usb(cx, cy, s)
+      case "airplane" then DeviceGlyph.airplane(cx, cy, s)
+      case "cup" then DeviceGlyph.cup(cx, cy, s)
+      case "nightshift" then DeviceGlyph.nightshift(cx, cy, s)
       case "upright" then self.upright(x, y, w, h)
       case _ then nil
     end
@@ -155,6 +161,41 @@ export class DeviceGlyph extends View
     Graphics.line(cx + s * 0.22, cy + s * 0.06, cx + s * 0.22, cy - s * 0.04)
     local box = s * 0.10
     Graphics.rectangle("fill", cx + s * 0.22 - box / 2.0, cy - s * 0.04 - box, box, box)
+  end
+
+  static fn airplane(cx: float, cy: float, s: float) -> nil
+    DeviceGlyph.outline(cx, cy, s, {
+      0.0, -0.46, 0.05, -0.40, 0.05, -0.12,
+      0.44, 0.08, 0.44, 0.16, 0.05, 0.04,
+      0.05, 0.26, 0.17, 0.36, 0.17, 0.42, 0.0, 0.37,
+      -0.17, 0.42, -0.17, 0.36, -0.05, 0.26,
+      -0.05, 0.04, -0.44, 0.16, -0.44, 0.08, -0.05, -0.12, -0.05, -0.40,
+    })
+  end
+
+  static fn cup(cx: float, cy: float, s: float) -> nil
+    local w = s * 0.46
+    local top = cy - s * 0.06
+    local h = s * 0.40
+    local left = cx - s * 0.30
+    Graphics.rectangle("line", left, top, w, h, s * 0.08, s * 0.08)
+    Graphics.circle("line", left + w + s * 0.06, top + h * 0.40, s * 0.09)
+    for i = 0, 2 do
+      local x = left + w * (0.22 + 0.28 * (i as float))
+      Graphics.line(x, cy - s * 0.38, x, cy - s * 0.16)
+    end
+  end
+
+  static fn nightshift(cx: float, cy: float, s: float) -> nil
+    -- The sun half under the line, its rays, a crescent over.
+    local y = cy + s * 0.22
+    Graphics.line(cx - s * 0.44, y, cx + s * 0.44, y)
+    Graphics.arc("line", cx, y, s * 0.20, Math.pi, Math.pi * 2.0, "open")
+    for i = 0, 4 do
+      local a = Math.pi + Math.pi * (i as float) / 4.0
+      Graphics.line(cx + Math.cos(a) * s * 0.28, y + Math.sin(a) * s * 0.28, cx + Math.cos(a) * s * 0.38, y + Math.sin(a) * s * 0.38)
+    end
+    Graphics.circle("fill", cx + s * 0.22, cy - s * 0.30, s * 0.10)
   end
 
   -- Two switches, the upper off (its knob on the left), the lower on.

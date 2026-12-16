@@ -31,6 +31,7 @@ from SetupAssistant import SetupAssistant
 from StatusPanel import StatusPanel
 from Hud import Hud
 from Dimmer import Dimmer
+from NightShift import NightShift
 from Dock import Dock, DockReveal, DockSlide
 from BarReveal import BarReveal
 from Covering import Covering
@@ -597,6 +598,8 @@ export class Desktop extends View
     Table.insert(layers, Desktop.cover(DragLayer(session, key: "drag"), "dragLayer"))
     -- And the shade of a screen left alone, over that.
     Table.insert(layers, Dimmer(session, key: "dimmer"))
+    -- Night Shift's warmth over all of it.
+    Table.insert(layers, NightShift(key: "nightShift"))
     -- A tablet's screen turned off by its power button: black over all,
     -- with a mouse plugged in as well.
     if session.tabletDevice() then

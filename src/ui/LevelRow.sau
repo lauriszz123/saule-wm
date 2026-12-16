@@ -1,0 +1,47 @@
+-- Children side by side, each an equal share of the width and all as
+-- tall as the tallest, so that they end level: Control Centre's top row,
+-- whose two columns end together as a Mac's do. (A stack that fills
+-- its cross axis takes all the height there is, none in a list.)
+
+from uikit import *
+
+export class LevelRow extends View
+  children: table<View>
+  spacing: float
+
+  fn init(children: table<View>, spacing: float = 8.0, key: string? = nil)
+    self.super(key)
+    self.children = children
+    self.spacing = spacing
+  end
+
+  fn childViews() -> table<View>
+    return self.children
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local count = el.childCount()
+    if count == 0 then
+      return constraints.constrain(Size(0.0, 0.0))
+    end
+    local width = constraints.maxWidth
+    local share = Math.max((width - self.spacing * ((count - 1) as float)) / (count as float), 0.0)
+    -- Each at its own height first, then all again at the tallest.
+    local tallest = 0.0
+    for i = 1, count do
+      local child = el.childAt(i)
+      if child != nil then
+        local size = child!.layout(Constraints(share, share, 0.0, Math.huge))
+        tallest = Math.max(tallest, size.height)
+      end
+    end
+    for i = 1, count do
+      local child = el.childAt(i)
+      if child != nil then
+        child!.layout(Constraints(share, share, tallest, tallest))
+        child!.offset = Offset((share + self.spacing) * ((i - 1) as float), 0.0)
+      end
+    end
+    return constraints.constrain(Size(width, tallest))
+  end
+end

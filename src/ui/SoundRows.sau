@@ -1,0 +1,73 @@
+-- Rows of the sound's, in the sound menu and in Control Centre: an
+-- output to play to, ticked where it is the one in use, and an app
+-- playing with its buttons.
+
+from uikit import *
+from wm import Media, Playing, Session, SoundCard, System
+from Palette import Palette
+
+export class SoundRows
+  -- An output to play to, ticked where it is the one in use.
+  static fn output(session: Session, card: SoundCard) -> View
+    local tick: View = Spacer().frame(width: 16.0, height: 16.0)
+    if card.chosen then
+      tick = Icon(Icons.check, size: 16.0, color: Palette.text)
+    end
+    local row = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
+      show(tick)
+      Text(card.name).font(13.0).foregroundStyle(Palette.text).lineLimit(1)
+      Spacer()
+    end
+    local choose = fn()
+      System.setOutput(card.id)
+      session.refresh()
+    end
+    return HoverRow(row.padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 3.0)), choose, radius: 6.0)
+  end
+
+  -- An app playing: its track, who it is by and the app, and its
+  -- buttons: back, play or pause, forward, as it has them.
+  static fn playing(session: Session, playing: Playing) -> View
+    local about = playing.app
+    if playing.artist != "" and playing.app != "" then
+      about = playing.artist .. " · " .. playing.app
+    elseif playing.artist != "" then
+      about = playing.artist
+    end
+    local title = playing.title
+    if title == "" then
+      title = playing.app
+    end
+    local words = VStack(alignment: StackAlignment.Leading, spacing: 1.0) do
+      Text(title).font(13.0).bold().foregroundStyle(Palette.text).lineLimit(1)
+      show(Text(about).font(TextRole.Callout.size()).foregroundStyle(Palette.dimText).lineLimit(1))
+    end
+    local press = fn(button: string) -> Action
+      return fn()
+        Media.press(session, playing.source, button)
+      end
+    end
+    local buttons: table<View> = {}
+    if playing.previous then
+      Table.insert(buttons, SoundRows.mediaButton(Icons.skipPrevious, press("previous")))
+    end
+    local middle = Icons.playArrow
+    if playing.state == "playing" then
+      middle = Icons.pause
+    end
+    Table.insert(buttons, SoundRows.mediaButton(middle, press("playpause")))
+    if playing.next then
+      Table.insert(buttons, SoundRows.mediaButton(Icons.skipNext, press("next")))
+    end
+    return HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
+      words.expanded()
+      HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 2.0, children: buttons)
+    end.padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 3.0))
+  end
+
+  static fn mediaButton(icon: integer, pressed: Action) -> View
+    local picture = Icon(icon, size: 20.0, color: Palette.text).padding(insets: EdgeInsets.all(3.0))
+    return HoverRow(picture, pressed, radius: 13.0)
+  end
+
+end

@@ -4,19 +4,22 @@
 --
 --   ╭───────────────╮ ╭──────────────╮
 --   │ (⌔) Wi-Fi     │ │ (☾) Do Not   │
---   │     Home      │ │     Disturb  │
 --   │ (ᛒ) Bluetooth │ ╰──────────────╯
---   │     On        │
---   ╰───────────────╯
+--   │ (✈) Airplane  │ ╭─────╮ ╭──────╮
+--   │     Mode      │ │ Lock│ │ Keep │
+--   ╰───────────────╯ ╰─────╯ ╰──────╯
 --   ╭──────────────────────────────╮
 --   │ Display                      │
 --   │ ☀ ─────────●──────────       │
+--   │ (◐ Dark Mode) (☼ Night Shift)│
+--   │ (▭ Low Power Mode)           │
 --   ╰──────────────────────────────╯
 --   ╭──────────────────────────────╮
---   │ Sound                      › │
+--   │ Sound                        │
 --   │ 🔈 ───────●────────────      │
+--   │ ✓ Speakers   (each output)   │
 --   ╰──────────────────────────────╯
---   (what is playing, under the sound's ›)
+--   (Now Playing, while an app plays)
 --   ╭──────────────────────────────╮
 --   │ Devices                      │
 --   │ 🎮 DualSense           85%   │
@@ -27,16 +30,43 @@
 -- out. A tablet's Control Centre is its own (`TabletPanel.control`).
 
 from uikit import *
-from wm import Peripheral, Peripherals, Session, System
+from wm import Media, Peripheral, Peripherals, Power, Session, System
 from Palette import Palette
 from StatusGlyph import StatusGlyph
 from StatusItems import StatusItems
+from DeviceGlyph import DeviceGlyph
+from SoundRows import SoundRows
+from LevelRow import LevelRow
 
 export class ControlCentre
+  -- As wide as a Mac's: wider than the bar's other menus.
+  static width: float = 320.0
+  -- Airplane Mode: on, and which radios were on before it, to be put
+  -- back as they were when it is switched off.
+  static airplane: boolean = false
+  static local wifiWas: boolean = false
+  static local blueWas: boolean = false
+
   static fn rows(session: Session) -> table<View>
     local rows: table<View> = {}
+    local switches = ControlCentre.switches(session)
+    ControlCentre.grid(session, switches, rows)
+    ControlCentre.display(session, rows, switches)
+    ControlCentre.sound(session, rows)
+    ControlCentre.playing(session, rows)
+    if #Peripherals.connected > 0 then
+      local list: table<View> = {ControlCentre.title("Devices")}
+      for device in Peripherals.connected do
+        Table.insert(list, ControlCentre.device(device))
+      end
+      Table.insert(rows, ControlCentre.module(VStack(alignment: StackAlignment.Fill, spacing: 6.0, children: list)))
+    end
+    return rows
+  end
 
-    local connections: table<View> = {}
+  -- Every switch there is on this computer, by name.
+  static fn switches(session: Session) -> table<string, Switch>
+    local all: table<string, Switch> = {}
     if System.radio != "none" then
       local kind, level = StatusItems.network()
       if System.radio == "on" and System.wifi != "joined" then
@@ -49,12 +79,13 @@ export class ControlCentre
           said = "Not Connected"
         end
       end
-      Table.insert(connections, ControlCentre.switch(kind, level, System.wifiOn(), "Wi-Fi", said, fn()
-        System.setRadio(not System.wifiOn())
+      local on = System.wifiOn()
+      all["wifi"] = Switch(kind, level, on, "Wi-Fi", said, fn()
+        System.setRadio(not on)
         session.refresh()
       end, fn()
         session.openPanel("network")
-      end))
+      end)
     end
     if System.bluetooth != "none" then
       local on = System.blueOn()
@@ -62,7 +93,7 @@ export class ControlCentre
       if on then
         said = "On"
       end
-      Table.insert(connections, ControlCentre.switch("bluetooth", 0, on, "Bluetooth", said, fn()
+      all["bluetooth"] = Switch("bluetooth", 0, on, "Bluetooth", said, fn()
         if on then
           System.askBluetooth("off", "")
         else
@@ -72,66 +103,229 @@ export class ControlCentre
       end, fn()
         session.closePanel()
         session.openNamed("Settings", {"Bluetooth"})
-      end))
+      end)
+    end
+    if System.radio != "none" or System.bluetooth != "none" then
+      local on = ControlCentre.airplaneOn()
+      all["airplane"] = Switch("airplane", 0, on, "Airplane Mode", ControlCentre.onOff(on), fn()
+        ControlCentre.flyAirplane(not on)
+        session.refresh()
+      end, nil)
     end
     local quiet = Session.doNotDisturb
-    local focus = ControlCentre.switch("moon", 0, quiet, "Do Not", "Disturb", fn()
+    all["focus"] = Switch("moon", 0, quiet, "Do Not Disturb", ControlCentre.onOff(quiet), fn()
       Session.doNotDisturb = not quiet
       session.lookChanged = true
       session.refresh()
     end, nil)
+    local dark = Palette.dark
+    all["dark"] = Switch("appearance", 0, dark, "Dark Mode", ControlCentre.onOff(dark), fn()
+      if dark then
+        session.appearanceAsked = "light"
+      else
+        session.appearanceAsked = "dark"
+      end
+      session.refresh()
+    end, nil)
+    local warm = Session.nightShift
+    all["night"] = Switch("nightshift", 0, warm, "Night Shift", ControlCentre.onOff(warm), fn()
+      Session.nightShift = not warm
+      session.refresh()
+    end, nil)
+    if System.battery then
+      local low = Power.lowPower()
+      all["power"] = Switch("battery", 50, low, "Low Power Mode", ControlCentre.onOff(low), fn()
+        Power.switchLowPower(not low)
+        session.refresh()
+      end, nil)
+    end
+    local awake = Os.clock() < session.awakeUntil
+    all["awake"] = Switch("cup", 0, awake, "Keep Awake", ControlCentre.onOff(awake), fn()
+      if awake then
+        session.awakeUntil = -10.0
+      else
+        -- Until it is switched off: a year.
+        session.awakeUntil = Os.clock() + 31536000.0
+      end
+      session.refresh()
+    end, nil)
+    return all
+  end
+
+  static fn lockSwitch(session: Session) -> Switch
+    return Switch("lock", 0, false, "Lock Screen", "", fn()
+      session.closePanel()
+      session.lock()
+    end, nil)
+  end
+
+  static fn onOff(on: boolean) -> string
+    if on then
+      return "On"
+    end
+    return "Off"
+  end
+
+  -- On while both radios are off since it was switched on.
+  static fn airplaneOn() -> boolean
+    return ControlCentre.airplane and not System.wifiOn() and not System.blueOn()
+  end
+
+  static fn flyAirplane(on: boolean) -> nil
+    if on then
+      ControlCentre.wifiWas = System.wifiOn()
+      ControlCentre.blueWas = System.blueOn()
+      if ControlCentre.wifiWas then
+        System.setRadio(false)
+      end
+      if ControlCentre.blueWas then
+        System.askBluetooth("off", "")
+      end
+    else
+      if ControlCentre.wifiWas then
+        System.setRadio(true)
+      end
+      if ControlCentre.blueWas then
+        System.askBluetooth("on", "")
+      end
+    end
+    ControlCentre.airplane = on
+  end
+
+  -- As a Mac's: the connections in one module at the left; Do Not
+  -- Disturb, then Lock Screen and Keep Awake as tiles, at the right; Low
+  -- Power Mode under the display.
+  static fn grid(session: Session, switches: table<string, Switch>, rows: table<View>) -> nil
+    local connections: table<View> = {}
+    for name in {"wifi", "bluetooth", "airplane"} do
+      if switches[name] != nil then
+        Table.insert(connections, ControlCentre.switch(switches[name]!))
+      end
+    end
+    -- Its tiles take what is left of the row's height under Do Not
+    -- Disturb, ending level with the connections.
+    local right = VStack(alignment: StackAlignment.Fill, spacing: 8.0) do
+      ControlCentre.module(ControlCentre.switch(switches["focus"]!))
+      HStack(alignment: StackAlignment.Fill, spacing: 8.0) do
+        ControlCentre.tile(ControlCentre.lockSwitch(session)).expanded()
+        ControlCentre.tile(switches["awake"]!).expanded()
+      end.expanded()
+    end
     local top: table<View> = {}
     if #connections > 0 then
-      Table.insert(top, ControlCentre.module(VStack(alignment: StackAlignment.Leading, spacing: 10.0, children: connections)).expanded())
+      Table.insert(top, ControlCentre.module(VStack(alignment: StackAlignment.Leading, spacing: 10.0, children: connections)))
     end
-    Table.insert(top, ControlCentre.module(focus).expanded())
-    Table.insert(rows, HStack(alignment: StackAlignment.Leading, spacing: 8.0, children: top))
+    Table.insert(top, right)
+    Table.insert(rows, LevelRow(top, spacing: 8.0))
+  end
 
+  -- The screen's brightness, with Dark Mode and Night Shift under it,
+  -- and Low Power Mode.
+  static fn display(session: Session, rows: table<View>, switches: table<string, Switch>) -> nil
+    local parts: table<View> = {ControlCentre.title("Display")}
     if System.backlight then
       local slider = Slider(value: (System.brightness as float) / 100.0, onChanged: fn(next: float)
         System.setBrightness(Math.max((next * 100.0 + 0.5) as integer, 5))
         session.refresh()
       end)
-      Table.insert(rows, ControlCentre.module(VStack(alignment: StackAlignment.Fill, spacing: 6.0) do
-        show(ControlCentre.title("Display"))
-        HStack(alignment: StackAlignment.Center, spacing: 10.0) do
-          StatusGlyph("brightness", 0, Palette.text).frame(width: 22.0, height: 18.0)
-          slider.expanded()
-        end
-      end))
-    end
-
-    if System.card then
-      local kind, level = StatusItems.sound()
-      local slider = Slider(value: (System.volume as float) / 100.0, onChanged: fn(next: float)
-        System.setVolume((next * 100.0 + 0.5) as integer)
-        session.refresh()
+      Table.insert(parts, HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+        StatusGlyph("brightness", 0, Palette.text).frame(width: 22.0, height: 18.0)
+        slider.expanded()
       end)
-      local heading = HStack(alignment: StackAlignment.Center) do
-        show(ControlCentre.title("Sound"))
-        Spacer()
-        StatusGlyph("chevron", 0, Palette.dimText).frame(width: 12.0, height: 16.0)
-      end
-      local more = GestureArea(child: heading, onTap: fn()
-        session.openPanel("sound")
-      end)
-      Table.insert(rows, ControlCentre.module(VStack(alignment: StackAlignment.Fill, spacing: 6.0) do
-        show(more)
-        HStack(alignment: StackAlignment.Center, spacing: 10.0) do
-          StatusGlyph(kind, level, Palette.text).frame(width: 22.0, height: 18.0)
-          slider.expanded()
-        end
-      end))
     end
+    Table.insert(parts, HStack(alignment: StackAlignment.Fill, spacing: 6.0) do
+      ControlCentre.pill(switches["dark"]!).expanded()
+      ControlCentre.pill(switches["night"]!).expanded()
+    end)
+    if switches["power"] != nil then
+      Table.insert(parts, ControlCentre.pill(switches["power"]!))
+    end
+    if #parts > 1 then
+      Table.insert(rows, ControlCentre.module(VStack(alignment: StackAlignment.Fill, spacing: 8.0, children: parts)))
+    end
+  end
 
-    if #Peripherals.connected > 0 then
-      local list: table<View> = {ControlCentre.title("Devices")}
-      for device in Peripherals.connected do
-        Table.insert(list, ControlCentre.device(device))
-      end
-      Table.insert(rows, ControlCentre.module(VStack(alignment: StackAlignment.Fill, spacing: 6.0, children: list)))
+  -- The volume, and where the sound goes: each output, the one in use
+  -- ticked, where there is more than one.
+  static fn sound(session: Session, rows: table<View>) -> nil
+    if not System.card then
+      return
     end
-    return rows
+    local kind, level = StatusItems.sound()
+    local slider = Slider(value: (System.volume as float) / 100.0, onChanged: fn(next: float)
+      System.setVolume((next * 100.0 + 0.5) as integer)
+      session.refresh()
+    end)
+    local parts: table<View> = {
+      ControlCentre.title("Sound"),
+      HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+        StatusGlyph(kind, level, Palette.text).frame(width: 22.0, height: 18.0)
+        slider.expanded()
+      end,
+    }
+    if #System.outputs > 1 then
+      Table.insert(parts, ControlCentre.note("Output"))
+      for card in System.outputs do
+        Table.insert(parts, SoundRows.output(session, card))
+      end
+    end
+    Table.insert(rows, ControlCentre.module(VStack(alignment: StackAlignment.Fill, spacing: 6.0, children: parts)))
+  end
+
+  -- What the apps play, the one playing first: two at most.
+  static fn playing(session: Session, rows: table<View>) -> nil
+    local all = Media.all()
+    if #all == 0 then
+      return
+    end
+    local parts: table<View> = {ControlCentre.title("Now Playing")}
+    for i = 1, Math.min(#all, 2) do
+      Table.insert(parts, SoundRows.playing(session, all[i]!))
+    end
+    Table.insert(rows, ControlCentre.module(VStack(alignment: StackAlignment.Fill, spacing: 4.0, children: parts)))
+  end
+
+  -- A switch's picture: the bar's, or a device's drawing.
+  static fn glyph(kind: string, level: integer, ink: Color) -> View
+    if DeviceGlyph.has(kind) then
+      return DeviceGlyph(kind, ink)
+    end
+    return StatusGlyph(kind, level, ink)
+  end
+
+  -- Its round button, lit in the accent while on.
+  static fn disc(each: Switch, size: float) -> View
+    local fill = Palette.onGlass(0.14)
+    local ink = Palette.text
+    if each.on then
+      fill = Palette.accent
+      ink = Palette.white()
+    end
+    local picture = ControlCentre.glyph(each.kind, each.level, ink).frame(width: size * 0.62, height: size * 0.56).centered()
+    return picture.frame(width: size, height: size).background(fill, size / 2.0)
+  end
+
+  -- A module of its own, as Lock Screen and Keep Awake: the button over
+  -- its name.
+  static fn tile(each: Switch) -> View
+    local inside = VStack(alignment: StackAlignment.Center, spacing: 4.0) do
+      ControlCentre.disc(each, 28.0)
+      Text(each.title).font(TextRole.Caption1.size()).foregroundStyle(Palette.text).multilineTextAlignment(TextAlign.Center).lineLimit(2)
+    end
+    local filled = inside.frame(maxWidth: Math.huge, maxHeight: Math.huge)
+    local area = Pressable(ControlCentre.module(filled), onTap: each.flip, shrink: 0.95, radius: 10.0)
+    return area.accessibility(role: AccessRole.Button, label: each.title, value: each.said)
+  end
+
+  -- A smaller one inside a module, as Dark Mode under the display.
+  static fn pill(each: Switch) -> View
+    local inside = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
+      ControlCentre.disc(each, 22.0)
+      Text(each.title).font(TextRole.Caption1.size()).foregroundStyle(Palette.text).lineLimit(1).expanded()
+    end
+    local held = inside.padding(insets: EdgeInsets.all(5.0)).background(Palette.onGlass(0.06), 8.0)
+    return Pressable(held, onTap: each.flip, shrink: 0.95, radius: 8.0)
+      .accessibility(role: AccessRole.Button, label: each.title, value: each.said)
   end
 
   -- In bold, as a Mac's Control Centre heads its modules.
@@ -151,28 +345,21 @@ export class ControlCentre
 
   -- A round button lit in the accent when on, with its name and how it
   -- stands beside it. The button switches; the name opens more, where
-  -- there is more (`more`).
-  static fn switch(kind: string, level: integer, on: boolean, title: string, said: string, flip: Action, more: Action?) -> View
-    local fill = Palette.onGlass(0.14)
-    local ink = Palette.text
-    if on then
-      fill = Palette.accent
-      ink = Palette.white()
-    end
-    local glyph = StatusGlyph(kind, level, ink).frame(width: 18.0, height: 16.0).centered()
-    local disc = Pressable(glyph.frame(width: 28.0, height: 28.0).background(fill, 14.0), onTap: flip, shrink: 0.9, radius: 14.0)
+  -- there is more.
+  static fn switch(each: Switch) -> View
+    local button = Pressable(ControlCentre.disc(each, 28.0), onTap: each.flip, shrink: 0.9, radius: 14.0)
     local words: View = VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, spacing: 0.0) do
-      show(ControlCentre.title(title))
-      show(ControlCentre.note(said).lineLimit(1))
+      show(ControlCentre.title(each.title))
+      show(ControlCentre.note(each.said).lineLimit(1))
     end
-    if more != nil then
-      words = GestureArea(child: words, onTap: more!)
+    if each.more != nil then
+      words = GestureArea(child: words, onTap: each.more!)
     end
     return HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-      show(disc)
+      show(button)
       words.expanded()
     end
-      .accessibility(role: AccessRole.Button, label: title, value: said)
+      .accessibility(role: AccessRole.Button, label: each.title, value: each.said)
   end
 
   -- A device connected: its picture, its name, and how full its battery is.
@@ -190,5 +377,27 @@ export class ControlCentre
       Text(name).font(TextRole.Callout.size()).foregroundStyle(Palette.text).lineLimit(1).expanded()
       show(ControlCentre.note(battery))
     end
+  end
+end
+
+-- One of Control Centre's switches: its picture, whether it is on, its
+-- name and how it stands, what a tap does, and what its name opens.
+export class Switch
+  kind: string
+  level: integer
+  on: boolean
+  title: string
+  said: string
+  flip: Action
+  more: Action?
+
+  fn init(kind: string, level: integer, on: boolean, title: string, said: string, flip: Action, more: Action?)
+    self.kind = kind
+    self.level = level
+    self.on = on
+    self.title = title
+    self.said = said
+    self.flip = flip
+    self.more = more
   end
 end

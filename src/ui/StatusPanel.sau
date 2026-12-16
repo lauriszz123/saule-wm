@@ -19,6 +19,7 @@ from wm import Media, Notice, Peripherals, Playing, Power, SeenNetwork, Session,
 from Clock import Clock
 from Palette import Palette
 from DrivesPanel import DrivesPanel
+from SoundRows import SoundRows
 from StatusGlyph import StatusGlyph
 from StatusItems import StatusItems
 from SystemMenu import SystemMenu
@@ -103,7 +104,11 @@ export class StatusPanel extends View
     -- nothing; anywhere else closes it.
     local nothing = fn()
     end
-    local sized = themed.frame(width: StatusPanel.width)
+    local wide = StatusPanel.width
+    if asked == "control" then
+      wide = ControlCentre.width
+    end
+    local sized = themed.frame(width: wide)
     local held = GestureArea(child: sized, onTap: nothing)
     local placed = VStack(alignment: StackAlignment.Trailing) do
       held.padding(insets: EdgeInsets.only(right: 6.0))
@@ -184,7 +189,7 @@ export class StatusPanel extends View
       Table.insert(rows, SystemMenu.separator())
       Table.insert(rows, StatusPanel.title("Output"))
       for card in System.outputs do
-        Table.insert(rows, StatusPanel.output(session, card))
+        Table.insert(rows, SoundRows.output(session, card))
       end
     end
 
@@ -196,7 +201,7 @@ export class StatusPanel extends View
       local shown = 0
       for each in playing do
         if shown < StatusPanel.shownPlaying then
-          Table.insert(rows, StatusPanel.playing(session, each))
+          Table.insert(rows, SoundRows.playing(session, each))
           shown += 1
         end
       end
@@ -206,69 +211,6 @@ export class StatusPanel extends View
 
   -- How many apps' Now Playing the sound menu has room for.
   static shownPlaying: integer = 3
-
-  -- An output to play to, ticked where it is the one in use.
-  static fn output(session: Session, card: SoundCard) -> View
-    local tick: View = Spacer().frame(width: 16.0, height: 16.0)
-    if card.chosen then
-      tick = Icon(Icons.check, size: 16.0, color: Palette.text)
-    end
-    local row = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
-      show(tick)
-      Text(card.name).font(13.0).foregroundStyle(Palette.text).lineLimit(1)
-      Spacer()
-    end
-    local choose = fn()
-      System.setOutput(card.id)
-      session.refresh()
-    end
-    return HoverRow(row.padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 3.0)), choose, radius: 6.0)
-  end
-
-  -- An app playing: its track, who it is by and the app, and its
-  -- buttons: back, play or pause, forward, as it has them.
-  static fn playing(session: Session, playing: Playing) -> View
-    local about = playing.app
-    if playing.artist != "" and playing.app != "" then
-      about = playing.artist .. " · " .. playing.app
-    elseif playing.artist != "" then
-      about = playing.artist
-    end
-    local title = playing.title
-    if title == "" then
-      title = playing.app
-    end
-    local words = VStack(alignment: StackAlignment.Leading, spacing: 1.0) do
-      Text(title).font(13.0).bold().foregroundStyle(Palette.text).lineLimit(1)
-      show(StatusPanel.note(about).lineLimit(1))
-    end
-    local press = fn(button: string) -> Action
-      return fn()
-        Media.press(session, playing.source, button)
-      end
-    end
-    local buttons: table<View> = {}
-    if playing.previous then
-      Table.insert(buttons, StatusPanel.mediaButton(Icons.skipPrevious, press("previous")))
-    end
-    local middle = Icons.playArrow
-    if playing.state == "playing" then
-      middle = Icons.pause
-    end
-    Table.insert(buttons, StatusPanel.mediaButton(middle, press("playpause")))
-    if playing.next then
-      Table.insert(buttons, StatusPanel.mediaButton(Icons.skipNext, press("next")))
-    end
-    return HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
-      words.expanded()
-      HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 2.0, children: buttons)
-    end.padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 3.0))
-  end
-
-  static fn mediaButton(icon: integer, pressed: Action) -> View
-    local picture = Icon(icon, size: 20.0, color: Palette.text).padding(insets: EdgeInsets.all(3.0))
-    return HoverRow(picture, pressed, radius: 13.0)
-  end
 
   -- Notification Centre: what was said, newest first, under the name of
   -- the app it came from, each with a button to clear it; and all of

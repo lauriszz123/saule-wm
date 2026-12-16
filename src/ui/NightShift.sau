@@ -1,0 +1,66 @@
+-- Night Shift: the screen's colours warmer, from Control Centre
+-- (`Session.nightShift`), as a Mac's at night. A warm shade laid over
+-- everything by multiplying, so white turns amber and black stays black;
+-- it comes and goes over a second.
+--
+-- It takes no press and no key: what is under it is used as if it were
+-- not there.
+
+import shine
+from uikit import *
+from wm import Session
+
+export class NightShift extends View
+  -- The warmest it goes: what white becomes, about 3400 K.
+  static red: float = 1.0
+  static green: float = 0.80
+  static blue: float = 0.58
+  -- Seconds to come or go.
+  static fade: float = 1.0
+
+  fn mirrors() -> boolean
+    return false
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local level = (el.data.scratch.level as float?) ?? 0.0
+    local wanted = 0.0
+    if Session.nightShift then
+      wanted = 1.0
+    end
+    if level == wanted then
+      return
+    end
+    local step = dt / NightShift.fade
+    if wanted > level then
+      level = Math.min(level + step, wanted)
+    else
+      level = Math.max(level - step, wanted)
+    end
+    el.data.scratch.level = level
+    el.markMoved()
+  end
+
+  fn paint(el: Element, at: float, top: float) -> nil
+    local level = (el.data.scratch.level as float?) ?? 0.0
+    if level <= 0.0 then
+      return
+    end
+    -- White's warmth, as far along as it has come.
+    local mix = fn(warm: float) -> float
+      return 1.0 - (1.0 - warm) * level
+    end
+    Graphics.setBlendMode("multiply")
+    Graphics.setColor(mix(NightShift.red), mix(NightShift.green), mix(NightShift.blue), 1.0)
+    Graphics.rectangle("fill", at, top, el.size.width, el.size.height)
+    Graphics.setBlendMode("alpha")
+  end
+end

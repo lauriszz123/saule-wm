@@ -268,6 +268,8 @@ export class Session
   -- Kept from dimming and locking until then (`Os.clock`): what
   -- `caffeinate` asks for while what it runs runs, a little at a time.
   awakeUntil: float = -10.0
+  -- Night Shift on, from Control Centre: the screen's colours warmer.
+  static nightShift: boolean = false
 
   -- Where the next picture taken goes, where something asked for it to go
   -- somewhere (`screencapture FILE`); "" for Pictures.

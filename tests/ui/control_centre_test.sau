@@ -163,6 +163,52 @@ describe "A computer's bar and Control Centre" do
     local labels = said(Screen.t!.tree())
     expect(has(labels, "Wi-Fi")).toBeTrue()
     expect(has(labels, "Bluetooth")).toBeTrue()
-    expect(has(labels, "Do Not")).toBeTrue()
+    expect(has(labels, "Do Not Disturb")).toBeTrue()
+    expect(has(labels, "Airplane Mode")).toBeTrue()
+    expect(has(labels, "Dark Mode")).toBeTrue()
+    expect(has(labels, "Night Shift")).toBeTrue()
+    expect(has(labels, "Low Power Mode")).toBeTrue()
+    expect(has(labels, "Keep Awake")).toBeTrue()
+    expect(has(labels, "Lock Screen")).toBeTrue()
+    Screen.session!.closePanel()
+    Screen.t!.wait(0.5)
+  end
+
+  test "Lock Screen and Keep Awake end level with the connections" do
+    Screen.session!.togglePanel("control")
+    Screen.t!.wait(1.0)
+    local lock = Screen.t!.find("Lock Screen").frame
+    local awake = Screen.t!.find("Keep Awake").frame
+    local plane = Screen.t!.find("Airplane Mode").frame
+    expect(lock.height > 40.0).toBeTrue()
+    expect(Math.abs(lock.y + lock.height - (awake.y + awake.height)) < 0.5).toBeTrue()
+    -- The connections module is the airplane's row and its padding.
+    expect(Math.abs(lock.y + lock.height - (plane.y + plane.height + 10.0)) < 1.0).toBeTrue()
+    Screen.session!.closePanel()
+    Screen.t!.wait(0.5)
+  end
+
+  test "Night Shift warms the screen, and lifts again" do
+    local r0, g0, b0 = Tester.rgb(Screen.t!.pixel(300.0, 500.0))
+    Session.nightShift = true
+    Screen.t!.wait(1.5)
+    local r1, g1, b1 = Tester.rgb(Screen.t!.pixel(300.0, 500.0))
+    expect(b1 < b0 - 20).toBeTrue()
+    expect(r1 >= r0 - 2).toBeTrue()
+    Session.nightShift = false
+    Screen.t!.wait(1.5)
+    local r2, g2, b2 = Tester.rgb(Screen.t!.pixel(300.0, 500.0))
+    expect(b2 >= b0 - 2).toBeTrue()
+  end
+
+  test "Keep Awake keeps the screen from dimming until switched off" do
+    Screen.session!.togglePanel("control")
+    Screen.t!.wait(1.0)
+    Screen.t!.tap("Keep Awake")
+    expect(Os.clock() < Screen.session!.awakeUntil).toBeTrue()
+    Screen.t!.tap("Keep Awake")
+    expect(Os.clock() < Screen.session!.awakeUntil).toBeFalse()
+    Screen.session!.closePanel()
+    Screen.t!.wait(0.5)
   end
 end
