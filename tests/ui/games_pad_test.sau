@@ -1,7 +1,8 @@
 import shine
 from uikit import *
 from wm import OnScreen
-from "wmapi" import TouchLayouts
+from "wmapi" import TouchFrame, TouchKey, TouchLayout, TouchLayouts
+from ui.GamePad import GamePad
 
 -- A game is known by its desktop entry, for its pad to come up with it.
 describe "A Linux game" do
@@ -57,5 +58,87 @@ describe "The touch keyboard's layouts" do
     TouchLayouts.saveAppLayouts({ ["A Game"]: "Gamepad" })
     expect(Os.exists(own .. "/.config/saule/keyboards/apps.conf")).toBeTrue()
     expect(TouchLayouts.appLayouts()["A Game"]).toBe("Gamepad")
+  end
+end
+
+describe "The Controller pad" do
+  local folder = ""
+
+  before do
+    folder = Os.tmpname() .. ".d"
+    Os.setenv("XDG_CONFIG_HOME", folder)
+  end
+
+  after do
+    Os.unsetenv("XDG_CONFIG_HOME")
+  end
+
+  local kept = fn(text: string) -> nil
+    Os.mkdir(TouchLayouts.folder(), true)
+    local file = Io.open(TouchLayouts.folder() .. "/keyboard.conf", IoMode.Write)!
+    file.write(text)
+    file.close()
+  end
+
+  test "is what games get, also where settings were kept before there was one" do
+    expect(TouchLayouts.settings().games).toBe("Controller")
+    kept("shown\tStandard,Gaming\ntyping\tStandard\ngames\tGaming\ngamesPad\tyes\n")
+    local settings = TouchLayouts.settings()
+    expect(settings.games).toBe("Controller")
+    expect(String.join(",", settings.shown)).toBe("Standard,Gaming,Controller")
+  end
+
+  test "is left out, and Gaming kept for games, once that is chosen" do
+    local settings = TouchLayouts.settings()
+    settings.games = "Gaming"
+    settings.shown = {"Standard", "Gaming"}
+    TouchLayouts.saveSettings(settings)
+    expect(TouchLayouts.settings().games).toBe("Gaming")
+    expect(String.join(",", TouchLayouts.settings().shown)).toBe("Standard,Gaming")
+  end
+
+  test "has every button on the screen, none over another, either way up" do
+    local pad = TouchLayouts.named("Controller")!
+    expect(pad.controls()).toBeTrue()
+    expect(TouchLayouts.named("Gaming")!.controls()).toBeFalse()
+    for size in {{853.0, 533.0}, {533.0, 853.0}, {1280.0, 800.0}} do
+      local frames = pad.frames(pad.pages[1]!, size[1]!, size[2]!)
+      for i = 1, #frames do
+        local a = frames[i]!
+        expect(a.left >= 0.0 and a.top >= 0.0).toBeTrue()
+        expect(a.left + a.width <= size[1]! and a.top + a.height <= size[2]!).toBeTrue()
+        for j = i + 1, #frames do
+          local b = frames[j]!
+          local apart = a.left + a.width <= b.left or b.left + b.width <= a.left or a.top + a.height <= b.top or b.top + b.height <= a.top
+          if not apart and a.key.round and b.key.round then
+            local dx = a.left + a.width / 2.0 - b.left - b.width / 2.0
+            local dy = a.top + a.height / 2.0 - b.top - b.height / 2.0
+            apart = Math.sqrt(dx * dx + dy * dy) >= (a.width + b.width) / 2.0
+          end
+          if not apart then
+            print(a.key.action, b.key.action, size[1]!)
+          end
+          expect(apart).toBeTrue()
+        end
+      end
+    end
+  end
+
+  test "has a stick as far over as the finger is, and no further" do
+    local f = TouchFrame(0, 1, TouchKey("", "stick:left"), 100.0, 100.0, 160.0, 160.0)
+    local middle = GamePad.over(f, 180.0, 180.0)
+    expect(middle[1]!).toBe(0.0)
+    local half = GamePad.over(f, 180.0 + 80.0 * GamePad.travel / 2.0, 180.0)
+    expect(Math.abs(half[1]! - 0.5) < 0.001).toBeTrue()
+    local far = GamePad.over(f, 180.0, 900.0)
+    expect(far[1]!).toBe(0.0)
+    expect(far[2]!).toBe(1.0)
+  end
+
+  test "holds the cross two ways at once on the slant" do
+    local f = TouchFrame(0, 1, TouchKey("", "cross"), 0.0, 0.0, 100.0, 100.0)
+    expect(String.join(",", GamePad.holds(f, 90.0, 10.0))).toBe("pad:up,pad:right")
+    local a = TouchFrame(0, 1, TouchKey("A", "button:a"), 0.0, 0.0, 50.0, 50.0)
+    expect(String.join(",", GamePad.holds(a, 25.0, 25.0))).toBe("pad:a")
   end
 end

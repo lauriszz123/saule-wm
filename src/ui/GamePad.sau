@@ -9,10 +9,17 @@
 -- pointer Shine gives views is one finger only. Where it is not told of
 -- them (in a window), the pointer is the one finger. A touch on a key
 -- is the pad's; anywhere else it is the game's.
+--
+-- A layout with a controller's keys (`TouchLayout.controls`) is a game
+-- controller to the game, not a keyboard (Shine's `TouchController`):
+-- its sticks go as far as the finger does. The controller is there from
+-- when the pad first shows until the window it was shown for closes, as
+-- a game stops or says it was unplugged when one goes; and not beside a
+-- real one, which a game would have as the second player's.
 
 import shine
 from uikit import *
-from wm import Session, OnScreen, TouchInput
+from wm import Hardware, Session, OnScreen, TouchInput
 from "wmapi" import TouchLayout, TouchKey, TouchFrame
 from Palette import Palette
 from TouchKeyboard import TouchKeyboard, TouchKeys
@@ -33,6 +40,15 @@ export class GamePad extends View
   static local owned: table<string, integer> = {}
   static local lit: table<integer, boolean> = {}
   static local dirs: table<string, boolean> = {}
+  -- Where each stick is, by its side, from -1 to 1 each way; and the
+  -- window the controller is there for, 0 for none.
+  static local sticks: table<string, table<float>> = {}
+  static local madeFor: integer = 0
+  -- What a controller's button is called among the keys held.
+  static const button: string = "pad:"
+  -- How far from its middle a stick is all the way over, as a part of its
+  -- radius.
+  static travel: float = 0.62
 
   -- Where windows and the screen's own geometry are: laid out left to
   -- right in every language, all that is in it.
@@ -96,7 +112,11 @@ export class GamePad extends View
   static fn holds(f: TouchFrame, x: float, y: float) -> table<string>
     local key = f.key
     local value = key.value()
-    match key.kind()
+    local kind = key.kind()
+    if kind == "cross" then
+      kind = "dpad"
+    end
+    match kind
       case "key" then return {TouchKeyboard.keyName(value)}
       case "keys" then
         local out: table<string> = {}
@@ -104,12 +124,13 @@ export class GamePad extends View
           Table.insert(out, TouchKeyboard.keyName(String.trim(name)))
         end
         return out
+      case "button" then return {GamePad.button .. value}
       case "dpad" then
-        local names = String.split(value, ",")
-        local up = TouchKeyboard.keyName(String.trim(names[1] ?? "up"))
-        local down = TouchKeyboard.keyName(String.trim(names[2] ?? "down"))
-        local left = TouchKeyboard.keyName(String.trim(names[3] ?? "left"))
-        local right = TouchKeyboard.keyName(String.trim(names[4] ?? "right"))
+        local names = GamePad.ways(key)
+        local up = names[1]!
+        local down = names[2]!
+        local left = names[3]!
+        local right = names[4]!
         local radius = f.width / 2.0
         local dx = x - (f.left + radius)
         local dy = y - (f.top + f.height / 2.0)
@@ -130,6 +151,65 @@ export class GamePad extends View
         end
         return out
       case _ then return {}
+    end
+  end
+
+  -- What a cross holds down: up, down, left and right.
+  static fn ways(key: TouchKey) -> table<string>
+    if key.kind() == "cross" then
+      return {GamePad.button .. "up", GamePad.button .. "down", GamePad.button .. "left", GamePad.button .. "right"}
+    end
+    local names = String.split(key.value(), ",")
+    local usual = {"up", "down", "left", "right"}
+    local out: table<string> = {}
+    for i = 1, 4 do
+      Table.insert(out, TouchKeyboard.keyName(String.trim(names[i] ?? usual[i]!)))
+    end
+    return out
+  end
+
+  -- How far over a stick (its box `f`) is with a finger at (x, y): all the
+  -- way at most, in any direction.
+  static fn over(f: TouchFrame, x: float, y: float) -> table<float>
+    local far = Math.max(f.width / 2.0 * GamePad.travel, 1.0)
+    local dx = (x - (f.left + f.width / 2.0)) / far
+    local dy = (y - (f.top + f.height / 2.0)) / far
+    local long = Math.sqrt(dx * dx + dy * dy)
+    if long > 1.0 then
+      return {dx / long, dy / long}
+    end
+    return {dx, dy}
+  end
+
+  -- `name` pressed or let go of in the game: a key, or the controller's.
+  static local fn press(session: Session, name: string, down: boolean) -> nil
+    if String.starts(name, GamePad.button) then
+      TouchController.button(String.sub(name, String.len(GamePad.button) + 1), down)
+    else
+      TouchKeyboard.keyTo(session, name, down)
+    end
+  end
+
+  -- The controller there while it is wanted: see the top.
+  static local fn connect(session: Session, shown: boolean) -> nil
+    if shown and TouchInput.touchLayout(session).controls() then
+      local client = TouchInput.touchClient(session)
+      if client != nil then
+        GamePad.madeFor = client!.id
+        TouchController.open()
+      end
+      return
+    end
+    if GamePad.madeFor == 0 then
+      return
+    end
+    local open = false
+    for client in session.clients do
+      open = open or client.id == GamePad.madeFor
+    end
+    if not open or Hardware.controller() then
+      GamePad.madeFor = 0
+      TouchController.close()
     end
   end
 
@@ -165,7 +245,9 @@ export class GamePad extends View
   fn tick(el: Element, dt: float) -> nil
     local scratch = el.data.scratch
     local frames = self.frames(el)
+    GamePad.connect(self.session, #frames > 0)
     local held = GamePad.held
+    local sticks: table<string, table<float>> = {}
     -- Each finger is the key's it first touched, till it lifts: one that
     -- slides off the cross still steers.
     local owned = GamePad.owned
@@ -186,7 +268,7 @@ export class GamePad extends View
         if i != nil and i! <= #frames then
           local key = frames[i!]!.key
           local kind = key.kind()
-          if kind != "key" and kind != "keys" and kind != "dpad" then
+          if kind != "key" and kind != "keys" and kind != "dpad" and not key.controls() then
             if layout == nil then
               layout = TouchInput.touchLayout(self.session)
             end
@@ -196,6 +278,10 @@ export class GamePad extends View
       end
       if i != nil and i! >= 1 and i! <= #frames then
         lit[i!] = true
+        local key = frames[i!]!.key
+        if key.kind() == "stick" then
+          sticks[key.value()] = GamePad.over(frames[i!]!, fx, fy)
+        end
         for name in GamePad.holds(frames[i!]!, fx, fy) do
           wanted[name] = true
         end
@@ -210,16 +296,26 @@ export class GamePad extends View
     local changed = false
     for name, _ in held do
       if wanted[name] != true then
-        TouchKeyboard.keyTo(self.session, name, false)
+        GamePad.press(self.session, name, false)
         changed = true
       end
     end
     for name, _ in wanted do
       if held[name] != true then
-        TouchKeyboard.keyTo(self.session, name, true)
+        GamePad.press(self.session, name, true)
         changed = true
       end
     end
+    for side in {"left", "right"} do
+      local was = GamePad.sticks[side] ?? {0.0, 0.0}
+      local now = sticks[side] ?? {0.0, 0.0}
+      if was[1]! != now[1]! or was[2]! != now[2]! then
+        TouchController.axis(side .. "x", now[1]!)
+        TouchController.axis(side .. "y", now[2]!)
+        changed = true
+      end
+    end
+    GamePad.sticks = sticks
     GamePad.held = wanted
     GamePad.owned = owned
     local look = ""
@@ -305,7 +401,10 @@ export class GamePad extends View
       else
         Graphics.rectangle("line", left, top, f.width, f.height, Math.min(f.height / 2.0, 12.0))
       end
-      if key.kind() == "dpad" then
+      if key.kind() == "stick" then
+        local at = GamePad.sticks[key.value()] ?? {0.0, 0.0}
+        GamePad.stick(cx, cy, f.width / 2.0, at[1]!, at[2]!, shade)
+      elseif key.kind() == "dpad" or key.kind() == "cross" then
         GamePad.cross(key, cx, cy, f.width / 2.0, opacity, dirs)
       else
         local size = Math.clamp(f.height * 0.36, 12.0, 30.0)
@@ -314,12 +413,23 @@ export class GamePad extends View
     end
   end
 
+  -- A stick, pushed over to (x, y).
+  static fn stick(cx: float, cy: float, r: float, x: float, y: float, shade: float) -> nil
+    local knob = r * 0.46
+    local sx = cx + x * (r - knob)
+    local sy = cy + y * (r - knob)
+    Graphics.setColor(1.0, 1.0, 1.0, shade * 0.7)
+    Graphics.circle("fill", sx, sy, knob)
+    Graphics.setColor(1.0, 1.0, 1.0, Math.min(shade + 0.25, 1.0))
+    Graphics.circle("line", sx, sy, knob)
+  end
+
   -- The cross: an arrow each way, the ones held lit.
   static fn cross(key: TouchKey, cx: float, cy: float, r: float, opacity: float, dirs: table<string, boolean>) -> nil
-    local names = String.split(key.value(), ",")
+    local names = GamePad.ways(key)
     local ways: table<table<float>> = {{0.0, -1.0}, {0.0, 1.0}, {-1.0, 0.0}, {1.0, 0.0}}
     for i = 1, 4 do
-      local name = TouchKeyboard.keyName(String.trim(names[i] ?? ""))
+      local name = names[i]!
       local way = ways[i]!
       local dx = way[1]!
       local dy = way[2]!

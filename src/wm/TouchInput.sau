@@ -7,6 +7,7 @@ from Client import Client
 from Session import Session
 from OnScreen import OnScreen
 from System import System
+from Hardware import Hardware
 from "wmapi" import TouchLayout
 
 export class TouchInput
@@ -71,7 +72,7 @@ export class TouchInput
     if session.keyboardAsked then
       return true
     end
-    if not System.touch or System.pluggedKeyboard or OnScreen.typingOnKeys() then
+    if not System.touch or System.pluggedKeyboard or OnScreen.typingOnKeys() or Hardware.controller() then
       return false
     end
     return OnScreen.settings.gamesPad and OnScreen.isGame(Compositor.app(client!.id))

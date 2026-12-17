@@ -18,7 +18,7 @@ export class TouchSettings
   shown: table<string> = {}
   -- The layout a field gets, and the one a game gets.
   typing: string = "Standard"
-  games: string = "Gaming"
+  games: string = "Controller"
   -- Whether a game brings its layout up as it comes to the front, with
   -- no keyboard plugged in.
   gamesPad: boolean = true
@@ -160,11 +160,15 @@ export class TouchLayouts
     local out = TouchSettings()
     local file = Io.open(TouchLayouts.folder() .. "/keyboard.conf", IoMode.Read)
     if file == nil then
-      out.shown = {"Standard", "Full", "Numbers", "Gaming", "Gamepad"}
+      out.shown = TouchLayouts.builtInNames()
       return out
     end
     local text = file!.read("a") ?? ""
     file!.close()
+    -- The built-in layouts there were as it was kept: one that came since
+    -- is shown, as it would be had nothing been chosen.
+    local known: table<string> = {"Standard", "Full", "Numbers", "Gaming", "Gamepad"}
+    local said = false
     for raw in String.split(text, "\n") do
       local fields = String.split(raw, "\t")
       local value = fields[2] ?? ""
@@ -179,10 +183,36 @@ export class TouchLayouts
         case "typing" then out.typing = value
         case "games" then out.games = value
         case "gamesPad" then out.gamesPad = value != "no"
+        case "known" then
+          known = String.split(value, ",")
+          said = true
         case _ then nil
       end
     end
+    for name in TouchLayouts.builtInNames() do
+      if not TouchLayouts.among(known, name) and not TouchLayouts.among(out.shown, name) then
+        Table.insert(out.shown, name)
+      end
+    end
+    -- Gaming was what games got before there was a controller to give
+    -- them: not a choice made.
+    if not said and out.games == "Gaming" then
+      out.games = "Controller"
+    end
     return out
+  end
+
+  static local fn among(names: table<string>, name: string) -> boolean
+    for other in names do
+      if other == name then
+        return true
+      end
+    end
+    return false
+  end
+
+  static fn builtInNames() -> table<string>
+    return {"Standard", "Full", "Numbers", "Controller", "Gaming", "Gamepad"}
   end
 
   static fn saveSettings(settings: TouchSettings) -> boolean
@@ -197,6 +227,7 @@ export class TouchLayouts
       "typing\t" .. settings.typing,
       "games\t" .. settings.games,
       "gamesPad\t" .. yes,
+      "known\t" .. String.join(",", TouchLayouts.builtInNames()),
     }
     return TouchLayouts.write(TouchLayouts.folder() .. "/keyboard.conf", String.join("\n", lines) .. "\n")
   end
@@ -244,12 +275,14 @@ export class TouchLayouts
   -- keys on a page of their own. Numbers is a number pad. Gaming is a
   -- game's: a pad to move with and four buttons (Space, Ctrl, Z and X,
   -- what most games on a computer jump and act with), Esc and Enter.
+  -- Controller is a game controller to the games: a stick to move with and
+  -- one to look with, the cross, A B X Y and the shoulders.
   -- Gamepad is a console's, as NES emulators take it by default (FCEUX: A
   -- is F, B is D, Select is S, Start is Enter).
 
   static fn builtIns() -> table<TouchLayout>
     local out: table<TouchLayout> = {}
-    for text in {TouchLayouts.standardText, TouchLayouts.fullText, TouchLayouts.numbersText, TouchLayouts.gamingText, TouchLayouts.gamepadText} do
+    for text in {TouchLayouts.standardText, TouchLayouts.fullText, TouchLayouts.numbersText, TouchLayouts.controllerText, TouchLayouts.gamingText, TouchLayouts.gamepadText} do
       local layout = TouchLayout.parse(text)
       if layout != nil then
         layout!.builtIn = true
@@ -527,6 +560,28 @@ export class TouchLayouts
     key\t0\ttext:0\t1\t\t
     key\t.\ttext:.\t1\t\t
     key\t⌨↓\thide\t1\t\t
+  "
+
+  static local controllerText: string = "
+    name\tController
+    kind\tpad
+    opacity\t0.45
+    page\tpad
+    key\t\tstick:left\t0.13\t0.62\t0.3\tround\t1\t0.2\t0.66
+    key\t\tcross\t0.31\t0.84\t0.24\tround\t1\t0.22\t0.86
+    key\t\tstick:right\t0.69\t0.84\t0.28\tround\t1\t0.76\t0.85
+    key\tA\tbutton:a\t0.875\t0.72\t0.12\tround\t1\t0.8\t0.723
+    key\tB\tbutton:b\t0.955\t0.59\t0.12\tround\t1\t0.916\t0.65
+    key\tX\tbutton:x\t0.795\t0.59\t0.12\tround\t1\t0.684\t0.65
+    key\tY\tbutton:y\t0.875\t0.46\t0.12\tround\t1\t0.8\t0.577
+    key\tL1\tbutton:l1\t0.08\t0.36\t0.08\tsquare\t1.8\t0.28\t0.5
+    key\tL2\tbutton:l2\t0.08\t0.25\t0.08\tsquare\t1.8\t0.11\t0.5
+    key\tR1\tbutton:r1\t0.92\t0.31\t0.08\tsquare\t1.8\t0.72\t0.5
+    key\tR2\tbutton:r2\t0.92\t0.2\t0.08\tsquare\t1.8\t0.89\t0.5
+    key\tselect\tbutton:select\t0.44\t0.94\t0.06\tsquare\t1.9\t0.42\t0.96
+    key\tstart\tbutton:start\t0.56\t0.94\t0.06\tsquare\t1.9\t0.58\t0.96
+    key\t🌐\tnext\t0.46\t0.06\t0.07\tsquare\t1.1\t0.45\t0.5
+    key\t⌨↓\thide\t0.54\t0.06\t0.07\tsquare\t1.1\t0.55\t0.5
   "
 
   static local gamingText: string = "

@@ -24,6 +24,16 @@ export class Hardware
     return Hardware.found
   end
 
+  -- Whether a game controller is connected.
+  static fn controller() -> boolean
+    for device in Hardware.devices() do
+      if device.kind == "controller" then
+        return true
+      end
+    end
+    return false
+  end
+
   -- Each controller's battery, as the system says it (`Peripherals`), by
   -- name; two of one name in the order they are.
   static fn charge(found: table<InputDevice>) -> nil

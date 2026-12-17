@@ -22,6 +22,12 @@
 --                     or wait:MS; a comma in a step's text as \,
 --   dpad:U,D,L,R      a pad's round key: the keys for up, down, left and
 --                     right, one or two held by where the finger is on it
+--   button:NAME       a pad's: a button of a game controller (a, b, x, y,
+--                     l1, r1, l2, r2, l3, r3, select, start), held while
+--                     the key is
+--   stick:SIDE        a pad's: the controller's left or right stick, as far
+--                     over as the finger is from its middle
+--   cross             a pad's: the controller's cross, as dpad
 --   shift             the next letter a capital; twice, all of them
 --   mod:ctrl          ctrl (or alt, or super) held for the next key
 --   page:NAME         the layout's page called NAME
@@ -153,6 +159,12 @@ export class TouchKey
     local kind = self.kind()
     return kind != "text" and kind != "dpad"
   end
+
+  -- Whether it is a game controller's, not a keyboard's.
+  fn controls() -> boolean
+    local kind = self.kind()
+    return kind == "button" or kind == "stick" or kind == "cross"
+  end
 end
 
 export class TouchRow
@@ -238,6 +250,18 @@ export class TouchLayout
 
   fn pad() -> boolean
     return self.kind == "pad"
+  end
+
+  -- Whether it works a game controller: any key of it is one's.
+  fn controls() -> boolean
+    for p in self.pages do
+      for k in p.keys do
+        if k.controls() then
+          return true
+        end
+      end
+    end
+    return false
   end
 
   fn page(name: string) -> TouchPage
