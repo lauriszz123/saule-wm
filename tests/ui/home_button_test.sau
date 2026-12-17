@@ -67,7 +67,7 @@ describe "A controller's home button" do
     expect(session.home).toBeTrue()
   end
 
-  test "does nothing while locked, nor on a computer" do
+  test "does nothing while locked" do
     local session = Pad.session!
     session.home = false
     session.focus(app(session, 9, "Files"))
@@ -76,11 +76,29 @@ describe "A controller's home button" do
     HomeButton.up(session)
     expect(session.home).toBeFalse()
     session.locked = false
+  end
+
+  test "on a computer, shows the desktop when pressed and Mission Control when held" do
+    local session = Pad.session!
     System.askedForm = "laptop"
     System.form = "laptop"
+    local files = app(session, 9, "Files")
+    local game = app(session, 10, "Game")
+    session.focus(game)
+    Pad.t!.pump(3)
+    press()
+    Fake.advance(1)
+    Pad.t!.wait(0.2)
+    expect(session.missionControl).toBeTrue()
+    -- Pressed there, out of it, the windows as they were.
     press()
     HomeButton.up(session)
-    expect(session.home).toBeFalse()
+    expect(session.missionControl).toBeFalse()
+    expect(game.minimising or game.minimised).toBeFalse()
+    press()
+    HomeButton.up(session)
+    expect(game.minimising or game.minimised).toBeTrue()
+    expect(files.minimising or files.minimised).toBeTrue()
     System.askedForm = "tablet"
     System.form = "tablet"
   end

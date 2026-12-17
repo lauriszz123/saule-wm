@@ -1,10 +1,12 @@
--- The middle button of a game controller on a tablet or a phone (the PS
--- button, Xbox's, HOME): pressed, it goes to the Home Screen, and held it
--- opens the app switcher, as an iPad's Home button did. It is the way out
--- of a game that fills the screen without putting the controller down.
+-- The middle button of a game controller (the PS button, Xbox's, HOME).
+-- On a tablet or a phone, pressed, it goes to the Home Screen, and held it
+-- opens the app switcher, as an iPad's Home button did. On a computer,
+-- pressed, it puts the windows here in the Dock and shows the desktop,
+-- and held it opens Mission Control. It is the way out of a game that
+-- fills the screen without putting the controller down.
 --
--- On a computer it does nothing here. Shine hears it apart from the rest
--- of the controller (the key "controllerhome"), whatever game reads it.
+-- Shine hears it apart from the rest of the controller (the key
+-- "controllerhome"), whatever game reads it.
 
 import shine
 from uikit import Repaint
@@ -21,7 +23,7 @@ export class HomeButton
   static local downAt: float = -1.0
 
   static local fn heard(session: Session) -> boolean
-    return session.tablet() and not session.locked and not session.settingUp and session.confirming == ""
+    return not session.locked and not session.settingUp and session.confirming == ""
   end
 
   static fn down(session: Session) -> nil
@@ -44,7 +46,15 @@ export class HomeButton
       return
     end
     HomeButton.downAt = -1.0
-    if HomeButton.heard(session) and not session.switcherOpen and #session.windowsInUse() > 0 then
+    if not HomeButton.heard(session) or #session.windowsInUse() == 0 then
+      return
+    end
+    if not session.tablet() then
+      if not session.missionControl then
+        Flight.note("gesture", "controller's home button held → Mission Control")
+        session.openMission()
+      end
+    elseif not session.switcherOpen then
       Flight.note("gesture", "controller's home button held → switcher")
       session.openSwitcher()
     end
@@ -58,6 +68,10 @@ export class HomeButton
     if not HomeButton.heard(session) then
       return
     end
+    if not session.tablet() then
+      HomeButton.desktop(session)
+      return
+    end
     Flight.note("gesture", "controller's home button → home")
     if session.switcherOpen then
       session.closeSwitcherHome()
@@ -65,6 +79,19 @@ export class HomeButton
       session.goHome()
     else
       session.goHomeZooming()
+    end
+  end
+
+  -- A computer's: out of Mission Control, or every window here to the
+  -- Dock, the desktop showing.
+  static fn desktop(session: Session) -> nil
+    if session.missionControl then
+      session.closeMission()
+      return
+    end
+    Flight.note("gesture", "controller's home button → desktop")
+    for client in session.workspace().clients() do
+      session.minimise(client)
     end
   end
 end
