@@ -801,8 +801,18 @@ export class Desktop extends View
       return true
     end
 
+    -- Resize mode: its keys, until it is left. Another shortcut with Mod
+    -- leaves it and goes on to do what it does, as with a menu open: a
+    -- Super+R come of a Super+Shift+R whose Shift came late put it on,
+    -- unseen, and Super+M and the rest did nothing after.
     if session.resizing then
-      return Desktop.resizeKey(session, e)
+      local modifier = String.starts(e.key, "l") or String.starts(e.key, "r")
+      modifier = modifier and Table.contains({"gui", "shift", "ctrl", "alt"}, String.sub(e.key, 2))
+      if Keys.modHeld(e) and not modifier and not Keys.pressed(e, Keymap.resize) and Desktop.direction(e.key) == nil then
+        session.toggleResizing()
+      else
+        return Desktop.resizeKey(session, e)
+      end
     end
 
     -- A tablet's search, with a keyboard plugged in: Escape closes it,

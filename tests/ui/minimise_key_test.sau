@@ -1,0 +1,115 @@
+import shine
+from uikit import *
+from wm import Session, Client, Keymap, System
+from ui.Desktop import Desktop
+from support.Display import startDisplay
+
+-- Super+M on a computer, an app's window with the keyboard: the window
+-- goes into the Dock, as Command+M does on a Mac. After a Super+R (from
+-- a Super+Shift+R whose Shift came late), resize mode had the keyboard,
+-- and Super+M, as every key, did nothing until it was left.
+
+class Screen
+  static session: Session? = nil
+  static t: Tester? = nil
+  static ready: boolean = false
+end
+
+class Whole extends View
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if Screen.ready and el.data.scratch.ready != true then
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    if not Screen.ready then
+      return Spacer()
+    end
+    context.data().scratch.ready = true
+    return Desktop(Screen.session!, {}, key: "desktop")
+  end
+end
+
+describe "Super+M" do
+  before do
+    System.askedForm = "laptop"
+    Fake.clock(1765700000)
+    AppLoop.partial = true
+    if Screen.t == nil then
+      Screen.session = Session()
+      Screen.t = Tester(Whole(), width: 1280, height: 800)
+      startDisplay()
+      Screen.ready = true
+    end
+    Screen.t!.pump(3)
+  end
+
+  after do
+    System.askedForm = nil
+  end
+
+  test "puts the window with the keyboard into the Dock" do
+    local session = Screen.session!
+    session.settingUp = false
+    session.locked = false
+    Keymap.useSuper()
+    session.windowed = true
+    local client = Client(7, "xterm", session.current, 800.0, 500.0, true)
+    client.pid = 70
+    Table.insert(session.clients, client)
+    session.workspace().add(client, session.split)
+    session.focus(client)
+    session.note("opened")
+    Screen.t!.pump(10)
+    Screen.t!.press("super+m")
+    Screen.t!.pump(60)
+    expect(client.minimising or client.minimised).toBeTrue()
+  end
+
+  test "works after Super+R put the window manager in resize mode" do
+    local session = Screen.session!
+    session.settingUp = false
+    session.locked = false
+    Keymap.useSuper()
+    session.windowed = true
+    local client = Client(8, "launcher", session.current, 800.0, 500.0, true)
+    client.pid = 80
+    Table.insert(session.clients, client)
+    session.workspace().add(client, session.split)
+    session.focus(client)
+    session.note("opened")
+    Screen.t!.pump(10)
+    Screen.t!.press("super+r")
+    expect(session.resizing).toBeTrue()
+    Screen.t!.press("super+m")
+    Screen.t!.pump(60)
+    expect(session.resizing).toBeFalse()
+    expect(client.minimising or client.minimised).toBeTrue()
+  end
+
+  test "leaves resize mode on for Super pressed on its own and Super with the arrows" do
+    local session = Screen.session!
+    session.settingUp = false
+    session.locked = false
+    Keymap.useSuper()
+    session.windowed = true
+    local client = Client(9, "editor", session.current, 800.0, 500.0, true)
+    client.pid = 90
+    Table.insert(session.clients, client)
+    session.workspace().add(client, session.split)
+    session.focus(client)
+    session.note("opened")
+    Screen.t!.pump(10)
+    Screen.t!.press("super+r")
+    expect(Desktop.shortcut(session, KeyEvent(KeyEventKind.Down, key: "lgui", meta: true))).toBeTrue()
+    Screen.t!.press("super+left")
+    expect(session.resizing).toBeTrue()
+    Screen.t!.press("escape")
+    expect(session.resizing).toBeFalse()
+  end
+end
