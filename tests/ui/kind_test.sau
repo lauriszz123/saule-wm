@@ -1,0 +1,47 @@
+import shine
+from uikit import *
+from wm import System
+from support.Tablet import Pad
+
+-- What the machine is called on its own screen: not a computer's words
+-- on a tablet, nor a tablet's on a phone.
+describe "The power button held" do
+  after do
+    Pad.session!.cancelConfirm()
+    Pad.done()
+  end
+
+  test "asks about a tablet on a tablet" do
+    Pad.fresh()
+    Pad.session!.settingUp = false
+    Pad.session!.confirm("power")
+    Pad.t!.pump(40)
+    expect(Pad.t!.has("Turn off this tablet, or restart it?")).toBeTrue()
+  end
+
+  test "asks about a phone on a phone" do
+    Pad.fresh()
+    local form = System.form
+    System.form = "phone"
+    expect(System.kind()).toBe("phone")
+    Pad.session!.settingUp = false
+    Pad.session!.confirm("power")
+    Pad.t!.pump(40)
+    local asked = Pad.t!.has("Turn off this phone, or restart it?")
+    System.form = form
+    expect(asked).toBeTrue()
+  end
+end
+
+test "a computer is called one" do
+  local form = System.form
+  local device = System.device
+  System.form = "laptop"
+  System.device = "computer"
+  expect(System.kind()).toBe("computer")
+  -- A tablet with a mouse is still one.
+  System.device = "tablet"
+  expect(System.kind()).toBe("tablet")
+  System.form = form
+  System.device = device
+end

@@ -862,7 +862,7 @@ export class TabletPanel extends View
     end
     local rows: table<View> = {}
     if System.radio == "none" then
-      Table.insert(rows, StatusPanel.note("This computer has no Wi-Fi."))
+      Table.insert(rows, StatusPanel.note("This " .. System.kind() .. " has no Wi-Fi."))
     elseif System.wifiTurning() != "" then
       Table.insert(rows, TabletPanel.turningNote(session, System.turningSaid(System.wifiTurning()), fn() -> boolean
         return System.wifiTurning() != ""
@@ -900,7 +900,7 @@ export class TabletPanel extends View
     end
     local rows: table<View> = {}
     if System.bluetooth == "none" then
-      Table.insert(rows, StatusPanel.note("This computer has no Bluetooth."))
+      Table.insert(rows, StatusPanel.note("This " .. System.kind() .. " has no Bluetooth."))
     elseif System.blueTurning() != "" then
       Table.insert(rows, TabletPanel.turningNote(session, System.turningSaid(System.blueTurning()), fn() -> boolean
         return System.blueTurning() != ""

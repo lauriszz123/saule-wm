@@ -143,6 +143,18 @@ export class System
   -- still a tablet: its buttons, its lock and its touch keyboard stay a
   -- tablet's.
   static device: string = "computer"
+
+  -- What the machine is called in a sentence shown on it ("Turn off this
+  -- tablet"): a computer, a tablet (with a mouse too) or a phone.
+  static fn kind() -> string
+    if System.form == "phone" then
+      return "phone"
+    end
+    if System.device == "tablet" then
+      return "tablet"
+    end
+    return "computer"
+  end
   -- Whether there is a touchscreen, and a keyboard plugged in (not the
   -- machine's own, nor a mouse's buttons): the touch keyboard is for a
   -- touchscreen with no keyboard to type on. Taken as there until the

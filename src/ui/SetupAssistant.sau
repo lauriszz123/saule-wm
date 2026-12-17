@@ -19,7 +19,7 @@
 
 from uikit import *
 from "wmapi" import Preset, Presets
-from wm import Machine, Session, Setup, Zone, Zones
+from wm import Machine, Session, Setup, System, Zone, Zones
 from Palette import Palette
 from SunLogo import SunLogo
 from Clock import Clock
@@ -168,7 +168,7 @@ export class SetupAssistant extends View
   static fn welcome() -> table<View>
     return SetupAssistant.head(
       "Welcome to Saule Linux",
-      "Set up this computer in a few steps: choose a name, a time zone and an appearance."
+      "Set up this " .. System.kind() .. " in a few steps: choose a name, a time zone and an appearance."
     )
   end
 
@@ -189,13 +189,13 @@ export class SetupAssistant extends View
     if kept == "" and String.trim(setup.name) != "" then
       note = "The name must contain a letter or a digit."
     elseif kept != String.trim(setup.name) and kept != "" then
-      note = "The computer will be named " .. kept .. "."
+      note = "The " .. System.kind() .. " will be named " .. kept .. "."
     end
     local noted = Text(note).font(11.0).foregroundStyle(Palette.dimText)
 
     local page = SetupAssistant.head(
-      "Name This Computer",
-      "The name identifies this computer on the network. It can contain letters, digits and hyphens."
+      "Name This " .. String.upper(String.sub(System.kind(), 1, 1)) .. String.sub(System.kind(), 2),
+      "The name identifies this " .. System.kind() .. " on the network. It can contain letters, digits and hyphens."
     )
     Table.insert(page, field)
     Table.insert(page, noted.centered())

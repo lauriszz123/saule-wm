@@ -6,7 +6,7 @@
 -- doesn't (see `Desktop.overlayKey`).
 
 from uikit import *
-from wm import Session
+from wm import Session, System
 from Palette import Palette
 from SunLogo import SunLogo
 from AppIcon import AppIcon
@@ -26,7 +26,7 @@ export class ConfirmDialog extends View
   fn body(context: BuildContext) -> View
     local session = self.session
     local title = "Shut Down"
-    local question = "Are you sure you want to shut down your computer now?"
+    local question = "Are you sure you want to shut down your " .. System.kind() .. " now?"
     local asked = session.confirming
     if asked == "" then
       asked = ConfirmDialog.last
@@ -35,13 +35,13 @@ export class ConfirmDialog extends View
     match asked
       case "restart" then
         title = "Restart"
-        question = "Are you sure you want to restart your computer now?"
+        question = "Are you sure you want to restart your " .. System.kind() .. " now?"
       case "logOut" then
         title = "Log Out"
         question = "Are you sure you want to quit all apps and log out now?"
       case "power" then
         title = "Turn Off"
-        question = "Turn off this tablet, or restart it?"
+        question = "Turn off this " .. System.kind() .. ", or restart it?"
       case "removeApp" then
         local name = "this app"
         if session.removing != nil then
