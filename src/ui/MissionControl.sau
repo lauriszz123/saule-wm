@@ -136,12 +136,18 @@ export class MissionControl extends View
     local away = fn()
       session.closeMission()
     end
-    local glass = Backdrop(
+    -- Glass where it can blur; else the wallpaper only dimmed, as glass
+    -- that cannot blur is laid on nearly solid, which over the whole
+    -- screen is black. Nothing on it is read through it.
+    local glass: View = Backdrop(
       child: Spacer(),
       blur: Palette.launcherBlur * e,
       saturation: Palette.glassSaturation,
       tint: Palette.black(0.38 * e)
     )
+    if not Blur.ready() then
+      glass = Spacer().background(Palette.black(0.38 * e))
+    end
     -- The wallpaper under the glass: the windows themselves are hidden
     -- (their pictures are what fly), so it reads the same where the
     -- glass cannot blur.
