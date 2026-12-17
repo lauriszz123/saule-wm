@@ -1,0 +1,37 @@
+import shine
+from uikit import *
+from wm import Session, Client, System
+
+-- Tiled and back to windowed: each window floats again where it was and
+-- as big as it was, not placed afresh at the size its tile gave it.
+describe "Back to windowed" do
+  test "puts each window where it was, as big as it was" do
+    System.askedForm = "laptop"
+    local session = Session()
+    local client = Client(9, "Settings", session.current, 1208.0, 600.0, true)
+    client.pid = 90
+    Table.insert(session.clients, client)
+    session.workspace().add(client, session.split)
+    session.arrange(false)
+    session.arrange(true)
+    expect(client.floating).toBeTrue()
+    -- Where the floating layer put it.
+    client.x = 36.0
+    client.y = 40.0
+    client.width = 1208.0
+    client.height = 600.0
+    client.placed = true
+    session.arrange(false)
+    expect(client.floating).toBeFalse()
+    -- Its tile, and the app sized to it.
+    client.width = 640.0
+    client.height = 760.0
+    session.arrange(true)
+    expect(client.placed).toBeTrue()
+    expect(client.x).toBe(36.0)
+    expect(client.y).toBe(40.0)
+    expect(client.width).toBe(1208.0)
+    expect(client.height).toBe(600.0)
+    System.askedForm = nil
+  end
+end

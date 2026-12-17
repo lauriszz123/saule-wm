@@ -1867,6 +1867,12 @@ export class Session
     -- were, the last one floated first, which is the order that finds
     -- each its neighbours again (see `Home`); then the rest.
     if not windowed then
+      -- Each floating window's place, to float there again.
+      for client in self.clients do
+        if client.floating and client.byMode and client.placed then
+          client.floated = {client.x, client.y, client.width, client.height}
+        end
+      end
       for i = #self.clients, 1, -1 do
         local client = self.clients[i]
         local workspace = self.workspaces[client.workspace]
@@ -1883,6 +1889,16 @@ export class Session
         if windowed and not client.floating then
           workspace.toggleFloating(client, self.split)
           client.byMode = true
+          -- Where it was before tiling, as it was.
+          local was = client.floated
+          if was != nil then
+            client.x = was![1]!
+            client.y = was![2]!
+            client.width = was![3]!
+            client.height = was![4]!
+            client.placed = true
+            client.floated = nil
+          end
         elseif not windowed and client.floating and client.byMode then
           workspace.toggleFloating(client, self.split)
           client.byMode = false

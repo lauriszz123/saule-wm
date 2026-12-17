@@ -117,6 +117,10 @@ export class Client
   -- because it was asked to: it is tiled again when tiling comes back.
   byMode: boolean
 
+  -- Where it floated and how big, as it was tiled by tiling coming back:
+  -- x, y, width, height, to float there again. Nil when it has not been.
+  floated: table<float>?
+
   -- When its window opened, and when it was first shown: with its app's
   -- first picture, or after waiting long enough for one. Nil until then,
   -- and nothing of it is drawn (see the ui's `WindowMotion`).
@@ -245,6 +249,7 @@ export class Client
     self.placed = false
     self.minimised = false
     self.byMode = false
+    self.floated = nil
     self.openedAt = Os.clock()
     self.shownAt = nil
     self.focusedAt = 0.0
