@@ -128,6 +128,16 @@ describe "A computer's bar and Control Centre" do
     end
   end
 
+  test "the battery's menu has the computer's battery alone, not the devices'" do
+    Screen.session!.togglePanel("battery")
+    Screen.t!.wait(1.0)
+    expect(Screen.t!.has("Battery")).toBeTrue()
+    expect(Screen.t!.has("DualSense Wireless Controller")).toBeFalse()
+    expect(Screen.t!.has("Buds")).toBeFalse()
+    Screen.session!.closePanel()
+    Screen.t!.wait(0.5)
+  end
+
   test "USB devices and the drive show on the bar" do
     local labels = said(Screen.t!.tree())
     expect(has(labels, "USB Keyboard")).toBeTrue()

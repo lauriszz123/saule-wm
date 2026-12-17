@@ -15,7 +15,7 @@
 -- view, not the session: closing the panel forgets it.
 
 from uikit import *
-from wm import Media, Notice, Peripherals, Playing, Power, SeenNetwork, Session, SoundCard, System
+from wm import Media, Notice, Playing, Power, SeenNetwork, Session, SoundCard, System
 from Clock import Clock
 from Palette import Palette
 from DrivesPanel import DrivesPanel
@@ -354,14 +354,9 @@ export class StatusPanel extends View
       Spacer()
       show(StatusPanel.note(said))
     end
+    -- The computer's battery alone: what is connected has its own icon on
+    -- the bar, with its battery, and is listed in Control Centre.
     local rows: table<View> = {line}
-    -- The batteries of what is connected, under the computer's, as a
-    -- Mac's battery menu lists them.
-    for device in Peripherals.connected do
-      if device.battery >= 0 then
-        Table.insert(rows, ControlCentre.device(device))
-      end
-    end
     -- Low Power Mode, switched here whatever Settings has it do; the
     -- setting takes over again when the power source changes.
     if System.saving != "none" then
