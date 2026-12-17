@@ -313,8 +313,9 @@ export class Desktop extends View
     if not session.tablet() then
       return Spacer()
     end
-    -- None for an app filling all of the screen (a game): it has none.
-    local over = full != nil and not full!.fullscreen
+    -- Over an app filling all of the screen (a game) only when asked for
+    -- with the home bar's button: a game asks for text all along.
+    local over = full != nil and (not full!.fullscreen or session.keyboardAsked)
     return KeyboardSlide(session, over: over, key: "keyboardSlide")
   end
 

@@ -2,6 +2,7 @@ import shine
 from uikit import *
 from wm import Session, Client
 from support.Tablet import Pad, app
+from wm import TouchInput
 
 -- A game filling a tablet's whole screen (Sonic Robo Blast 2): its home
 -- bar is there, hidden, as an iPad's is over a game. A first swipe up
@@ -57,5 +58,58 @@ describe "A game filling a tablet's screen" do
     swipeUp()
     Pad.t!.pump(30)
     expect(session.home or session.switcherOpen).toBeTrue()
+  end
+
+  -- Gone home from it, the game still running: the home screen is shown,
+  -- not the game, and a swipe up on it brings the switcher at once. The
+  -- game, still filling the screen, hid the home screen and kept its
+  -- guarded bar.
+  test "leaves the home screen to be seen once gone home from" do
+    local session = Pad.session!
+    session.settingUp = false
+    session.locked = false
+    game(session)
+    Pad.t!.pump(3)
+    session.goHome()
+    Pad.t!.pump(30)
+    expect(session.fullscreenClient()).toBeNil()
+    swipeUp()
+    expect(session.homeBarUntil).toBe(0.0)
+    Pad.t!.pump(30)
+    expect(session.switcherOpen).toBeTrue()
+  end
+
+  -- The keyboard button at the right of the home bar, once it is shown,
+  -- brings the keyboard (or the game's pad) up over the game: taps on it
+  -- did nothing.
+  test "brings the keyboard up from the home bar's button once it is shown" do
+    local session = Pad.session!
+    session.settingUp = false
+    session.locked = false
+    local client = game(session)
+    client.wantsText = true
+    Pad.t!.pump(3)
+    swipeUp()
+    expect(session.homeBarUntil > Os.clock()).toBeTrue()
+    local w, h = Window.getSize()
+    local scale = Window.getScale()
+    Pad.t!.tapAt((w as float) / scale - 6.0 - 22.0, (h as float) / scale - 24.0 - 12.0)
+    Pad.t!.pump(10)
+    expect(session.keyboardAsked).toBeTrue()
+    expect(TouchInput.showsKeyboard(session)).toBeTrue()
+    Pad.t!.pump(40)
+    expect(session.keyboardLift).toBe(1.0)
+  end
+
+  test "has no keyboard of its own accord, only when asked" do
+    local session = Pad.session!
+    session.settingUp = false
+    session.locked = false
+    local client = game(session)
+    -- A game asking for text all along, as SDL's do.
+    client.wantsText = true
+    client.textTouched = true
+    Pad.t!.pump(40)
+    expect(session.keyboardLift).toBe(0.0)
   end
 end

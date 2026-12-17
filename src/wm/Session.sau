@@ -567,6 +567,11 @@ export class Session
   end
 
   fn fullscreenClient() -> Client?
+    -- On a tablet's home screen no app is shown, one filling the screen
+    -- (a game gone home from, still running) or not.
+    if self.tablet() and self.home then
+      return nil
+    end
     local focused = self.focused
     if focused != nil and focused!.fullscreen and focused!.workspace == self.current and not focused!.minimised then
       return focused
