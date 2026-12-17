@@ -52,6 +52,7 @@ export class AppZoom extends View
     local session = self.session
     local scratch = el.data.scratch
     if not session.zooming() then
+      scratch.markedAt = nil
       -- One more frame of the last picture after the zoom ends, so the
       -- app (or the home screen) is there under it before it goes.
       local linger = (scratch.linger as integer?) ?? 0
@@ -75,8 +76,18 @@ export class AppZoom extends View
       session.zoomAt = to
     end
     -- Drawn over the home screen and its Dock: their glass keeps its
-    -- blur as the app moves over it.
-    el.markMoved()
+    -- blur as the app moves over it. Only while it moves: filling the
+    -- screen, it waits there for the app's first picture, half a second
+    -- and more on the Iconia, and is drawn again when that comes
+    -- (`ClientView.newFrame`).
+    if scratch.markedAt != session.zoomAt or scratch.markedClient != session.zoomClient or scratch.markedName != session.zoomName then
+      scratch.markedAt = session.zoomAt
+      scratch.markedClient = session.zoomClient
+      scratch.markedName = session.zoomName
+      el.markMoved()
+    else
+      Repaint.requestMarked()
+    end
     if session.zoomAt != to then
       return
     end
@@ -175,15 +186,21 @@ export class AppZoom extends View
     local rh = iconSize + (ah - iconSize) * t
     local radius = iconSize * 0.23 * (1.0 - t) + 12.0 * t * (1.0 - t)
 
-    -- The icon under it, as big as the app is narrow, fading as the app
-    -- comes through.
-    local s = Math.min(rw, rh)
-    local size = Math.min(s, iconSize * 1.6)
-    AppIcon.draw(name, rx + (rw - size) / 2.0, ry + (rh - size) / 2.0, size)
-
-    -- The app over it: its blank first, then its picture.
+    -- How far the app has come through its icon, and its blank: solid
+    -- from 1, over all of the icon.
     local come = Math.clamp(t / 0.45, 0.0, 1.0)
     local c = Palette.windowBlank
+
+    -- The icon under it, as big as the app is narrow, fading as the app
+    -- comes through; gone under it, it is not drawn: a third of what
+    -- each frame of the zoom painted was an icon nobody could see.
+    if come * c.a < 1.0 then
+      local s = Math.min(rw, rh)
+      local size = Math.min(s, iconSize * 1.6)
+      AppIcon.draw(name, rx + (rw - size) / 2.0, ry + (rh - size) / 2.0, size)
+    end
+
+    -- The app over it: its blank first, then its picture.
     Graphics.setColor(c.r, c.g, c.b, come)
     Graphics.rectangle("fill", rx, ry, rw, rh, radius)
     if client == 0 then

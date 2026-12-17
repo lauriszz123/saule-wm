@@ -136,7 +136,7 @@ export class SplitView extends View
     before.takeWeight(after, amount)
 
     el.markNeedsLayout()
-    Repaint.request()
+    Repaint.request("SplitView")
   end
 
   local fn horizontal() -> boolean

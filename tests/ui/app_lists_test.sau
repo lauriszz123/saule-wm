@@ -1,11 +1,13 @@
 import shine
 from uikit import *
 from wm import Session
+from ui.Dock import Dock
 from support.Tablet import Pad, app
 
 -- The apps (`Session.programs`) and the Dock's (`Session.dockPrograms`):
 -- each lists the apps' folder and the Linux apps', and a build of the
--- screen asks for them many times, so they are made once a frame.
+-- screen asks for them many times, so they are made once a frame, and
+-- the apps again only where the folder changed.
 describe "The lists of apps" do
   local folder = ""
 
@@ -42,13 +44,20 @@ describe "The lists of apps" do
     expect(session.dockProgramsKept == dock).toBeTrue()
   end
 
-  test "are made again the next frame" do
+  test "are the same the next frame, until an app comes or goes" do
     local session = Pad.session!
     session.programs()
     local apps = session.programsKept
+    local count = #apps!
     Pad.t!.pump(1)
     session.programs()
-    expect(session.programsKept == apps).toBeFalse()
+    expect(session.programsKept == apps).toBeTrue()
+    Io.open(folder .. "/photos", IoMode.Write)!.close()
+    Pad.t!.pump(1)
+    expect(#session.programs()).toBe(count + 1)
+    Os.remove(folder .. "/photos")
+    Pad.t!.pump(1)
+    expect(#session.programs()).toBe(count)
   end
 
   test "are the caller's to change, the kept one as it was" do
@@ -91,4 +100,71 @@ describe "The lists of apps" do
     session.dockPrograms()
     expect(session.dockProgramsFor == said).toBeFalse()
   end
+
+  test "one opened from the Dock, build nothing anew as it zooms open" do
+    local session = Pad.session!
+    session.home = true
+    session.zoomName = "Editor"
+    session.zoomClient = 0
+    session.zoomAt = 0.0
+    session.zoomTo = 1.0
+    session.zoomHome = true
+    session.note("dockOpen")
+    -- As `Session.dockOpen` leaves it: the Dock up, no app there yet.
+    session.dockRaised = true
+    session.dockUp = 1.0
+    Pad.t!.pump(3)
+    BuildOwner.noting = true
+    local built: table<string> = {}
+    for i = 1, 20 do
+      BuildOwner.rebuilt = {}
+      Pad.t!.pump(1)
+      for name in BuildOwner.rebuilt do
+        Table.insert(built, name)
+      end
+    end
+    BuildOwner.noting = false
+    BuildOwner.rebuilt = {}
+    expect(session.zooming()).toBeTrue()
+    expect(Table.contains(built, "AppDock")).toBeFalse()
+    expect(Table.contains(built, "Desktop")).toBeFalse()
+  end
+
+  test "changed under an app, show on the home screen the frame it is seen again" do
+    local session = Pad.session!
+    session.home = true
+    session.refresh()
+    Pad.t!.pump(60)
+    local dock = #session.dockPrograms()
+    local editor = app(session, 7, "Editor")
+    session.home = false
+    session.focus(editor)
+    session.refresh()
+    Pad.t!.pump(5)
+    -- What it shows changes while it is covered.
+    local name = String.lower(session.dockPrograms()[dock]!.name)
+    session.keepInDock(name, false)
+    Pad.t!.pump(2)
+    session.goHome()
+    Pad.t!.pump(2)
+    expect(session.fullscreenClient() == nil).toBeTrue()
+    local fresh = Dock.stamp(session)
+    expect(stamps(Pad.t!.frame.rootElement)).toContain(fresh)
+    session.keepInDock(name, true)
+  end
+end
+
+-- The stamps of the Docks built (`Memo`).
+fn stamps(el: Element) -> table<string>
+  local out: table<string> = {}
+  local view = el.view
+  if view is Memo and view.key == "dock" then
+    Table.insert(out, view.stamp)
+  end
+  for i = 1, el.childCount() do
+    for each in stamps(el.childAt(i)!) do
+      Table.insert(out, each)
+    end
+  end
+  return out
 end

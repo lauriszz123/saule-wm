@@ -34,7 +34,7 @@ export class GhostLayer extends View
 
   fn tick(el: Element, dt: float) -> nil
     if #self.session.ghosts > 0 then
-      Repaint.request()
+      Repaint.request("GhostLayer")
     end
   end
 

@@ -536,7 +536,7 @@ export class DockReveal extends View
     end
     local m = Element.paintMargin
     el.markMovedWithin(0.0, foot - Dock.height - m, el.size.width, foot + m, false)
-    Repaint.request()
+    Repaint.request("Dock")
   end
 
   -- Eased: quick to start, slowing into place.
@@ -740,7 +740,7 @@ export class DockSlot extends SingleChildView
     local m = Element.paintMargin
     el.markMovedWithin(-2000.0, -m, 2000.0, el.size.height + m, false)
     el.markNeedsLayout()
-    Repaint.request()
+    Repaint.request("Dock")
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size

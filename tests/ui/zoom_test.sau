@@ -74,4 +74,16 @@ describe "An app zooming open" do
     Pad.t!.pump(2)
     expect(Table.contains(session.builtFor, "opened")).toBeTrue()
   end
+
+  test "filling the screen, waits for the app without painting it again" do
+    local session = Pad.session!
+    tapped(session, "Editor")
+    Pad.t!.pump(90)
+    expect(session.zooming()).toBeTrue()
+    expect(session.zoomAt).toBe(1.0)
+    local painted = Repaint.frame
+    Pad.t!.pump(20)
+    expect(session.zooming()).toBeTrue()
+    expect(Repaint.frame - painted).toBe(0)
+  end
 end

@@ -73,7 +73,7 @@ export class BarReveal extends View
     end
     local m = Element.paintMargin
     el.markMovedWithin(0.0, -m, el.size.width, Palette.barHeight + m, false)
-    Repaint.request()
+    Repaint.request("BarReveal")
   end
 
   -- Eased: quick to start, slowing into place.

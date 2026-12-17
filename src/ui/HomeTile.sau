@@ -22,6 +22,8 @@ export class HomeTile extends View
   icon: float
   finger: table<string, any>
   place: integer
+  -- What `Glide` knows it by.
+  glides: string
   columns: integer
   page: integer
   tall: float
@@ -40,6 +42,7 @@ export class HomeTile extends View
     self.finger = finger
     self.place = place
     self.columns = columns
+    self.glides = "home:" .. program.path
     self.page = page
     self.tall = tall
   end
@@ -68,7 +71,7 @@ export class HomeTile extends View
   fn tick(el: Element, dt: float) -> nil
     local scratch = el.data.scratch
     local was = (scratch.jiggling as boolean?) ?? false
-    if self.session.homeEditing or was or (self.place > 0 and Glide.moving("home:" .. self.program.path)) then
+    if self.session.homeEditing or was or (self.place > 0 and Glide.moving(self.glides)) then
       scratch.jiggling = self.session.homeEditing
       el.markNeedsPaint()
     end
@@ -79,7 +82,7 @@ export class HomeTile extends View
     if self.place > 0 then
       local column = ((self.place - 1) % self.columns) as float
       local row = ((self.place - 1) / self.columns) as float
-      local a, b = Glide.at("home:" .. self.program.path, self.page, column, row, self.session.homeEditing)
+      local a, b = Glide.at(self.glides, self.page, column, row, self.session.homeEditing)
       -- The rows run from the right where the language is written right
       -- to left: a column further along is further left.
       local along = (a - column) * el.size.width

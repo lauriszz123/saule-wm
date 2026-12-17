@@ -225,7 +225,7 @@ export class Desktop extends View
     -- A picture of the screen waiting to be taken: drawn again until it
     -- is, without what chose it.
     if self.session.shotDue() then
-      Repaint.request()
+      Repaint.request("Desktop")
     end
     -- The window switcher is up while Mod is held: let go of, it goes to
     -- the window picked.
@@ -389,7 +389,10 @@ export class Desktop extends View
       end
       HomeBar(session, onHome: true, key: "homeBar")
     end
-    -- Covered by an app, the home screen is not drawn at all.
+    -- Covered by an app, the home screen is not drawn at all, and
+    -- nothing on it ticks (`Motion.still`): its icons, its Dock and its
+    -- clock, asked every frame under a game, were a third of what the
+    -- window manager cost the Iconia while one ran.
     local seen = fn() -> float
       if session.fullscreenClient() != nil then
         return 0.0
@@ -438,7 +441,7 @@ export class Desktop extends View
       end
     end
     return ZStack(children: {
-      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Motion(child: home, opacity: seen), key: "home"),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Motion(child: home, opacity: seen, still: true), key: "home"),
       -- An icon carried on the home screen, over its Dock too.
       Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Carried(HomeGrid.icon, key: "carried"), key: "carried"),
       Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: search, key: "search"),

@@ -68,9 +68,7 @@ export class AppDock extends View
     end
     -- Built when it comes or goes, and when the tap that takes it down
     -- comes or goes; not as it moves.
-    local cover = AppDock.covers(session)
-    local said = tostring(AppDock.there(session)) .. " " .. tostring(cover)
-    if said != ((el.data.scratch.built as string?) ?? "") then
+    if AppDock.shape(session) != ((el.data.scratch.built as string?) ?? "") then
       el.markNeedsBuild()
     end
     -- Kept, coming or going: the app is told its new foot, once.
@@ -121,6 +119,21 @@ export class AppDock extends View
     return not Session.dockInApps and session.dockRaised
   end
 
+  -- What it is built from, for the tick to see a change by what was
+  -- built. Made in two places, one of them not asking whether it was
+  -- there, it differed for as long as an app opened from the Dock took
+  -- to come: built, and the whole screen painted, every frame of the
+  -- zoom.
+  static fn shape(session: Session) -> string
+    if not AppDock.there(session) then
+      return "away"
+    end
+    if AppDock.covers(session) then
+      return "over"
+    end
+    return "there"
+  end
+
   -- Whether it is on the screen: present, over an app, the keyboard not
   -- up.
   static fn there(session: Session) -> boolean
@@ -140,7 +153,7 @@ export class AppDock extends View
     session.dockReach = AppDock.reach()
     local present = AppDock.there(session)
     local cover = present and AppDock.covers(session)
-    context.data().scratch.built = tostring(present) .. " " .. tostring(cover)
+    context.data().scratch.built = AppDock.shape(session)
     -- Over the app, under the status bar: a touch there takes the Dock
     -- down, and is not the app's. Its place is kept when it is not
     -- there: the Dock after it stays the same element, a finger on it
@@ -174,7 +187,7 @@ export class AppDock extends View
     local sunk = fn() -> float
       return (1.0 - Math.clamp(session.dockUp, 0.0, 1.0)) * AppDock.reach()
     end
-    -- Not drawn hidden, nor while the switcher's own Dock stands in its
+    -- Not drawn hidden (nor ticked: this view is what brings it up), nor while the switcher's own Dock stands in its
     -- place (`AppSwitcher.withDock`).
     local seen = fn() -> float
       if not present or AppSwitcher.withDock or session.dockUp <= 0.001 then
@@ -191,7 +204,7 @@ export class AppDock extends View
       right: 0.0,
       bottom: bottom,
       height: Dock.height,
-      child: Motion(child: dock, dy: sunk, opacity: seen),
+      child: Motion(child: dock, dy: sunk, opacity: seen, still: true),
       key: "dock"
     ))
     return ZStack(children: layers)

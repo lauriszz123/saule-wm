@@ -93,6 +93,12 @@ export class Transition extends View
   end
 
   fn tick(el: Element, dt: float) -> nil
+    -- All the way where it is wanted, and built for it: nothing to work
+    -- out. There are a dozen of these over every screen, nearly always so.
+    local wanted = self.shown()
+    if el.data.scratch.restsAt == wanted then
+      return
+    end
     local motion = self.motion(el.data.scratch)
     if motion.step(Math.min(dt, Transition.maxStep)) then
       -- What it shows is inside its own box: only that is drawn again.
@@ -115,6 +121,22 @@ export class Transition extends View
     if built and not self.shown() and motion.value <= 0.0 then
       el.markNeedsBuild()
     end
+
+    if built == wanted and not motion.isRunning() and (motion.value >= 1.0) == wanted and (motion.value <= 0.0) != wanted then
+      el.data.scratch.restsAt = wanted
+    else
+      el.data.scratch.restsAt = nil
+    end
+  end
+
+  -- Away, with nothing built: built again with the screen, it would be
+  -- nothing again. Its tick has it built when it is to show.
+  fn keepsBuilt(el: Element) -> boolean
+    local scratch = el.data.scratch
+    if scratch.built != false or self.shown() then
+      return false
+    end
+    return self.motion(scratch).value <= 0.0
   end
 
   fn body(context: BuildContext) -> View
@@ -122,6 +144,7 @@ export class Transition extends View
     local motion = self.motion(scratch)
     local built = self.shown() or motion.value > 0.0
     scratch.built = built
+    scratch.restsAt = nil
 
     if not built then
       return Spacer()

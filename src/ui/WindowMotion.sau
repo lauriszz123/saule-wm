@@ -159,7 +159,7 @@ export class WindowMotion extends View
             WindowMotion.sizes()
           )
         end
-        Repaint.request()
+        Repaint.request("WindowMotion")
       end
       return
     end
@@ -169,11 +169,11 @@ export class WindowMotion extends View
     local back = now - client.restoredAt < WindowMotion.tripOf(client)
     local moving = coming or gliding or back or (going and client.snapshot == nil)
     if moving then
-      Repaint.request()
+      Repaint.request("WindowMotion")
     elseif el.data.scratch.moving == true then
       -- One frame more once it is over: the window drawn in its place,
       -- not left as the last picture of it on its way.
-      Repaint.request()
+      Repaint.request("WindowMotion")
     end
     el.data.scratch.moving = moving
   end

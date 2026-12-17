@@ -89,7 +89,7 @@ export class GrowingCard extends SingleChildView
         return
       end
     end
-    Repaint.changedEverywhere()
+    Repaint.changedEverywhere("ControlCards")
     Repaint.requestMarked()
   end
 

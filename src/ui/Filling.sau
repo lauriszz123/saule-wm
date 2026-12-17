@@ -67,7 +67,7 @@ export class Filling extends View
     Filling.on = on
     Filling.at = 0.0
     Filling.waited = 0.0
-    Repaint.request()
+    Repaint.request("Filling")
     return false
   end
 
@@ -77,7 +77,7 @@ export class Filling extends View
     if phase == "" or phase == "capture" then
       return false
     end
-    Repaint.request()
+    Repaint.request("Filling")
     if phase == "captured" then
       local client = Filling.client
       Filling.phase = "waiting"
@@ -131,7 +131,7 @@ export class Filling extends View
       -- Drawn last over a frame drawn whole (all of it next frame, where
       -- this one is only part): the screen as it is.
       if Repaint.partial then
-        Repaint.request()
+        Repaint.request("Filling")
         return
       end
       local pw = Math.floor(w * density + 0.5)
@@ -153,7 +153,7 @@ export class Filling extends View
         end
       end
       Filling.phase = "captured"
-      Repaint.request()
+      Repaint.request("Filling")
       return
     end
     local picture = Filling.picture

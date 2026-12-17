@@ -4126,24 +4126,38 @@ export class Session
   -- App Store or from a file (`System.installedApps`), opened by the Linux apps
   -- bridge: one list, by name, as they are on a Mac.
   fn programs() -> table<Program>
-    if self.programsKept == nil then
-      self.programsKept = self.programsListed()
+    if self.programsKept == nil or not self.programsLooked then
+      self.programsLooked = true
+      local said = String.join("\n", Launcher.installed())
+      if self.programsKept == nil or said != self.programsFor or self.programsApps != System.installedApps then
+        self.programsKept = self.programsListed()
+        self.programsFor = said
+        self.programsApps = System.installedApps
+      end
     end
     return Session.copied(self.programsKept!)
   end
 
+  -- What `programsKept` was made from: the files in the apps' folder, and
+  -- the Linux apps installed; and whether they were looked at this frame.
+  local programsLooked: boolean = false
+  local programsFor: string = ""
+  local programsApps: table<LinuxApp> = {}
+
   -- What `programs` and `dockPrograms` found this frame. Each lists the
   -- apps' folder, names every app and sorts them, and the Dock's reads
   -- the Linux apps' list as well; one build of the screen asked for them
-  -- a dozen times, a third of a "sync" frame. Forgotten as each frame
-  -- starts (`Desktop.tick`); the Dock's as well where what it is made
-  -- from is not as it was (`dockSaid`).
+  -- a dozen times, a third of a "sync" frame. As each frame starts
+  -- (`Desktop.tick`) the folder is to be looked at again, and the apps
+  -- named and sorted again where it changed; the Dock's are forgotten,
+  -- and as well where what they are made from is not as it was
+  -- (`dockSaid`).
   programsKept: table<Program>? = nil
   dockProgramsKept: table<Program>? = nil
   dockProgramsFor: string = ""
 
   fn forgetPrograms() -> nil
-    self.programsKept = nil
+    self.programsLooked = false
     self.dockProgramsKept = nil
   end
 
@@ -4480,6 +4494,14 @@ export class Session
   end
 
   static patience: float = 8.0
+
+  -- Whether any app is: for what asks of each app, every frame.
+  fn anyStarting() -> boolean
+    for _, _ in self.starting do
+      return true
+    end
+    return false
+  end
 
   fn launch(program: Program) -> nil
     self.startApp(program)

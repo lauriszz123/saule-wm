@@ -67,7 +67,7 @@ export class Turning extends View
     end
     Turning.want = way
     Turning.phase = "capture"
-    Repaint.request()
+    Repaint.request("Turning")
     return false
   end
 
@@ -79,7 +79,7 @@ export class Turning extends View
       return false
     end
     local step = Math.min(dt, 0.04)
-    Repaint.request()
+    Repaint.request("Turning")
     if phase == "captured" then
       Turning.was = Rotation.turns
       if not Rotation.turnTo(Turning.want) then
@@ -113,7 +113,7 @@ export class Turning extends View
   static local fn finish() -> nil
     Turning.phase = ""
     Turning.picture = nil
-    Repaint.request()
+    Repaint.request("Turning")
   end
 
   -- Whether the app in front has drawn itself as wide as the screen is
@@ -150,7 +150,7 @@ export class Turning extends View
       -- Drawn last over a frame drawn whole (all of it next frame, where
       -- this one is only part): the screen as it is.
       if Repaint.partial then
-        Repaint.request()
+        Repaint.request("Turning")
         return
       end
       local pw = Math.floor(w * density + 0.5)

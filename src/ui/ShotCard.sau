@@ -90,7 +90,7 @@ export class ShotCard extends View
     end
     local moving = age < MotionPrefs.time(ShotCard.shrink) or going >= 0.0 or dx != 0.0 or not ((scratch.taken as boolean?) ?? false)
     if moving then
-      Repaint.request()
+      Repaint.request("ShotCard")
     end
   end
 
@@ -105,7 +105,7 @@ export class ShotCard extends View
     if not ((scratch.taken as boolean?) ?? false) then
       -- Only off a frame drawn whole: otherwise all of it next frame.
       if Repaint.partial then
-        Repaint.request()
+        Repaint.request("ShotCard")
         return
       end
       local density = Display.scale()
@@ -198,7 +198,7 @@ export class ShotCard extends View
       end
       scratch.dx = moved
       Fling.follow(scratch, x, y)
-      Repaint.request()
+      Repaint.request("ShotCard")
       return true
     end
     if event.kind == PointerKind.Up then
@@ -212,7 +212,7 @@ export class ShotCard extends View
         scratch.going = 0.0
         scratch.goneFrom = dx
       end
-      Repaint.request()
+      Repaint.request("ShotCard")
       return true
     end
     return false

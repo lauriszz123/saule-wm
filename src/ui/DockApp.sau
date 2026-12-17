@@ -26,6 +26,8 @@ export class DockApp extends View
   program: Program
   size: float
   place: integer
+  -- What `Glide` knows it by.
+  glides: string
 
   -- How far a press may wander before it is a drag, and how far up off
   -- the Dock a drag takes it off.
@@ -47,6 +49,7 @@ export class DockApp extends View
     self.program = program
     self.size = size
     self.place = place
+    self.glides = "dock:" .. program.path
   end
 
   -- Whether the icons are moving here: on the home screen, not in the
@@ -126,7 +129,7 @@ export class DockApp extends View
     end
     -- On its way from the place it had.
     if self.place > 0 then
-      local a, _ = Glide.at("dock:" .. self.program.path, 0, self.place as float, 0.0, true)
+      local a, _ = Glide.at(self.glides, 0, self.place as float, 0.0, true)
       x += (a - (self.place as float)) * (self.size + 8.0)
     end
     -- Where its middle is, for its menu opened from the keyboard; and
@@ -287,7 +290,7 @@ export class DockApp extends View
     -- Marked for its own box alone, it left pieces of itself where it
     -- had been, and over the icons it passed. Once more as it stops, for
     -- the last of the way.
-    local key = "dock:" .. self.program.path
+    local key = self.glides
     local sliding = self.place > 0 and Glide.moving(key)
     if sliding or ((scratch.sliding as boolean?) ?? false) then
       scratch.sliding = sliding
@@ -312,7 +315,10 @@ export class DockApp extends View
     -- so even an app quick to start bounces once and lands; pressed, it
     -- jumps once.
     local name = self.program.name
-    local started = self.session.startedAt(name)
+    local started: float? = nil
+    if self.session.anyStarting() then
+      started = self.session.startedAt(name)
+    end
     if started != nil and not self.session.tablet() and not MotionPrefs.reduced then
       DockApp.jumpFrom[name] = started!
       DockApp.jumpOnce[name] = false
@@ -669,7 +675,7 @@ export class DockDots extends View
     -- window closed went in one step.
     if moved then
       el.markNeedsPaint()
-      Repaint.request()
+      Repaint.request("DockDots")
       state.restsFor = nil
     else
       state.restsFor = count

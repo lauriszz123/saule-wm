@@ -292,7 +292,7 @@ export class FloatingWindow extends View
       if hint != "" then
         session.snapHint = ""
         session.snap(client, hint)
-        Repaint.request()
+        Repaint.request("FloatingWindow")
       end
     end
 
@@ -343,7 +343,7 @@ export class FloatingWindow extends View
     end
     if hint != session.snapHint then
       session.snapHint = hint
-      Repaint.request()
+      Repaint.request("FloatingWindow")
     end
   end
 

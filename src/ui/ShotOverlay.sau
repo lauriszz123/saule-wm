@@ -129,7 +129,7 @@ export class ShotOverlay extends View
     end
     match event.kind
       case PointerKind.Move then
-        Repaint.request()
+        Repaint.request("ShotOverlay")
         return true
 
       case PointerKind.Down then
@@ -149,7 +149,7 @@ export class ShotOverlay extends View
         scratch.dragging = true
         scratch.sx = event.x
         scratch.sy = event.y
-        Repaint.request()
+        Repaint.request("ShotOverlay")
         return true
 
       case PointerKind.Up then
@@ -164,7 +164,7 @@ export class ShotOverlay extends View
         local h = Math.abs(event.y - sy)
         -- A click, not a drag: nothing is chosen yet.
         if w < 4.0 or h < 4.0 then
-          Repaint.request()
+          Repaint.request("ShotOverlay")
           return true
         end
         session.queueShot(Math.min(sx, event.x), Math.min(sy, event.y), w, h)
