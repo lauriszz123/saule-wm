@@ -54,7 +54,7 @@ export class ClientWindow extends View
     -- hear keys nothing has taken. It comes back here when they close.
     if self.session.ownsKeyboard() then
       if node.hasFocus() then
-        node.unfocus()
+        node.letGo()
       end
       return
     end
