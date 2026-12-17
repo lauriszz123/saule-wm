@@ -1,6 +1,7 @@
 import shine
 from uikit import *
 from wm import HomeButton, Session, System
+from ui.ClientWindow import ClientWindow
 from ui.Desktop import Desktop
 from support.Tablet import Pad, app
 
@@ -19,8 +20,15 @@ describe "A controller's home button" do
     Pad.done()
   end
 
+  -- An app in front has the keyboard, and every key that is not the
+  -- system's: the button came to it, and did nothing.
   local press = fn() -> nil
-    Desktop.shortcut(Pad.session!, KeyEvent(KeyEventKind.Down, HomeButton.key))
+    local session = Pad.session!
+    local e = KeyEvent(KeyEventKind.Down, HomeButton.key)
+    if session.focused != nil and ClientWindow.forwardKey(session, session.focused!.id, e, true) then
+      return
+    end
+    Desktop.shortcut(session, e)
   end
 
   test "pressed, it leaves the app for the Home Screen, a game filling it too" do

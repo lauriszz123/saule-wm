@@ -124,6 +124,8 @@ export class ClientWindow extends View
     sleep: true,
     power: true,
     printscreen: true,
+    -- A controller's middle button (`HomeButton`).
+    controllerhome: true,
   }
 
   -- Pass a key on to the app, except the window manager's own shortcuts,
