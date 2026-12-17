@@ -60,8 +60,12 @@ export class OnScreen
     return nil
   end
 
-  -- Whether the Linux app with desktop entry `entry` is a game.
-  static fn isGame(entry: string) -> boolean
+  -- Whether the Linux app a window is of is a game: `said` as the bridge
+  -- names it (`Compositor.app`), its desktop entry, then a tab and its
+  -- name. Looked for with its name too, no game was ever found, and none
+  -- had its pad.
+  static fn isGame(said: string) -> boolean
+    local entry = String.split(said, "\t")[1] ?? ""
     if entry == "" then
       return false
     end

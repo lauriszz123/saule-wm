@@ -37,11 +37,12 @@
 --   page    letters
 --   row
 --   key     LABEL  ACTION  WIDTH  SHIFTED  MORE
---   key     LABEL  ACTION  X  Y  SIZE  ROUND        (a pad's)
+--   key     LABEL  ACTION  X  Y  SIZE  ROUND  WIDTH  UPX  UPY    (a pad's)
 --
 -- the fields of a `key` line between tabs. SHIFTED is what a shifted key
 -- types and shows ("" for the capital of its letter); MORE the letters a
--- key held offers, between spaces (`é è ê`).
+-- key held offers, between spaces (`é è ê`). UPX and UPY are where a pad's
+-- key is on a screen held upright, where it was put somewhere else there.
 
 export class TouchKey
   label: string = ""
@@ -55,6 +56,10 @@ export class TouchKey
   -- whether it is round.
   x: float = 0.5
   y: float = 0.5
+  -- The same on a screen held upright, once it has a place of its own
+  -- there (the thumbs are elsewhere); below 0, where it is sideways.
+  upX: float = -1.0
+  upY: float = -1.0
   size: float = 0.12
   round: boolean = true
 
@@ -70,9 +75,34 @@ export class TouchKey
     out.more = self.more
     out.x = self.x
     out.y = self.y
+    out.upX = self.upX
+    out.upY = self.upY
     out.size = self.size
     out.round = self.round
     return out
+  end
+
+  -- Where a pad's key is, on a screen held upright or not.
+  fn place(upright: boolean) -> (float, float)
+    if upright and self.upX >= 0.0 and self.upY >= 0.0 then
+      return self.upX, self.upY
+    end
+    return self.x, self.y
+  end
+
+  -- Put at (x, y) that way up, the place it has the other way kept.
+  fn put(upright: boolean, x: float, y: float) -> nil
+    if self.upX < 0.0 or self.upY < 0.0 then
+      self.upX = self.x
+      self.upY = self.y
+    end
+    if upright then
+      self.upX = x
+      self.upY = y
+    else
+      self.x = x
+      self.y = y
+    end
   end
 
   -- What its action is ("text", "key", "keys", "macro", "dpad", "shift",
@@ -249,7 +279,8 @@ export class TouchLayout
         if not k.round then
           w = side * Math.max(k.width, 0.5)
         end
-        Table.insert(out, TouchFrame(0, i, k, k.x * wide - w / 2.0, k.y * high - side / 2.0, w, side))
+        local kx, ky = k.place(high > wide)
+        Table.insert(out, TouchFrame(0, i, k, kx * wide - w / 2.0, ky * high - side / 2.0, w, side))
       end
       return out
     end
@@ -343,7 +374,12 @@ export class TouchLayout
           if k.round then
             round = "round"
           end
-          Table.insert(lines, String.join("\t", {"key", k.label, k.action, tostring(k.x), tostring(k.y), tostring(k.size), round, tostring(k.width)}))
+          local parts: table<string> = {"key", k.label, k.action, tostring(k.x), tostring(k.y), tostring(k.size), round, tostring(k.width)}
+          if k.upX >= 0.0 and k.upY >= 0.0 then
+            Table.insert(parts, tostring(k.upX))
+            Table.insert(parts, tostring(k.upY))
+          end
+          Table.insert(lines, String.join("\t", parts))
         end
       else
         for row in p.rows do
@@ -401,6 +437,8 @@ export class TouchLayout
             k.size = Math.clamp((fields[6] as float?) ?? 0.12, 0.04, 0.6)
             k.round = (fields[7] ?? "round") != "square"
             k.width = Math.clamp((fields[8] as float?) ?? 1.0, 0.5, 6.0)
+            k.upX = Math.clamp(((fields[9] ?? "") as float?) ?? -1.0, -1.0, 1.0)
+            k.upY = Math.clamp(((fields[10] ?? "") as float?) ?? -1.0, -1.0, 1.0)
             Table.insert(page!.keys, k)
           else
             k.width = Math.clamp((fields[4] as float?) ?? 1.0, 0.25, 12.0)

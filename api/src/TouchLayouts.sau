@@ -7,7 +7,9 @@
 -- file a layout (`NAME.layout`, `TouchLayout.text`); a built-in one
 -- changed is kept there under its name, over it, and deleting that file
 -- puts the built-in one back. `keyboard.conf` beside them is Settings',
--- `apps.conf` the window manager's (each app's last layout).
+-- `apps.conf` the window manager's (each app's last layout), in its own
+-- folder: on Saule Linux it runs as an account of its own, and only
+-- reads the person's.
 
 from TouchLayout import TouchLayout
 
@@ -23,7 +25,20 @@ export class TouchSettings
 end
 
 export class TouchLayouts
+  -- The person's folder of layouts: `SAULE_PERSON_HOME` says where they
+  -- live to the window manager, which runs as another account. It looked
+  -- in its own, where Settings keeps nothing: a layout changed there
+  -- never came to the keyboard.
   static fn folder() -> string
+    local person = Os.getenv("SAULE_PERSON_HOME")
+    if person != nil and person! != "" then
+      return person! .. "/.config/saule/keyboards"
+    end
+    return TouchLayouts.own()
+  end
+
+  -- The folder of the account this runs as.
+  static fn own() -> string
     local config = Os.getenv("XDG_CONFIG_HOME") ?? ((Os.getenv("HOME") ?? "") .. "/.config")
     return config .. "/saule/keyboards"
   end
@@ -189,7 +204,7 @@ export class TouchLayouts
   -- The layout each app was last used with, by the app's name.
   static fn appLayouts() -> table<string, string>
     local out: table<string, string> = {}
-    local file = Io.open(TouchLayouts.folder() .. "/apps.conf", IoMode.Read)
+    local file = Io.open(TouchLayouts.own() .. "/apps.conf", IoMode.Read)
     if file == nil then
       return out
     end
@@ -205,7 +220,7 @@ export class TouchLayouts
   end
 
   static fn saveAppLayouts(apps: table<string, string>) -> nil
-    Os.mkdir(TouchLayouts.folder(), true)
+    Os.mkdir(TouchLayouts.own(), true)
     local lines: table<string> = {}
     for app, layout in apps do
       if not String.contains(app, "\n") and not String.contains(app, "\t") then
@@ -215,7 +230,7 @@ export class TouchLayouts
     Table.sort(lines, fn(a: string, b: string) -> boolean
       return a < b
     end)
-    TouchLayouts.write(TouchLayouts.folder() .. "/apps.conf", String.join("\n", lines) .. "\n")
+    TouchLayouts.write(TouchLayouts.own() .. "/apps.conf", String.join("\n", lines) .. "\n")
   end
 
   -- ---- the built-in layouts ----------------------------------------

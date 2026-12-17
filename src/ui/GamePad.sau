@@ -66,7 +66,13 @@ export class GamePad extends View
       return {}
     end
     local page = layout.pages[1]!
-    local stamp = layout.name .. "|" .. tostring(el.size.width) .. "x" .. tostring(el.size.height) .. "|" .. tostring(#page.keys)
+    -- The layouts are read again every little while (`OnScreen.load`):
+    -- one changed in Settings is drawn as it is now.
+    if (scratch.layout as TouchLayout?) != layout then
+      scratch.layout = layout
+      scratch.words = layout.text()
+    end
+    local stamp = ((scratch.words as string?) ?? "") .. "|" .. tostring(el.size.width) .. "x" .. tostring(el.size.height)
     if (scratch.stamp as string?) != stamp then
       scratch.stamp = stamp
       scratch.frames = layout.frames(page, el.size.width, el.size.height)
@@ -133,6 +139,7 @@ export class GamePad extends View
     local out: table<table<float>> = {}
     local n = Mouse.fingers()
     if n > 0 then
+      el.data.scratch.counted = true
       local scale = Display.scale()
       for i = 1, n do
         local id, fx, fy = Mouse.finger(i)
@@ -143,6 +150,12 @@ export class GamePad extends View
       return out
     end
     local scratch = el.data.scratch
+    -- A screen that says which fingers are on it has none now: the pointer
+    -- comes up a frame after the last finger, and was one more press of
+    -- the key (the 🌐 key went on two layouts).
+    if Mouse.isTouch() and ((scratch.counted as boolean?) ?? false) then
+      return out
+    end
     if (scratch.mouseDown as boolean?) ?? false then
       Table.insert(out, {-1.0, (scratch.mouseX as float?) ?? 0.0, (scratch.mouseY as float?) ?? 0.0})
     end

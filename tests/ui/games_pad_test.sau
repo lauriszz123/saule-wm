@@ -1,0 +1,61 @@
+import shine
+from uikit import *
+from wm import OnScreen
+from "wmapi" import TouchLayouts
+
+-- A game is known by its desktop entry, for its pad to come up with it.
+describe "A Linux game" do
+  local home: string? = nil
+
+  before do
+    home = Os.getenv("HOME")
+    local folder = Os.tmpname() .. ".d"
+    Os.mkdir(folder .. "/.local/share/applications", true)
+    local file = Io.open(folder .. "/.local/share/applications/org.test.Game.desktop", IoMode.Write)!
+    file.write("[Desktop Entry]\nName=Test Game\nCategories=Game;ActionGame;\n")
+    file.close()
+    local other = Io.open(folder .. "/.local/share/applications/org.test.Player.desktop", IoMode.Write)!
+    other.write("[Desktop Entry]\nName=Player\nCategories=AudioVideo;\n")
+    other.close()
+    Os.setenv("HOME", folder)
+  end
+
+  after do
+    Os.setenv("HOME", home ?? "")
+  end
+
+  test "is found by what the bridge says its window is" do
+    expect(OnScreen.isGame("org.test.Game\tTest Game")).toBeTrue()
+    expect(OnScreen.isGame("org.test.Player\tPlayer")).toBeFalse()
+    expect(OnScreen.isGame("org.test.Gone\tGone")).toBeFalse()
+    expect(OnScreen.isGame("")).toBeFalse()
+  end
+end
+
+-- The window manager runs as an account of its own: Settings' layouts are
+-- in the person's folder, what it remembers for itself in its own.
+describe "The touch keyboard's layouts" do
+  after do
+    Os.unsetenv("SAULE_PERSON_HOME")
+    Os.unsetenv("XDG_CONFIG_HOME")
+  end
+
+  test "are the ones the person changed in Settings" do
+    local person = Os.tmpname() .. ".d"
+    local own = Os.tmpname() .. ".d"
+    -- As Settings, run by the person.
+    Os.setenv("XDG_CONFIG_HOME", person .. "/.config")
+    local pad = TouchLayouts.named("Gaming")!
+    pad.pages[1]!.keys[2]!.put(true, 0.25, 0.5)
+    TouchLayouts.save(pad)
+    -- As the window manager.
+    Os.setenv("XDG_CONFIG_HOME", own .. "/.config")
+    Os.setenv("SAULE_PERSON_HOME", person)
+    local x, y = TouchLayouts.named("Gaming")!.pages[1]!.keys[2]!.place(true)
+    expect(x).toBe(0.25)
+    expect(y).toBe(0.5)
+    TouchLayouts.saveAppLayouts({ ["A Game"]: "Gamepad" })
+    expect(Os.exists(own .. "/.config/saule/keyboards/apps.conf")).toBeTrue()
+    expect(TouchLayouts.appLayouts()["A Game"]).toBe("Gamepad")
+  end
+end
