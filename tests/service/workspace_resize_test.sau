@@ -1,0 +1,24 @@
+import shine
+from uikit import *
+from wm import Session, Client, Direction
+
+-- Resize mode's arrows on a tiled window: the last in its row takes its
+-- room from the one before it. Reading past the end of the row ended
+-- the window manager.
+
+describe "Resizing a tiled window" do
+  test "takes the room for the last in a row from the one before it" do
+    local session = Session()
+    session.settingUp = false
+    local first = Client(1, "one", session.current, 600.0, 400.0, true)
+    local last = Client(2, "two", session.current, 600.0, 400.0, true)
+    for client in {first, last} do
+      Table.insert(session.clients, client)
+      session.workspace().add(client, session.split)
+    end
+    session.workspace().resize(last, Direction.Right, 1)
+    session.workspace().resize(last, Direction.Left, 1)
+    session.workspace().resize(first, Direction.Right, 1)
+    expect(#session.workspace().clients()).toBe(2)
+  end
+end

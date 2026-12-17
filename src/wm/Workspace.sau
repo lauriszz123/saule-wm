@@ -362,10 +362,11 @@ export class Workspace
       if parent.split == direction.axis() and count > 1 then
         -- The place after it gives the room, or before it for the last.
         local index = parent.indexOf(place)
-        local other = parent.children[index + 1]
+        local beside = index + 1
         if index == count then
-          other = parent.children[index - 1]
+          beside = index - 1
         end
+        local other = parent.children[beside]
         place.takeWeight(other, grow)
         return
       end
