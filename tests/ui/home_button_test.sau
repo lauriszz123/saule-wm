@@ -102,4 +102,23 @@ describe "A controller's home button" do
     System.askedForm = "tablet"
     System.form = "tablet"
   end
+
+  test "three fingers up a computer's touchpad open Mission Control, and down close it" do
+    local session = Pad.session!
+    System.askedForm = "laptop"
+    System.form = "laptop"
+    session.focus(app(session, 9, "Files"))
+    local swipe = fn(key: string) -> nil
+      local e = KeyEvent(KeyEventKind.Down, key)
+      if not ClientWindow.forwardKey(session, session.focused!.id, e, true) then
+        Desktop.shortcut(session, e)
+      end
+    end
+    swipe("swipeup")
+    expect(session.missionControl).toBeTrue()
+    swipe("swipedown")
+    expect(session.missionControl).toBeFalse()
+    System.askedForm = "tablet"
+    System.form = "tablet"
+  end
 end

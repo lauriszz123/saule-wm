@@ -891,6 +891,18 @@ export class Desktop extends View
       case "printscreen" then session.screenshot()
       -- A controller's middle button: home, or held the app switcher.
       case "controllerhome" then HomeButton.down(session)
+      -- Three fingers up a touchpad: Mission Control, as on a Mac (a
+      -- tablet's app switcher, as on an iPad); down again, back.
+      case "swipeup" then
+        if session.tablet() then
+          session.openSwitcher()
+        else
+          session.openMission()
+        end
+      case "swipedown" then
+        if session.missionControl then
+          session.closeMission()
+        end
       -- What plays (or played last), played, paused or skipped; still the
       -- app's own key when nothing is playing.
       -- The keyboard's search key (a magnifier): Spotlight, as on a Mac.

@@ -126,6 +126,9 @@ export class ClientWindow extends View
     printscreen: true,
     -- A controller's middle button (`HomeButton`).
     controllerhome: true,
+    -- Three fingers swept a touchpad up or down.
+    swipeup: true,
+    swipedown: true,
   }
 
   -- Pass a key on to the app, except the window manager's own shortcuts,
