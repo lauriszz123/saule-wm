@@ -63,14 +63,17 @@ export class FloatingWindow extends View
     if Chrome.bar(client) <= 0.0 then
       -- Its app draws the strip across its top: only the buttons over
       -- that, the room round them moving the window as a title bar's
-      -- does, and the window moved when the app asks (`MoveArea`).
-      local buttons = TitleBar(client, session, mover, bare: true)
+      -- does, and the window moved when the app asks (`MoveArea`). One
+      -- that draws its own buttons too has none of these.
       Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: app))
-      Table.insert(layers, Positioned(
-        left: 0.0,
-        top: 0.0,
-        child: buttons.frame(width: Chrome.reach(client), height: client.barWanted)
-      ))
+      if not client.ownFrame then
+        local buttons = TitleBar(client, session, mover, bare: true)
+        Table.insert(layers, Positioned(
+          left: 0.0,
+          top: 0.0,
+          child: buttons.frame(width: Chrome.reach(client), height: client.barWanted)
+        ))
+      end
       if not self.tiled then
         Table.insert(layers, Positioned(
           left: 0.0,

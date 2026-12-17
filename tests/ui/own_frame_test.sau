@@ -1,0 +1,73 @@
+import shine
+from uikit import *
+from wm import Session, Client
+from ui.FloatingWindow import FloatingWindow
+from ui.Chrome import Chrome
+from support.Display import startDisplay
+
+-- A Linux app that draws its window's whole frame, its own minimise,
+-- maximise and close among it (the Super Mario Sunshine recomp's
+-- launcher): the window manager draws no title bar and no buttons over
+-- it, or there were two sets of buttons. Any other window keeps its.
+
+class Opened
+  static t: Tester? = nil
+  static session: Session? = nil
+  static client: Client? = nil
+end
+
+fn window(own: boolean) -> Tester
+  local session = Session()
+  session.settingUp = false
+  session.locked = false
+  local client = Client(5, "SMS Launcher", session.current, 800.0, 560.0, false)
+  client.pid = 50
+  client.ownFrame = own
+  Table.insert(session.clients, client)
+  session.focus(client)
+  -- The test's window first, with nothing in it; the display then; and
+  -- the window drawn in it last.
+  if Opened.t == nil then
+    Opened.t = Tester(Swap(), width: 1000, height: 700)
+    startDisplay()
+  end
+  Opened.session = session
+  Opened.client = client
+  Opened.t!.pump(3)
+  return Opened.t!
+end
+
+class Swap extends View
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if el.data.scratch.client != Opened.client then
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    context.data().scratch.client = Opened.client
+    if Opened.client == nil then
+      return Spacer()
+    end
+    return FloatingWindow(Opened.client!, Opened.session!)
+  end
+end
+
+describe "A window whose app draws its whole frame" do
+  test "has no title bar and none of the window manager's buttons" do
+    local t = window(true)
+    expect(Chrome.bar(Opened.client!)).toBe(0.0)
+    expect(t.has("Minimise")).toBeFalse()
+    expect(t.has("Close")).toBeFalse()
+  end
+
+  test "is one of a kind: any other window keeps its title bar and buttons" do
+    local t = window(false)
+    expect(Chrome.bar(Opened.client!) > 0.0).toBeTrue()
+    expect(t.has("Minimise")).toBeTrue()
+  end
+end

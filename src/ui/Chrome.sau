@@ -30,6 +30,9 @@ export class Chrome
   -- How high the window manager's own bar over `client` is: none once
   -- its app has been told it draws the strip.
   static fn bar(client: Client) -> float
+    if client.ownFrame then
+      return 0.0
+    end
     if client.barWanted > 0.0 and String.starts(client.barTold, "on ") then
       return 0.0
     end

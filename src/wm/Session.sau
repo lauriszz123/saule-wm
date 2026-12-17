@@ -4865,6 +4865,26 @@ export class Session
             end
           end
 
+        case WindowEventKind.OwnFrame then
+          local client = self.find(ev.id)
+          if client != nil and client!.ownFrame != ev.ownFrame then
+            client!.ownFrame = ev.ownFrame
+            changed = self.windows("frame")
+          end
+
+        -- The app's own buttons, where it draws its frame.
+        case WindowEventKind.Minimise then
+          local client = self.find(ev.id)
+          if client != nil then
+            self.minimise(client!)
+          end
+
+        case WindowEventKind.Zoom then
+          local client = self.find(ev.id)
+          if client != nil then
+            self.toggleZoom(client!)
+          end
+
         case WindowEventKind.Move then
           local client = self.find(ev.id)
           if client != nil and client!.floating and not client!.fullscreen then

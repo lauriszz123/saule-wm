@@ -140,6 +140,10 @@ export class Client
   -- manager draws only the window's buttons over it, where the theme has
   -- it so (the ui's `Chrome`). 0 for a title bar of the window manager's.
   barWanted: float = 0.0
+  -- Its app draws the window's whole frame, its own buttons among it (a
+  -- Linux app with its own title bar, which it can't be told to leave to
+  -- the window manager): no title bar and no buttons over it.
+  ownFrame: boolean = false
 
   -- What its app was last told of that strip (`Chrome.sync`), "" before.
   barTold: string = ""
