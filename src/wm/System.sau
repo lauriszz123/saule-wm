@@ -17,7 +17,7 @@
 -- asking does nothing. `SAULE_SYSTEM=folder` names another, for working
 -- on the bar with files written by hand.
 
-from shine import Window
+from shine import Mouse, Window
 from Machine import Machine
 from Launcher import Launcher
 from Flight import Flight
@@ -139,7 +139,7 @@ export class System
   -- screen) or "laptop".
   static form: string = "laptop"
   -- What the machine itself is: "tablet" or "computer". A tablet with a
-  -- mouse plugged in is used as a laptop, its windows pointed at, and is
+  -- mouse and a keyboard plugged in is used as a laptop, its windows pointed at, and is
   -- still a tablet: its buttons, its lock and its touch keyboard stay a
   -- tablet's.
   static device: string = "computer"
@@ -433,11 +433,15 @@ export class System
         System.form = "laptop"
       end
       System.pluggedKeyboard = System.value(form, "plugged-keyboard") == "yes"
-      -- A tablet small enough to be held in one hand, worked by touch
-      -- alone, is a phone: its screen's shorter side under 500 points.
-      if System.form == "tablet" and System.askedForm == nil and not System.pluggedKeyboard and System.shortSide() > 0.0 and System.shortSide() < 500.0 then
+      -- A tablet small enough to be held in one hand is a phone: its
+      -- screen's shorter side under 500 points. One thing plugged in, a
+      -- keyboard or a mouse, is an accessory, and leaves it one.
+      if System.form == "tablet" and System.askedForm == nil and System.shortSide() > 0.0 and System.shortSide() < 500.0 then
         System.form = "phone"
       end
+      -- A screen to be touched: the pointer of a mouse or a controller's
+      -- touchpad is a round spot on it, not an arrow.
+      Mouse.setRound(System.touchForm())
       -- Older saule-system said no device: the form was it.
       local device = System.value(form, "device")
       System.touch = System.value(form, "touch") != "no"

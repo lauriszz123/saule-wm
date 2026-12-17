@@ -130,6 +130,8 @@ export class Preferences
       -- says `tapAndDrag` had it on only because it was on then.
       "tapToDrag = " .. tostring(options.tapAndDrag),
       "trackpadInertia = " .. tostring(options.trackpadInertia),
+      "controllerTouchpad = " .. tostring(options.controllerTouchpad),
+      "controllerTouchpadSpeed = " .. tostring(options.controllerTouchpadSpeed),
       "dimAfter = " .. tostring(options.dimAfter),
       "lockAfter = " .. tostring(options.lockAfter),
       "dimTo = " .. tostring(options.dimTo),
@@ -272,6 +274,10 @@ export class Preferences
         options.tapAndDrag = value == "true"
       case "trackpadInertia" then
         options.trackpadInertia = value == "true"
+      case "controllerTouchpad" then
+        options.controllerTouchpad = value == "true"
+      case "controllerTouchpadSpeed" then
+        options.controllerTouchpadSpeed = (value as float?) ?? options.controllerTouchpadSpeed
       case "dimAfter" then
         options.dimAfter = Math.max((value as integer?) ?? 120, 0)
       case "lockAfter" then

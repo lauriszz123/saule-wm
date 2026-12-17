@@ -171,6 +171,8 @@ export class SettingsService implements WmSettings
     options.tapToClick = Pointer.tapToClick
     options.tapAndDrag = Pointer.tapAndDrag
     options.trackpadInertia = Pointer.inertia
+    options.controllerTouchpad = Pointer.controllerPad
+    options.controllerTouchpadSpeed = Pointer.controllerPadSpeed
     options.dimAfter = self.session.dimAfter
     options.lockAfter = self.session.lockAfter
     options.dimTo = self.session.dimTo
@@ -351,6 +353,7 @@ export class SettingsService implements WmSettings
       options.tapAndDrag,
       options.trackpadInertia
     )
+    Pointer.configureController(options.controllerTouchpad, options.controllerTouchpadSpeed)
     Layouts.configure(options.keyboardLayouts)
     self.session.dimAfter = Math.max(options.dimAfter, 0)
     self.session.lockAfter = Math.max(options.lockAfter, 0)

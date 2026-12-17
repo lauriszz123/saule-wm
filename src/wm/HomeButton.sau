@@ -1,0 +1,70 @@
+-- The middle button of a game controller on a tablet or a phone (the PS
+-- button, Xbox's, HOME): pressed, it goes to the Home Screen, and held it
+-- opens the app switcher, as an iPad's Home button did. It is the way out
+-- of a game that fills the screen without putting the controller down.
+--
+-- On a computer it does nothing here. Shine hears it apart from the rest
+-- of the controller (the key "controllerhome"), whatever game reads it.
+
+import shine
+from uikit import Repaint
+from Flight import Flight
+from Session import Session
+
+export class HomeButton
+  static key: string = "controllerhome"
+  -- Held this long, in seconds, it is a hold.
+  static hold: float = 0.5
+
+  -- When it went down, while it is held: -1 when it is up, or a hold has
+  -- done what it does.
+  static local downAt: float = -1.0
+
+  static local fn heard(session: Session) -> boolean
+    return session.tablet() and not session.locked and not session.settingUp and session.confirming == ""
+  end
+
+  static fn down(session: Session) -> nil
+    if not HomeButton.heard(session) then
+      return
+    end
+    HomeButton.downAt = Os.clock()
+    -- Held, it says nothing more: looked at again when it is a hold.
+    Repaint.requestMarkedAt(Timer.getTime() + HomeButton.hold)
+  end
+
+  -- Each frame: held long enough, the app switcher, where an app is open.
+  static fn due(session: Session) -> nil
+    if HomeButton.downAt < 0.0 then
+      return
+    end
+    local held = Os.clock() - HomeButton.downAt
+    if held < HomeButton.hold then
+      Repaint.requestMarkedAt(Timer.getTime() + HomeButton.hold - held)
+      return
+    end
+    HomeButton.downAt = -1.0
+    if HomeButton.heard(session) and not session.switcherOpen and #session.windowsInUse() > 0 then
+      Flight.note("gesture", "controller's home button held → switcher")
+      session.openSwitcher()
+    end
+  end
+
+  static fn up(session: Session) -> nil
+    if HomeButton.downAt < 0.0 then
+      return
+    end
+    HomeButton.downAt = -1.0
+    if not HomeButton.heard(session) then
+      return
+    end
+    Flight.note("gesture", "controller's home button → home")
+    if session.switcherOpen then
+      session.closeSwitcherHome()
+    elseif session.home then
+      session.goHome()
+    else
+      session.goHomeZooming()
+    end
+  end
+end

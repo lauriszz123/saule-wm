@@ -103,6 +103,11 @@ export class WmOptions
   tapAndDrag: boolean = false
   trackpadInertia: boolean = true
 
+  -- Whether the touchpad of a game controller moves the pointer, and how
+  -- far for a finger's movement.
+  controllerTouchpad: boolean = true
+  controllerTouchpadSpeed: float = 1.0
+
   -- Left alone: after how many seconds without a key or the pointer the
   -- screen dims, and after how many it locks (where there is a password
   -- to unlock it with). 0 is never.

@@ -161,7 +161,7 @@ export class MachineInfo
 
   -- What the computer is used as now: "tablet" (touched, its apps
   -- filling the screen) or "laptop" (a pointer, windows). A tablet is
-  -- used as a laptop while a mouse or touchpad is plugged in.
+  -- used as a laptop while a mouse and a keyboard are both plugged in.
   form: string = "laptop"
   -- What the machine itself is: "tablet" or "computer", whatever it is
   -- used as. A tablet's buttons and Auto-Lock stay a tablet's.

@@ -237,6 +237,7 @@ export class AppSwitcher extends View
   fn tick(el: Element, dt: float) -> nil
     local session = self.session
     if not session.tablet() then
+      AppSwitcher.withDock = false
       return
     end
     local k = Math.min(Math.min(dt, AppSwitcher.step) * MotionPrefs.rate(Durations.base), 1.0)
@@ -302,12 +303,17 @@ export class AppSwitcher extends View
       end
     end
     local scratch = el.data.scratch
+    AppSwitcher.opened = session.switcherFrom != 0 and not session.switcherHomeward
     if not session.switcherShown() then
-      if AppSwitcher.structure(session) != ((scratch.built as string?) ?? "") then
-        el.markNeedsBuild()
-      end
+      AppSwitcher.withDock = false
+      self.prepare(el, dt)
       return
     end
+    -- Newly come: the Dock in it as the Dock is now.
+    if not AppSwitcher.withDock and Dock.stamp(session) != ((scratch.dock as string?) ?? "") then
+      el.markNeedsBuild()
+    end
+    AppSwitcher.withDock = true
 
     local p = AppSwitcher.plan(session)
     -- Newly come: scrolled to the newest.
@@ -377,6 +383,7 @@ export class AppSwitcher extends View
     end
     scratch.shownX = shownX
     scratch.shownY = shownY
+    session.switcherFresh = false
 
     -- Where each card is this frame. What moves is only read from here:
     -- the switcher is built again only for other cards, or other names
@@ -387,18 +394,53 @@ export class AppSwitcher extends View
     end
   end
 
-  -- What the switcher is built from, as against where things are in it:
-  -- whether it is there, the cards and what is on them, the app it was
-  -- opened from, and whether it is going home.
-  static fn structure(session: Session) -> string
-    if not session.switcherShown() then
-      return "none"
+  -- Away, it is kept built, hidden (`Motion.still`), so that it is there
+  -- the moment a finger pulls it up: building its cards and its Dock then
+  -- took the Iconia 34 to 74 ms, the first frame of the motion lost. Made
+  -- ready a moment after the apps open changed, and not while an app
+  -- zooms.
+  local fn prepare(el: Element, dt: float) -> nil
+    local session = self.session
+    local scratch = el.data.scratch
+    local waited = ((scratch.waited as float?) ?? 0.0) + dt
+    scratch.waited = waited
+    if waited < AppSwitcher.ahead or session.zooming() then
+      return
     end
+    scratch.waited = 0.0
+    if AppSwitcher.structure(session) != ((scratch.built as string?) ?? "") or Dock.stamp(session) != ((scratch.dock as string?) ?? "") then
+      scratch.ready = true
+      el.markNeedsBuild()
+    end
+  end
+
+  -- How often, away, it looks whether it is as it would be shown
+  -- (seconds).
+  static ahead: float = 0.6
+
+  -- Built again with the screen, away, it would be made anew for nothing
+  -- to see: it is made ready when the screen is quiet (`prepare`).
+  fn keepsBuilt(el: Element) -> boolean
+    return not AppSwitcher.withDock and not self.session.switcherShown()
+  end
+
+  -- Whether the card `id` is drawn over the others: the one a finger has
+  -- or let go of, else the app's it was opened from, which shrinks out
+  -- of the screen across them.
+  static fn foremost(session: Session, id: integer) -> boolean
+    if session.liftedCard != 0 then
+      return session.liftedCard == id
+    end
+    return session.switcherFrom == id
+  end
+
+  -- What the switcher is built from, as against where things are in it:
+  -- the cards and what is on them.
+  static fn structure(session: Session) -> string
     local parts: table<string> = {
-      tostring(session.switcherFrom),
-      tostring(session.switcherHomeward),
-      tostring(session.onHomeScreen()),
+      tostring(session.phone()),
       tostring(Wallpaper.blurs()),
+      Element.look,
     }
     for group in AppSwitcher.groups(session) do
       for client in group do
@@ -505,28 +547,77 @@ export class AppSwitcher extends View
     return places[id] ?? CardPlace()
   end
 
-  -- Whether what is built of the switcher has its Dock in it, drawn
-  -- where the home screen's is: the home screen's is not drawn then
-  -- (`Desktop`). Set as it is built, so that there is never a frame with
+  -- Whether the switcher is on the screen, its Dock drawn where the home
+  -- screen's is: the home screen's is not drawn then (`Desktop`). Set as
+  -- its tick has it come and go, so that there is never a frame with
   -- neither, or with both.
   static withDock: boolean = false
+  -- Whether it came out of an app, and is not on its way home: the
+  -- wallpaper is behind the cards at once. Taken in its tick, with where
+  -- the cards are.
+  static local opened: boolean = false
+
+  -- How far the frosted wallpaper has come in: over the home screen at
+  -- once (`frostIn`), shrinking out of an app as the app's card does.
+  static fn frosting(session: Session) -> float
+    if AppSwitcher.opened then
+      return session.switcherReveal
+    end
+    return AppSwitcher.early(session.switcherReveal)
+  end
+
+  -- Whether nothing of the screen under the switcher can be seen: it
+  -- came out of an app, over the wallpaper alone, or the frost is all
+  -- there. The app or the home screen is not drawn then (`Desktop`):
+  -- the wallpaper, the app, the wallpaper again, the frost and its shade
+  -- were each the whole screen, every frame, one of them to be seen.
+  static fn covers(session: Session) -> boolean
+    return AppSwitcher.withDock and session.tablet() and (AppSwitcher.opened or AppSwitcher.frosting(session) >= 1.0)
+  end
+
+  -- How dark the frost makes what is behind the cards; darker with no
+  -- blur to soften it, for the names on it.
+  static fn shade() -> float
+    if Wallpaper.blurs() then
+      return 0.22
+    end
+    return 0.5
+  end
+
+  -- How light the wallpaper is drawn, where the switcher covers the rest
+  -- of the screen: its shade worked into it, rather than laid over it as
+  -- a layer of its own. Below 0 under all of the frost: not drawn.
+  static fn light(session: Session) -> float
+    if not AppSwitcher.covers(session) then
+      return 1.0
+    end
+    local frost = AppSwitcher.frosting(session)
+    if frost >= 1.0 then
+      return -1.0
+    end
+    return 1.0 - AppSwitcher.shade() * frost
+  end
+
+  static fn frostLight(session: Session) -> float
+    if not AppSwitcher.covers(session) then
+      return 1.0
+    end
+    return 1.0 - AppSwitcher.shade() * Math.clamp(AppSwitcher.frosting(session), 0.0, 1.0)
+  end
 
   fn body(context: BuildContext) -> View
     local session = self.session
     local scratch = context.data().scratch
-    scratch.built = AppSwitcher.structure(session)
-    if not session.switcherShown() then
-      AppSwitcher.withDock = false
+    -- Nothing until it is wanted, or made ready.
+    if scratch.ready != true and not session.switcherShown() then
       return Spacer()
     end
-    AppSwitcher.withDock = true
+    scratch.ready = true
+    scratch.built = AppSwitcher.structure(session)
+    scratch.dock = Dock.stamp(session)
     local p = AppSwitcher.plan(session)
-    -- Newly come: scrolled to the newest.
-    if session.switcherFresh then
-      session.switcherScroll = p.most
-      session.switcherScrollTo = p.most
-    end
-    if scratch.places == nil then
+    -- Made ready, its cards are laid out where they will be.
+    if scratch.places == nil or not session.switcherShown() then
       scratch.places = AppSwitcher.places(session, p, {}, {})
     end
     local fill = fn(view: View) -> View
@@ -537,9 +628,8 @@ export class AppSwitcher extends View
     -- come. Shrinking out of an app, the wallpaper is there at once
     -- behind the app's card; going home, it fades as the home screen
     -- comes. All of it read as it is drawn (`Motion`): built once.
-    local opened = session.switcherFrom != 0 and not session.switcherHomeward
     local behind = fn() -> float
-      if opened then
+      if AppSwitcher.opened then
         return 1.0
       end
       return session.switcherReveal
@@ -547,30 +637,23 @@ export class AppSwitcher extends View
     -- The frosted wallpaper (kept, see `Wallpaper`) faded in over the
     -- wallpaper as it is: the blur growing, with none worked out in any
     -- frame.
-    local shade = 0.22
-    if not Wallpaper.blurs() then
-      -- No blur to soften what is behind: darker, for the names on it.
-      shade = 0.5
-    end
-    -- Over the home screen the blur comes in at once (`frostIn`).
     local frosting = fn() -> float
-      if opened then
-        return session.switcherReveal
-      end
-      return AppSwitcher.early(session.switcherReveal)
+      return AppSwitcher.frosting(session)
     end
-    -- The wallpaper as it is, under the frost while the app's card is
-    -- still on its way from filling the screen.
-    local clear = fn() -> float
-      if opened and session.switcherReveal < 1.0 then
-        return 1.0
+    -- Its shade, over the home screen still seen through it; worked into
+    -- the wallpaper where that is all there is behind (`light`).
+    local shading = fn() -> float
+      if AppSwitcher.covers(session) then
+        return 0.0
       end
-      return 0.0
+      return AppSwitcher.frosting(session)
+    end
+    local light = fn() -> float
+      return AppSwitcher.frostLight(session)
     end
     local backdrop = ZStack(children: {
-      fill(Motion(child: Wallpaper(child: Spacer()), opacity: clear)),
-      fill(Motion(child: Wallpaper(frosted: true, child: Spacer()), opacity: frosting)),
-      fill(Motion(child: Spacer().background(Palette.black(shade)), opacity: frosting)),
+      fill(Motion(child: Wallpaper(frosted: true, light: light, child: Spacer()), opacity: frosting)),
+      fill(Motion(child: Spacer().background(Palette.black(AppSwitcher.shade())), opacity: shading)),
     })
 
     -- A swipe across anywhere scrolls; a tap where there is no card goes
@@ -588,21 +671,7 @@ export class AppSwitcher extends View
       Positioned(left: 0.0, top: Palette.barHeight, right: 0.0, bottom: 0.0, child: pan),
     }
 
-    -- The app's own card over the others: it shrinks out of the app, and
-    -- back into it or into its icon, across where they are.
-    local ordered: table<Slot> = {}
-    local own: Slot? = nil
     for slot in p.slots do
-      if slot.id == session.switcherFrom then
-        own = slot
-      else
-        Table.insert(ordered, slot)
-      end
-    end
-    if own != nil then
-      Table.insert(ordered, own!)
-    end
-    for slot in ordered do
       local id = slot.id
       local at = fn() -> CardPlace
         return AppSwitcher.placeIn(scratch, id)
@@ -615,6 +684,9 @@ export class AppSwitcher extends View
           local c = at()
           return ZStackData(left: c.x, top: c.y - AppSwitcher.label, width: c.w, height: c.h + AppSwitcher.label)
         end,
+        front: fn() -> boolean
+          return AppSwitcher.foremost(session, id)
+        end,
         key: "card" .. tostring(id)
       ))
     end
@@ -623,7 +695,6 @@ export class AppSwitcher extends View
     -- already, where it is), as an iPad's: not faded. Faded, it was a
     -- layer of its own, drawn again every frame, and its glass blurred
     -- from inside the layer came out black on the Iconia's chip.
-    local home = session.onHomeScreen()
     -- (A phone's Dock is the home screen's only.)
     if not session.phone() then
     Table.insert(layers, Placed(
@@ -636,7 +707,7 @@ export class AppSwitcher extends View
         -- the home screen's.
         if AppSwitcher.homeAt > 0.0 then
           drop = AppSwitcher.homeDrop * Math.clamp(session.switcherReveal / AppSwitcher.homeAt, 0.0, 1.0)
-        elseif not home then
+        elseif not session.onHomeScreen() then
           drop = (1.0 - session.switcherReveal) * (Dock.height + HomeBar.height) * (1.0 - Math.clamp(session.switcherDockFrom, 0.0, 1.0))
         end
         AppSwitcher.dockDrop = drop
@@ -657,8 +728,12 @@ export class AppSwitcher extends View
       key: "switcherFoot"
     ))
 
-    session.switcherFresh = false
-    return ZStack(children: layers)
+    return Motion(child: ZStack(children: layers), opacity: fn() -> float
+      if AppSwitcher.withDock then
+        return 1.0
+      end
+      return 0.0
+    end, still: true, key: "switcher")
   end
 
   -- The strip along the foot: a swipe up from it, or a flick, closes the

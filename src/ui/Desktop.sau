@@ -5,7 +5,7 @@
 
 import shine
 from uikit import *
-from wm import Changed, Client, Direction, Flight, Keymap, Media, Node, Power, Rotation, Session, SessionEnd, Split, System, TouchInput, OnScreen
+from wm import Changed, Client, Direction, Flight, HomeButton, Keymap, Media, Node, Power, Rotation, Session, SessionEnd, Split, System, TouchInput, OnScreen
 from Palette import Palette
 from MenuKeys import MenuKeys
 from DockKeys import DockKeys
@@ -220,6 +220,7 @@ export class Desktop extends View
     self.session.dockDue()
     self.session.powerDue()
     self.session.volumeDue()
+    HomeButton.due(self.session)
     self.session.noticesDue()
     self.session.leavingDue()
     -- A picture of the screen waiting to be taken: drawn again until it
@@ -506,12 +507,12 @@ export class Desktop extends View
     elseif session.tablet() then
       screen = Desktop.tabletScreen(session, full)
     end
-    -- A tablet's screen hidden whole, under its lock screen or dark, is not
-    -- drawn: each frame of the screen going dark and lighting again drew
+    -- A tablet's screen hidden whole, under its lock screen, its app
+    -- switcher or dark, is not drawn: each frame of the screen going dark and lighting again drew
     -- the app and the glass over it under the lock screen, for nothing.
     if session.tablet() then
       screen = Motion(child: screen, opacity: fn() -> float
-        if Desktop.hidden(session) then
+        if Desktop.hidden(session) or AppSwitcher.covers(session) then
           return 0.0
         end
         return 1.0
@@ -637,6 +638,10 @@ export class Desktop extends View
     local all = ZStack(children: layers)
     -- A tablet's power button let go of: a press, or the end of a hold.
     local released = fn(e: KeyEvent) -> boolean
+      if e.key == HomeButton.key then
+        HomeButton.up(session)
+        return true
+      end
       if e.key == "power" and session.tabletDevice() then
         session.powerUp()
         return true
@@ -648,7 +653,9 @@ export class Desktop extends View
       return false
     end
     local desktop = KeyboardListener(onKeyDown: shortcuts, onKeyUp: released, child: all)
-    return Wallpaper(child: desktop)
+    return Wallpaper(child: desktop, light: fn() -> float
+      return AppSwitcher.light(session)
+    end)
   end
 
   -- The window manager's own keys, whichever window has focus. They are
@@ -882,6 +889,8 @@ export class Desktop extends View
       case "brightnessdown" then session.brightnessBy(-1)
       case "sleep" then session.sleep()
       case "printscreen" then session.screenshot()
+      -- A controller's middle button: home, or held the app switcher.
+      case "controllerhome" then HomeButton.down(session)
       -- What plays (or played last), played, paused or skipped; still the
       -- app's own key when nothing is playing.
       -- The keyboard's search key (a magnifier): Spotlight, as on a Mac.

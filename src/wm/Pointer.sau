@@ -73,6 +73,17 @@ export class Pointer
     Mouse.setTouchpadInertia(Pointer.inertia)
   end
 
+  -- A game controller's touchpad: whether it moves the pointer, and how
+  -- far.
+  static controllerPad: boolean = true
+  static controllerPadSpeed: float = 1.0
+
+  static fn configureController(on: boolean, speed: float) -> nil
+    Pointer.controllerPad = on
+    Pointer.controllerPadSpeed = Math.clamp(speed, 0.25, 3.0)
+    Mouse.setControllerTouchpad(Pointer.controllerPad, Pointer.controllerPadSpeed)
+  end
+
   -- Use these, from Settings. Speeds are kept to what makes a pointer
   -- usable at all.
   static fn configure(

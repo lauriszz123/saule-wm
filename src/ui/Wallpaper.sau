@@ -84,8 +84,13 @@ export class Wallpaper extends SingleChildView
     return false
   end
 
-  fn init(child: View? = nil, vignette: boolean = false, frosted: boolean = false, key: string? = nil)
+  -- How light it is drawn, read as it is: 1 as it is, darker towards 0,
+  -- and not at all below that (something over all of it).
+  light: (fn() -> float)?
+
+  fn init(child: View? = nil, vignette: boolean = false, frosted: boolean = false, light: (fn() -> float)? = nil, key: string? = nil)
     self.super(child, key)
+    self.light = light
     self.vignette = vignette
     self.frosted = frosted
   end
@@ -172,7 +177,16 @@ export class Wallpaper extends SingleChildView
 
     -- Shine tints an image with the current colour: white leaves it be.
     -- An animated wallpaper's image is small, and stretched to the screen.
-    Graphics.setColor(1.0, 1.0, 1.0)
+    local lit = 1.0
+    if self.light != nil then
+      local now: fn() -> float = self.light!
+      lit = now()
+    end
+    if lit < 0.0 then
+      el.paintChildren(x, y)
+      return
+    end
+    Graphics.setColor(lit, lit, lit)
     local iw = image.getWidth() as float
     local ih = image.getHeight() as float
     if iw == el.size.width and ih == el.size.height then

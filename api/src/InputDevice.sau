@@ -3,9 +3,10 @@
 -- and for a trackpad on a computer that has one.
 
 export class InputDevice
-  -- "keyboard", "mouse", "touchpad", "touchscreen" or "tablet" (a pointer
+  -- "keyboard", "mouse", "touchpad", "touchscreen", "tablet" (a pointer
   -- that says where it is and not how far it moved: a drawing tablet, or
-  -- a virtual machine's pointer).
+  -- a virtual machine's pointer), "controller" (a game controller) or
+  -- "controller-touchpad" (the touchpad a PlayStation one has).
   kind: string = ""
 
   -- Part of the computer, not plugged into it.
@@ -13,4 +14,9 @@ export class InputDevice
 
   -- As the device names itself: "AT Translated Set 2 keyboard".
   name: string = ""
+
+  -- A controller's battery: how full from 0 to 100 (-1 where it doesn't
+  -- say), and whether it is being charged.
+  battery: integer = -1
+  charging: boolean = false
 end

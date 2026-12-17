@@ -5,6 +5,7 @@
 
 import shine
 from "wmapi" import InputDevice
+from Peripherals import Peripherals
 
 export class Hardware
   -- How often Shine is asked again, in seconds: it looks for new devices
@@ -18,8 +19,27 @@ export class Hardware
     if clock - Hardware.readAt >= Hardware.readEvery then
       Hardware.readAt = clock
       Hardware.found = Hardware.read()
+      Hardware.charge(Hardware.found)
     end
     return Hardware.found
+  end
+
+  -- Each controller's battery, as the system says it (`Peripherals`), by
+  -- name; two of one name in the order they are.
+  static fn charge(found: table<InputDevice>) -> nil
+    local taken: table<integer, boolean> = {}
+    for device in found do
+      if device.kind == "controller" then
+        for i, known in Peripherals.connected do
+          if known.kind == "controller" and not (taken[i] ?? false) and (known.name == device.name or #found == 1) then
+            taken[i] = true
+            device.battery = known.battery
+            device.charging = known.charging
+            break
+          end
+        end
+      end
+    end
   end
 
   -- Each line is "kind<TAB>built-in|connected<TAB>name".

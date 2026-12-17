@@ -1,0 +1,79 @@
+import shine
+from uikit import *
+from wm import HomeButton, Session, System
+from ui.Desktop import Desktop
+from support.Tablet import Pad, app
+
+-- A controller's middle button on a tablet: home when pressed, the app
+-- switcher when held, as it goes down and comes up through the desktop's
+-- own keys.
+describe "A controller's home button" do
+  before do
+    Pad.fresh()
+    local session = Pad.session!
+    session.settingUp = false
+    session.locked = false
+  end
+
+  after do
+    Pad.done()
+  end
+
+  local press = fn() -> nil
+    Desktop.shortcut(Pad.session!, KeyEvent(KeyEventKind.Down, HomeButton.key))
+  end
+
+  test "pressed, it leaves the app for the Home Screen, a game filling it too" do
+    local session = Pad.session!
+    local game = app(session, 9, "Sonic Robo Blast 2")
+    game.fullscreen = true
+    session.home = false
+    session.focus(game)
+    Pad.t!.pump(3)
+    press()
+    Pad.t!.pump(2)
+    expect(session.home).toBeFalse()
+    HomeButton.up(session)
+    Pad.t!.wait(1.0)
+    expect(session.home).toBeTrue()
+    expect(session.switcherOpen).toBeFalse()
+  end
+
+  test "held, it opens the app switcher, and letting go leaves it open" do
+    local session = Pad.session!
+    session.home = false
+    session.focus(app(session, 9, "Files"))
+    Pad.t!.pump(3)
+    press()
+    Fake.advance(1)
+    Pad.t!.wait(0.2)
+    expect(session.switcherOpen).toBeTrue()
+    HomeButton.up(session)
+    Pad.t!.wait(0.5)
+    expect(session.switcherOpen).toBeTrue()
+    -- Pressed there, home.
+    press()
+    HomeButton.up(session)
+    Pad.t!.wait(1.0)
+    expect(session.switcherOpen).toBeFalse()
+    expect(session.home).toBeTrue()
+  end
+
+  test "does nothing while locked, nor on a computer" do
+    local session = Pad.session!
+    session.home = false
+    session.focus(app(session, 9, "Files"))
+    session.locked = true
+    press()
+    HomeButton.up(session)
+    expect(session.home).toBeFalse()
+    session.locked = false
+    System.askedForm = "laptop"
+    System.form = "laptop"
+    press()
+    HomeButton.up(session)
+    expect(session.home).toBeFalse()
+    System.askedForm = "tablet"
+    System.form = "tablet"
+  end
+end
