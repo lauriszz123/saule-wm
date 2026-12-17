@@ -576,10 +576,16 @@ export class Session
     if focused != nil and focused!.fullscreen and focused!.workspace == self.current and not focused!.minimised then
       return focused
     end
-    -- On a computer, another window with the keyboard is what is shown:
-    -- one filling the screen is not over it (it goes into the Dock,
-    -- `putAsideFull`). It hid the window the switcher had picked.
-    local another = not self.tablet() and focused != nil and focused!.workspace == self.current and not focused!.minimised
+    -- Another window with the keyboard is what is shown: one filling the
+    -- screen is not over it (on a computer it goes into the Dock,
+    -- `putAsideFull`). It hid the window the switcher had picked. On a
+    -- tablet, the app in front: a game left running stayed on the screen
+    -- over the app opened after it, without the keyboard.
+    local shown = focused
+    if self.tablet() then
+      shown = self.frontClient()
+    end
+    local another = shown != nil and shown!.workspace == self.current and not shown!.minimised and not shown!.leaving
     for client in self.clients do
       if not another and client.fullscreen and client.workspace == self.current and not client.minimised and not client.leaving then
         return client

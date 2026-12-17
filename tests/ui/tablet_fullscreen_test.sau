@@ -79,6 +79,22 @@ describe "A game filling a tablet's screen" do
     expect(session.switcherOpen).toBeTrue()
   end
 
+  -- Another app opened with the game still running: that app is shown,
+  -- and the game again once it is in front.
+  test "is not over another app opened while it runs" do
+    local session = Pad.session!
+    session.settingUp = false
+    session.locked = false
+    local client = game(session)
+    local other = app(session, 10, "Stremio")
+    session.focus(other)
+    Pad.t!.pump(3)
+    expect(session.fullscreenClient()!.id).toBe(other.id)
+    session.focus(client)
+    Pad.t!.pump(3)
+    expect(session.fullscreenClient()!.id).toBe(client.id)
+  end
+
   -- The keyboard button at the right of the home bar, once it is shown,
   -- brings the keyboard (or the game's pad) up over the game: taps on it
   -- did nothing.
