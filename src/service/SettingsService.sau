@@ -513,6 +513,7 @@ export class SettingsService implements WmSettings
     local w, h = Window.getSize()
     info.screenWidth = w
     info.screenHeight = h
+    info.screenScale = Display.scale()
     info.windows = #self.session.clients
     info.host = Keymap.host
     info.storage = Storage.summary()

@@ -57,6 +57,8 @@ export class SystemInfo
   -- The screen's resolution, in its own pixels.
   screenWidth: integer = 0
   screenHeight: integer = 0
+  -- How many of those pixels a point is: windows are sized in points.
+  screenScale: float = 1.0
 
   -- How many windows are open, on every workspace.
   windows: integer = 0
