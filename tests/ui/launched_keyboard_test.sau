@@ -6,8 +6,8 @@ from support.Display import startDisplay
 
 -- An app opened from the launcher with no other window open: its window
 -- has the keyboard once it is there, and the launcher's shortcut goes on
--- working. The launcher, going with its search field still holding the
--- keyboard, left the desktop out of what keys can reach.
+-- working. The launcher and Apps, going with their search field still
+-- holding the keyboard, left the desktop out of what keys can reach.
 
 class Screen
   static session: Session? = nil
@@ -89,5 +89,21 @@ describe "An app opened from the launcher" do
     for i = 1, 4 do
       launch()
     end
+  end
+
+  test "leaves it working after Apps has been open" do
+    local t = Screen.t!
+    local session = Screen.session!
+    for client in session.clients do
+      session.workspace().remove(client)
+    end
+    session.clients = {}
+    session.refresh()
+    session.showApps(true)
+    t.pump(60)
+    expect(Keyboard.hasTextInput()).toBeTrue()
+    session.showApps(false)
+    t.pump(60)
+    launch()
   end
 end
