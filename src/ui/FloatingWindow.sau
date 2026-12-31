@@ -500,11 +500,15 @@ class MoveArea extends View
         if inside then
           data.scratch.pressX = event.x
           data.scratch.pressY = event.y
+          -- To hear the pointer though it has left the window, as one
+          -- drawn up by its strip does at once.
+          data.pressed = true
         end
         return false
       case PointerKind.Up then
         data.scratch.pressX = nil
         data.scratch.pressY = nil
+        data.pressed = false
         self.client.moveAsked = false
         if data.dragging then
           data.dragging = false

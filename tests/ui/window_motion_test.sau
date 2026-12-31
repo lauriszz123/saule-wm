@@ -3,6 +3,7 @@ from uikit import *
 from wm import Session, Client, Direction, Ghost
 from support.Computer import Computer
 from ui.WindowMotion import WindowMotion
+from ui.ClientView import ClientView
 
 -- Every way a window changes, looked at a frame at a time: none may jump,
 -- each can be turned round on its way, and its app is told a new size
@@ -154,6 +155,45 @@ describe "A floating window" do
     expect(client.drawnX - x).toBe(90.0)
     expect(client.drawnY - y).toBe(56.0)
     Computer.letGo()
+  end
+
+  -- The strip is at the window's top: drawn up, the pointer is out of the
+  -- window before the app has said anything.
+  test "moved up by its app's own strip follows though the pointer has left it" do
+    local client = Computer.window(1, "Notes")
+    client.barWanted = 40.0
+    client.barTold = "on 40"
+    Computer.session!.refresh()
+    Computer.frames(3)
+    local y = client.drawnY
+    Headless.moveMouse(client.drawnX + 300.0, y + 14.0)
+    Computer.frames(1)
+    Headless.pressMouse(1)
+    Computer.frames(1)
+    Headless.moveMouse(client.drawnX + 300.0, y - 40.0)
+    Computer.frames(4)
+    client.moveAsked = true
+    Headless.moveMouse(client.drawnX + 300.0, y - 46.0)
+    Computer.frames(2)
+    expect(client.drawnY - y).toBe(-60.0)
+    Computer.letGo()
+  end
+
+  test "its app is told the pointer has left once the button is let go outside" do
+    local client = Computer.window(1, "Notes")
+    local x = client.drawnX
+    local y = client.drawnY + 200.0
+    Headless.moveMouse(x + 100.0, y)
+    Computer.frames(2)
+    Headless.pressMouse(1)
+    Computer.frames(1)
+    local before_ = ClientView.leaves
+    Headless.moveMouse(x - 60.0, y)
+    Computer.frames(3)
+    expect(ClientView.leaves).toBe(before_)
+    Headless.releaseMouse(1)
+    Computer.frames(3)
+    expect(ClientView.leaves).toBe(before_ + 1)
   end
 
   test "let go of over a place goes on from the speed of the hand" do

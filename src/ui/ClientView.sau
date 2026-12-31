@@ -13,6 +13,9 @@ from Frost import Frost
 export class ClientView extends View
   client: Client
 
+  -- How many times an app was told that the pointer left it, for the tests.
+  static leaves: integer = 0
+
   -- What clicking gives the keyboard to: the `Focus` around this view.
   node: FocusNode
 
@@ -462,10 +465,14 @@ export class ClientView extends View
           if self.follows and not self.focused then
             self.node.requestFocus()
           end
-        elseif data.hovered then
+        elseif data.hovered and not data.pressed then
+          ClientView.leaves = ClientView.leaves + 1
           Compositor.sendLeave(id)
         end
-        data.hovered = inside
+        -- Out of the window with the button held, it has not left: an app
+        -- told so took the pointer to be at its top left corner. It leaves
+        -- as the button is let go.
+        data.hovered = inside or data.pressed
         return false
 
       case PointerKind.Down then
@@ -497,6 +504,12 @@ export class ClientView extends View
           self.client.touchedAt = Os.clock()
         end
         Compositor.sendButton(id, event.button, false)
+        -- Let go outside the window: now the pointer has left it (`Move`).
+        if data.hovered and not inside then
+          data.hovered = false
+          ClientView.leaves = ClientView.leaves + 1
+          Compositor.sendLeave(id)
+        end
         return true
 
       case PointerKind.Scroll then
