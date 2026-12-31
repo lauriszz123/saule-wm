@@ -130,9 +130,7 @@ export class Computer
 
   -- The whole screen as it is now, a pixel in every 20 by 20.
   static fn look() -> table<integer>
-    local folder = (Os.getenv("SAULE_TEST_ROOT") ?? ".") .. "/tests/snapshots"
-    Os.mkdir(folder, true)
-    local path = folder .. "/.look.png"
+    local path = Os.tmpname() .. ".png"
     Graphics.captureScreenshot(path)
     local image = Graphics.loadImage(path)!
     Os.remove(path)

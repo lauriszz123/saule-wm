@@ -189,16 +189,21 @@ describe "A floating window" do
     expect(#session.ghosts).toBe(0)
   end
 
-  test "with motion reduced is in its place at once, fading in" do
+  -- It faded in there from nothing, and was gone from the screen for a
+  -- moment on a computer without a graphics chip.
+  test "with motion reduced is in its place at once, and never out of sight" do
     local session = Computer.session!
     local client = Computer.window(1, "Notes")
     MotionPrefs.reduced = true
     session.snap(client, "left")
     Computer.frames(1)
     expect(client.drawnW).toBe(client.goalW)
-    expect(Os.clock() - client.shownAt! < 0.1).toBeTrue()
-    Computer.wait(0.3)
+    local x = client.drawnX + 30.0
+    local y = client.drawnY + client.drawnH - 30.0
+    local first = Computer.light(x, y)
+    Computer.wait(0.5)
     expect(client.glide.going).toBeFalse()
+    expect(first).toBe(Computer.light(x, y))
   end
 
   test "at rest is not drawn again" do

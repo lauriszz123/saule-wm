@@ -348,10 +348,6 @@ export class WindowMotion extends View
       end
       client.handAt = -10.0
       WindowMotion.glideTo(client, x, y, w, h, now, sized, vx, vy)
-      -- Nothing changes size here: it fades in where it is now.
-      if not sized and reshaped and not client.held then
-        client.shownAt = now
-      end
     elseif client.held then
       -- Under the pointer: what is left of a glide goes on about it.
       WindowMotion.handed(client, x, y, now)
