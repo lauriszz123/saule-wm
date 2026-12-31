@@ -246,30 +246,15 @@ describe "The Dock's magnification" do
     expect(DockLens.at).toBe(0.0)
   end
 
-  test "is let go of on a computer that cannot keep up with it, until it is chosen again" do
+  test "stays on, however slowly the computer draws it" do
     local session = start()
     local x = middle(icons()[5]!)
-    local slowly = fn(seconds: float)
-      Headless.moveMouse(640.0, 300.0)
-      Computer.wait(1.0)
-      for i = 1, 40 do
-        Headless.moveMouse(x - 100.0 + (i as float) * 4.0, 760.0)
-        Headless.advance(seconds - Tester.frameTime)
-        Computer.frames(1)
-      end
+    for i = 1, 40 do
+      Headless.moveMouse(x - 100.0 + (i as float) * 4.0, 760.0)
+      Headless.advance(0.1)
+      Computer.frames(1)
     end
-    -- One slow frame on the way is no reason.
-    slowly(1.0 / 60.0)
-    Headless.advance(0.3)
-    Computer.frames(1)
-    slowly(1.0 / 60.0)
     expect(DockLens.on(session)).toBeTrue()
-    slowly(0.05)
-    expect(DockLens.on(session)).toBeFalse()
-    Computer.wait(0.5)
-    expect(icons()[5]![3]!).toBe(46.0)
-    DockLens.configure(false, 1.4)
-    DockLens.configure(true, 1.4)
-    expect(DockLens.on(session)).toBeTrue()
+    expect(icons()[5]![3]! > 46.0).toBeTrue()
   end
 end

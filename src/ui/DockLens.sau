@@ -15,7 +15,7 @@
 
 import shine
 from uikit import *
-from wm import Flight, Session
+from wm import Session
 
 export class DockLens
   -- As Settings sets it: on or not, and how large the icon under the
@@ -49,49 +49,13 @@ export class DockLens
   static drawing: boolean = false
   static scale: float = 1.0
 
-  -- This computer cannot keep up with it: found out as it moves
-  -- (`felt`), and so until the next start or the setting is changed. A
-  -- magnification that stutters is worse than none.
-  static slow: boolean = false
-  static local took: float = 0.0
-  static local frames: integer = 0
-
-  -- A frame of it took `dt`, one of several on end. Seen over a third of
-  -- a second or so: one slow frame says nothing.
-  static fn felt(dt: float) -> nil
-    if DockLens.frames == 0 then
-      DockLens.took = dt
-    end
-    DockLens.frames += 1
-    DockLens.took += (Math.min(dt, 0.1) - DockLens.took) * 0.15
-    -- Under 36 frames a second where the processor draws; under 24 on a
-    -- graphics chip, whose screen may show no more than 30.
-    local most = 0.042
-    if Graphics.getRenderer() == "" then
-      most = 0.028
-    end
-    if DockLens.frames >= 20 and DockLens.took > most then
-      DockLens.slow = true
-      Flight.note("dock", String.format("magnification off: %.0f ms a frame", DockLens.took * 1000.0))
-    end
-  end
-
-  -- It stands still: the next frames are counted afresh.
-  static fn rested() -> nil
-    DockLens.frames = 0
-  end
-
   -- Whether the Dock is magnified at all: with a pointer to do it, and
   -- not where motion is reduced.
   static fn on(session: Session) -> boolean
-    return DockLens.chosen and not DockLens.slow and not session.tablet() and not MotionPrefs.reduced
+    return DockLens.chosen and not session.tablet() and not MotionPrefs.reduced
   end
 
   static fn configure(on: boolean, most: float) -> nil
-    if on != DockLens.chosen or most != DockLens.most then
-      DockLens.slow = false
-      DockLens.rested()
-    end
     DockLens.chosen = on
     DockLens.most = Math.clamp(most, DockLens.least, DockLens.largest)
   end

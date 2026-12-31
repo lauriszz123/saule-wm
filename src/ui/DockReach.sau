@@ -32,7 +32,6 @@ export class DockReach extends View
   -- Dock somewhere else before it had gone: none, but for a moment then.
   static local slip: float = 0.0
   static local slipping: float = 0.0
-  static local moving: boolean = false
   -- The press held now began on the Dock.
   static local pressed: boolean = false
   static local wasHeld: boolean = false
@@ -109,15 +108,8 @@ export class DockReach extends View
     end
     local moved = DockLens.at != was or (DockLens.at > 0.0 and DockLens.middle != middle)
     if moved then
-      -- The first of them comes after a wait of any length.
-      if DockReach.moving then
-        DockLens.felt(dt)
-      end
       DockReach.widen(room!)
-    else
-      DockLens.rested()
     end
-    DockReach.moving = moved
     -- Something on an icon changed (a press, its dots): drawn where the
     -- icon is, not only where it would be.
     local picture = DockPicture.on!
