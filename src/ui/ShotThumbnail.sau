@@ -31,7 +31,7 @@ export class ShotThumbnail extends View
       Palette.round(8.0),
       border: Palette.launcherOutline
     )
-    local held = GestureArea(child: card, onTap: open)
+    local held = Pressable(card, onTap: open, radius: Palette.round(8.0))
     return VStack(alignment: StackAlignment.Trailing) do
       Spacer()
       held.padding(insets: EdgeInsets.only(right: 16.0))

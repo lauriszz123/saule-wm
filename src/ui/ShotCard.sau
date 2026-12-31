@@ -88,7 +88,10 @@ export class ShotCard extends View
       end
       scratch.dx = dx
     end
-    local moving = age < MotionPrefs.time(ShotCard.shrink) or going >= 0.0 or dx != 0.0 or not ((scratch.taken as boolean?) ?? false)
+    -- Pressed, it sinks a little, and is back once let go or swiped.
+    local press = pressMotion(scratch, held and ((scratch.moved as float?) ?? 0.0) < 8.0)
+    press.step(dt)
+    local moving = press.isRunning() or press.value > 0.0 or age < MotionPrefs.time(ShotCard.shrink) or going >= 0.0 or dx != 0.0 or not ((scratch.taken as boolean?) ?? false)
     if moving then
       Repaint.request("ShotCard")
     end
@@ -143,6 +146,13 @@ export class ShotCard extends View
     local ry = y + cy * eased
     local rw = w + (cw - w) * eased
     local rh = h + (ch - h) * eased
+    if not MotionPrefs.reduced then
+      local sunk = (1.0 - Presses.sunk(cw, ch)) * motionIn(scratch, "press", Durations.press).value
+      rx += rw * sunk / 2.0
+      ry += rh * sunk / 2.0
+      rw -= rw * sunk
+      rh -= rh * sunk
+    end
     local radius = 10.0 * Math.clamp(eased, 0.0, 1.0)
     local border = 3.0 * Math.clamp(eased, 0.0, 1.0)
 
@@ -185,6 +195,7 @@ export class ShotCard extends View
       scratch.startX = x - ((scratch.dx as float?) ?? 0.0)
       scratch.moved = 0.0
       Fling.begin(scratch, x, y)
+      Repaint.request("ShotCard")
       return true
     end
     if not held then

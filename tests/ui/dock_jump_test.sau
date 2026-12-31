@@ -1,0 +1,113 @@
+import shine
+from uikit import *
+from wm import Session
+from support.Computer import Computer
+from ui.DockJump import DockJump
+
+-- An icon jumping in the Dock as its app starts, and as it is pressed: up
+-- and down as a ball, and at the end down into its place without a knock.
+
+describe "An icon jumping in the Dock" do
+  local name = "Editor"
+
+  local start = fn() -> Session
+    local session = Computer.fresh()
+    Headless.moveMouse(640.0, 300.0)
+    Computer.apps({"Files", "Terminal", "Editor"})
+    return session
+  end
+
+  -- Each frame's height until it is down (or `most` frames).
+  local heights = fn(most: integer) -> table<float>
+    local out: table<float> = {}
+    for i = 1, most do
+      Computer.frames(1)
+      Table.insert(out, DockJump.bouncing[name] ?? 0.0)
+      if #out > 3 and DockJump.bouncing[name] == nil then
+        return out
+      end
+    end
+    return out
+  end
+
+  -- How far it goes in each of the last `count` frames before it is down.
+  local lastSteps = fn(all: table<float>, count: integer) -> table<float>
+    local out: table<float> = {}
+    for i = #all - count + 1, #all do
+      Table.insert(out, all[i - 1]! - all[i]!)
+    end
+    return out
+  end
+
+  local softly = fn(all: table<float>) -> nil
+    expect(all[#all]!).toBe(0.0)
+    local steps = lastSteps(all, 5)
+    -- Slower and slower, and next to nothing at the end.
+    for i = 2, #steps do
+      expect(steps[i]! <= steps[i - 1]! + 0.01).toBeTrue()
+    end
+    expect(steps[5]! < 0.5).toBeTrue()
+    expect(steps[4]! < 1.0).toBeTrue()
+  end
+
+  after do
+    MotionPrefs.reduced = false
+    Computer.done()
+  end
+
+  test "lands softly as its app has a window" do
+    local session = start()
+    session.starting["editor"] = Os.clock()
+    local up = heights(12)
+    expect(up[12]! > 10.0).toBeTrue()
+    -- The window there, on the way up: it lands from the top.
+    Table.removeKey(session.starting, "editor")
+    softly(heights(120))
+  end
+
+  test "and from a fall, after one small jump more" do
+    local session = start()
+    session.starting["editor"] = Os.clock()
+    -- Into the fall: one way up is 18 frames.
+    heights(26)
+    Table.removeKey(session.starting, "editor")
+    local all = heights(120)
+    local least = 100.0
+    local again = 0.0
+    for h in all do
+      least = Math.min(least, h)
+      if least < 4.0 then
+        again = Math.max(again, h)
+      end
+    end
+    expect(again > 4.0 and again < 12.0).toBeTrue()
+    softly(all)
+  end
+
+  test "goes on for as long as it starts" do
+    local session = start()
+    session.starting["editor"] = Os.clock()
+    local tops = 0
+    local all = heights(120)
+    for i = 2, #all - 1 do
+      if all[i]! > 15.0 and all[i]! >= all[i - 1]! and all[i]! > all[i + 1]! then
+        tops += 1
+      end
+    end
+    expect(#all).toBe(120)
+    expect(tops >= 3).toBeTrue()
+    Table.removeKey(session.starting, "editor")
+    Computer.wait(1.5)
+    expect(DockJump.bouncing[name] == nil).toBeTrue()
+  end
+
+  test "lands softly once pressed, and not at all with motion reduced" do
+    start()
+    DockJump.once(name)
+    softly(heights(120))
+    MotionPrefs.reduced = true
+    DockJump.once(name)
+    Computer.frames(3)
+    expect(DockJump.bouncing[name] == nil).toBeTrue()
+  end
+end

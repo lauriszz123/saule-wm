@@ -1,0 +1,292 @@
+-- The Dock's magnification, as a Mac's: icons near the pointer grow, the
+-- nearer the more, and those either side make room.
+--
+-- It is worked out as a lens lying along the Dock, centred on the
+-- pointer. What the lens covers is stretched, most in its middle, and
+-- what is past its ends is pushed outward by as much. The point under the
+-- pointer is where it would be without it, whichever icon that is: so the
+-- icons' own boxes, laid out as if there were no lens, still say what is
+-- under the pointer, and nothing is laid out or built as it moves. The
+-- Dock's glass is as much wider as the two ends are pushed, the same all
+-- along the Dock, less near its ends.
+--
+-- `DockReach` moves the lens and draws the icons under it; `DockSlot` and
+-- `DockFace` ask here where and how large each is.
+
+import shine
+from uikit import *
+from wm import Flight, Session
+
+export class DockLens
+  -- As Settings sets it: on or not, and how large the icon under the
+  -- pointer is, against its own size.
+  static chosen: boolean = true
+  static most: float = 1.4
+  static const least: float = 1.1
+  static const largest: float = 2.0
+
+  -- How far the lens reaches each way, in icons and the room between.
+  static const reach: float = 2.5
+
+  -- How strong it is, 0 (not there) to 1, and the middle of it.
+  static at: float = 0.0
+  static middle: float = 0.0
+  -- The pointer is on the Dock, or on an icon grown out of it.
+  static over: boolean = false
+
+  -- The Dock at rest, on the screen: the glass from side to side, its
+  -- top and its foot, the icons' top, and their size (`DockReach`).
+  static left: float = 0.0
+  static right: float = 0.0
+  static top: float = 0.0
+  static foot: float = 0.0
+  static icons: float = 0.0
+  static size: float = 46.0
+  static wide: float = 0.0
+
+  -- The icons are being drawn under it (`DockReach`), and how much larger
+  -- the one being drawn is.
+  static drawing: boolean = false
+  static scale: float = 1.0
+
+  -- This computer cannot keep up with it: found out as it moves
+  -- (`felt`), and so until the next start or the setting is changed. A
+  -- magnification that stutters is worse than none.
+  static slow: boolean = false
+  static local took: float = 0.0
+  static local frames: integer = 0
+
+  -- A frame of it took `dt`, one of several on end. Seen over a third of
+  -- a second or so: one slow frame says nothing.
+  static fn felt(dt: float) -> nil
+    if DockLens.frames == 0 then
+      DockLens.took = dt
+    end
+    DockLens.frames += 1
+    DockLens.took += (Math.min(dt, 0.1) - DockLens.took) * 0.15
+    -- Under 36 frames a second where the processor draws; under 24 on a
+    -- graphics chip, whose screen may show no more than 30.
+    local most = 0.042
+    if Graphics.getRenderer() == "" then
+      most = 0.028
+    end
+    if DockLens.frames >= 20 and DockLens.took > most then
+      DockLens.slow = true
+      Flight.note("dock", String.format("magnification off: %.0f ms a frame", DockLens.took * 1000.0))
+    end
+  end
+
+  -- It stands still: the next frames are counted afresh.
+  static fn rested() -> nil
+    DockLens.frames = 0
+  end
+
+  -- Whether the Dock is magnified at all: with a pointer to do it, and
+  -- not where motion is reduced.
+  static fn on(session: Session) -> boolean
+    return DockLens.chosen and not DockLens.slow and not session.tablet() and not MotionPrefs.reduced
+  end
+
+  static fn configure(on: boolean, most: float) -> nil
+    if on != DockLens.chosen or most != DockLens.most then
+      DockLens.slow = false
+      DockLens.rested()
+    end
+    DockLens.chosen = on
+    DockLens.most = Math.clamp(most, DockLens.least, DockLens.largest)
+  end
+
+  static fn half() -> float
+    return DockLens.reach * (DockLens.size + 8.0)
+  end
+
+  -- How much larger the middle of it makes things at its strongest: as
+  -- much as chosen, or less where the Dock has no room to widen on the
+  -- screen.
+  static fn gain() -> float
+    local room = Math.min(DockLens.left, DockLens.wide - DockLens.right) - 4.0
+    return Math.clamp(2.0 * room / DockLens.half(), 0.0, DockLens.most - 1.0)
+  end
+
+  -- How far to the right the lens, `strength` strong, moves what is at
+  -- `x`: the growth of all there is between it and the pointer.
+  static fn pushed(x: float, strength: float) -> float
+    local half = DockLens.half()
+    local u = Math.clamp(x - DockLens.middle, -half, half)
+    return DockLens.gain() * strength * (u / 2.0 + half / (2.0 * Math.pi) * Math.sin(Math.pi * u / half))
+  end
+
+  -- What is `width` wide with its middle at `x`: where its middle is
+  -- under the lens, and how much larger it is.
+  static fn under(x: float, width: float, strength: float) -> (float, float)
+    if strength <= 0.0 or width <= 0.0 then
+      return x, 1.0
+    end
+    local a = DockLens.pushed(x - width / 2.0, strength)
+    local b = DockLens.pushed(x + width / 2.0, strength)
+    return x + (a + b) / 2.0, 1.0 + (b - a) / width
+  end
+
+  -- An icon `s` square laid out at (`left`, `top`), as it is drawn: grown
+  -- up from its foot.
+  static fn box(left: float, top: float, s: float) -> table<float>
+    local x, k = DockLens.under(left + s / 2.0, s, DockLens.at)
+    return {x - s * k / 2.0, top + s - s * k, s * k}
+  end
+
+  -- Whether (`x`, `y`) is on the part standing over the others' tops of an
+  -- icon `s` square laid out from `left`.
+  static fn grownOver(left: float, s: float, x: float, y: float) -> boolean
+    if DockLens.at <= 0.0 or x < left - 4.0 or x >= left + s + 4.0 then
+      return false
+    end
+    return y < DockLens.icons and y >= DockLens.box(left, DockLens.icons, s)[2]!
+  end
+
+  -- The middle of the icon laid out about `x`, as it comes to be drawn:
+  -- where its menu opens.
+  static fn middleOf(x: float) -> float
+    if DockLens.at <= 0.0 then
+      return x
+    end
+    local moved, _ = DockLens.under(x, DockLens.size, 1.0)
+    return moved
+  end
+
+  -- How far over the Dock's strip, `strip` tall, the icon whose menu
+  -- opens about `x` stands (`middleOf`).
+  static fn above(x: float, strip: float) -> float
+    if DockLens.at <= 0.0 then
+      return 0.0
+    end
+    -- Back from where it is drawn to where it was laid out.
+    local laid = x
+    for i = 1, 12 do
+      laid -= (laid + DockLens.pushed(laid, 1.0) - x) / (1.0 + DockLens.gain())
+    end
+    local _x, k = DockLens.under(laid, DockLens.size, 1.0)
+    local grown = DockLens.icons + DockLens.size * (1.0 - k)
+    return Math.max(DockLens.foot + 5.0 - strip - grown, 0.0)
+  end
+end
+
+-- An icon under the lens: grown up from its foot, the dots under it left
+-- as they are.
+export class DockFace extends SingleChildView
+  fn init(child: View, key: string? = nil)
+    self.super(child, key)
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local k = DockLens.scale
+    if not DockLens.drawing or k == 1.0 then
+      el.paintChildren(x, y)
+      return
+    end
+    local cx = x + el.size.width / 2.0
+    local foot = y + el.size.height
+    Graphics.push()
+    Graphics.translate(cx, foot)
+    Graphics.scale(k, k)
+    Graphics.translate(-cx, -foot)
+    el.paintChildren(x, y)
+    Graphics.pop()
+  end
+end
+
+-- What is on the Dock's glass, with as much more room at each side as the
+-- lens pushes its ends (`ends`): the glass round it is as wide.
+export class DockRoom extends SingleChildView
+  -- The one on the screen.
+  static on: Element? = nil
+  static before: float = 0.0
+  static after: float = 0.0
+
+  fn init(child: View, key: string? = nil)
+    self.super(child, key)
+  end
+
+  fn mounting(el: Element) -> nil
+    DockRoom.on = el
+  end
+
+  fn unmounted(el: Element) -> nil
+    if DockRoom.on == el then
+      DockRoom.on = nil
+    end
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local child = el.childAt(1)
+    if child == nil then
+      return constraints.smallest()
+    end
+    local inner = child!.layout(constraints.loosen())
+    child!.offset = Offset(DockRoom.before, 0.0)
+    return Size(inner.width + DockRoom.before + DockRoom.after, inner.height)
+  end
+end
+
+-- The Dock's glass, in the middle of the screen but for its being wider
+-- at one side than at the other: what is on it does not move.
+export class DockPlace extends SingleChildView
+  fn init(child: View, key: string? = nil)
+    self.super(child, key)
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local child = el.childAt(1)
+    if child == nil then
+      return constraints.smallest()
+    end
+    local inner = child!.layout(constraints.loosen())
+    child!.offset = Offset((DockRoom.after - DockRoom.before) / 2.0, 0.0)
+    return inner
+  end
+end
+
+-- The Dock's icons kept as a picture (`LazyView`) while there is no lens
+-- over them; under it, drawn by `DockReach`, over the windows, and not in
+-- their place.
+export class DockPicture extends SingleChildView
+  static on: Element? = nil
+  local still: LazyView
+
+  fn init(child: View, bleed: float, key: string? = nil)
+    self.super(child, key)
+    local still: LazyView = LazyView(nil, bleed)
+    claimed(still)
+    self.still = still
+  end
+
+  fn keepsPicture() -> boolean
+    return true
+  end
+
+  fn staleWhenBuilt() -> boolean
+    return true
+  end
+
+  fn mounting(el: Element) -> nil
+    DockPicture.on = el
+  end
+
+  fn unmounted(el: Element) -> nil
+    if DockPicture.on == el then
+      DockPicture.on = nil
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    if DockLens.at <= 0.0 then
+      self.still.paint(el, x, y)
+      return
+    end
+    -- Out of date by the time it is shown again.
+    el.data.scratch.lazyCanvas = nil
+    if DockLens.drawing then
+      el.takeNeedsPaint()
+      el.paintChildren(x, y)
+    end
+  end
+end

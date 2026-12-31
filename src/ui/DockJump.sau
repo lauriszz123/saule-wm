@@ -1,0 +1,166 @@
+-- The Dock's icons jumping, as a Mac's do: once as one is pressed, and
+-- again and again while its app starts, until it has a window. How far up
+-- each is now is `bouncing`; `DockBounce` draws it there.
+--
+-- Up, it slows as a ball thrown; between two jumps it falls as one; the
+-- last way down it slows into its place instead, the ground met without a
+-- knock. An app whose window comes while its icon is falling has a last
+-- small jump to land from.
+--
+-- Kept by name, not by the icon, so that a Dock built again mid-jump (or
+-- hidden, and shown again) lands it.
+
+import shine
+from uikit import *
+
+export class DockJump
+  -- While an app starts: how high, as a share of the icon, and how long
+  -- on the way up (seconds). A press's one jump: lower, and quicker; and
+  -- one made again straight away (a double click), quicker still.
+  static high: float = 0.45
+  static up: float = 0.30
+  static hopHigh: float = 0.30
+  static hopUp: float = 0.17
+  static againHigh: float = 0.36
+  static againUp: float = 0.13
+  -- The last jump of a start, as a share of the others' height; and the
+  -- landing's length, against the way up.
+  static last: float = 0.35
+  static landing: float = 1.5
+
+  -- The apps jumping, by name: how far up each is now, in points.
+  static bouncing: table<string, float> = {}
+  static local jumps: table<string, Jump> = {}
+
+  -- The app called `name` pressed: its icon jumps once and comes back,
+  -- unless it is already jumping.
+  static fn once(name: string) -> nil
+    if DockJump.jumps[name] != nil or MotionPrefs.reduced then
+      return
+    end
+    DockJump.jumps[name] = Jump(DockJump.hopHigh, DockJump.hopUp)
+  end
+
+  -- Pressed again straight away (a double click): in the air, it comes
+  -- back down from where it is, quickly, and shoots up again, faster; on
+  -- the ground, it shoots straight up, faster.
+  static fn again(name: string) -> nil
+    if MotionPrefs.reduced then
+      return
+    end
+    local now: Jump? = DockJump.jumps[name]
+    if now == nil or now!.starts then
+      DockJump.jumps[name] = Jump(DockJump.againHigh, DockJump.againUp)
+      return
+    end
+    now!.drop()
+  end
+
+  -- Each frame, for every icon of `name` there is: whether its app is
+  -- `starting`, and the icon's size.
+  static fn follow(name: string, starting: boolean, size: float) -> nil
+    local jump: Jump? = DockJump.jumps[name]
+    if jump == nil then
+      if not starting then
+        Table.removeKey(DockJump.bouncing, name)
+        return
+      end
+      jump = Jump(DockJump.high, DockJump.up)
+      DockJump.jumps[name] = jump!
+    end
+    jump!.starts = starting
+    local at = jump!.at(Os.clock())
+    if at == nil then
+      DockJump.land(name)
+    else
+      DockJump.bouncing[name] = at! * size
+    end
+  end
+
+  -- `name`'s jump over: it is back in its place.
+  static fn land(name: string) -> nil
+    Table.removeKey(DockJump.jumps, name)
+    Table.removeKey(DockJump.bouncing, name)
+  end
+end
+
+-- One icon's jump, a way at a time.
+class Jump
+  -- Its app has no window yet: it goes on jumping.
+  starts: boolean = false
+  -- The way it is on: "up", "fall" (to jump again) or "land" (into its
+  -- place, slowing); since when, how long, and from or to how high, a
+  -- share of the icon.
+  local way: string = "up"
+  local since: float
+  local lasts: float
+  local high: float
+  -- What it jumps to after the fall it is on.
+  local nextHigh: float = 0.0
+  local nextUp: float = 0.0
+
+  fn init(high: float, up: float)
+    self.since = Os.clock()
+    self.high = high
+    self.lasts = up
+  end
+
+  -- Down from where it is, and up again.
+  fn drop() -> nil
+    local now = Os.clock()
+    local height = self.at(now) ?? 0.0
+    self.way = "fall"
+    self.since = now
+    self.high = height
+    self.lasts = 0.09 * Math.sqrt(height / DockJump.hopHigh)
+    self.nextHigh = DockJump.againHigh
+    self.nextUp = DockJump.againUp
+  end
+
+  -- How high it is at `now`, a share of the icon; nil once it is down.
+  fn at(now: float) -> float?
+    -- As many ways as a slow frame went through.
+    while now - self.since >= self.lasts do
+      if not self.goOn() then
+        return nil
+      end
+    end
+    local u = Math.clamp((now - self.since) / Math.max(self.lasts, 0.001), 0.0, 1.0)
+    if self.way == "up" then
+      return self.high * (1.0 - (1.0 - u) * (1.0 - u))
+    end
+    if self.way == "fall" then
+      return self.high * (1.0 - u * u)
+    end
+    -- Eased at both ends: it leaves its top as gently as it lands.
+    return self.high * (1.0 + Math.cos(Math.pi * u)) / 2.0
+  end
+
+  -- The way it is on done: on to the next; false once it has landed.
+  local fn goOn() -> boolean
+    self.since += self.lasts
+    if self.way == "up" then
+      if self.starts then
+        self.way = "fall"
+        self.nextHigh = DockJump.high
+        self.nextUp = DockJump.up
+      else
+        self.way = "land"
+        self.lasts = self.lasts * DockJump.landing
+      end
+      return true
+    end
+    if self.way == "land" then
+      return false
+    end
+    self.way = "up"
+    self.high = self.nextHigh
+    self.lasts = self.nextUp
+    -- Started while it fell from jumping for it: a last one, small.
+    if not self.starts and self.nextHigh == DockJump.high then
+      self.high = DockJump.high * DockJump.last
+      self.lasts = DockJump.up * Math.sqrt(DockJump.last)
+    end
+    return true
+  end
+end

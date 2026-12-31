@@ -33,8 +33,9 @@ from HomeTile import HomeTile
 from AppIcon import AppIcon
 from Fling import Fling
 from RemoveCross import RemoveCross
-from Dock import Dock
-from HomeBar import HomeBar
+from HomeChanges import HomeChanges, HomeGhosts
+from HomeCarried import Carried
+from PageStrip import PageStrip
 
 export class HomeGrid extends View
   session: Session
@@ -63,10 +64,6 @@ export class HomeGrid extends View
   static turn: float = 0.2
   static edgeWait: float = 0.6
   static edge: float = 36.0
-
-  -- What the finger is doing on the home screen, for `Carried`, drawn
-  -- over the Dock outside this view.
-  static finger: table<string, any> = {}
 
   fn init(session: Session, key: string? = nil)
     self.super(key)
@@ -106,7 +103,7 @@ export class HomeGrid extends View
     -- What the finger is doing, shared with the icons and the pages: on
     -- the element, which outlives this view.
     local finger = context.data().scratch
-    HomeGrid.finger = finger
+    Carried.finger = finger
     local columns = self.columns()
     local pages = session.homeLayout(HomeGrid.perPage)
     local count = #pages
@@ -114,6 +111,7 @@ export class HomeGrid extends View
     if ((finger.carried as string?) ?? "") != "" then
       count += 1
     end
+    HomeChanges.note(finger, pages, session.onHomeScreen() and not session.locked)
     session.homePage = Math.clamp(session.homePage, 1, count)
     finger.page = session.homePage
     finger.count = count
@@ -194,10 +192,17 @@ export class HomeGrid extends View
     end
     local grid = VStack(alignment: StackAlignment.Fill, spacing: HomeGrid.gap, children: rows)
     local inset = EdgeInsets(left: HomeGrid.side, top: HomeGrid.top, right: HomeGrid.side)
-    return VStack(alignment: StackAlignment.Fill) do
+    local shown = VStack(alignment: StackAlignment.Fill) do
       grid.padding(insets: inset)
       Spacer().expanded()
     end
+    -- Under them, those just taken off, fading away.
+    local gone = HomeGhosts(HomeChanges.gone(finger, number), columns, HomeGrid.icon, inset, HomeGrid.cell + HomeGrid.gap)
+    return ZStack(children: {
+      Spacer(),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: gone),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: shown),
+    })
   end
 
   -- An app's icon on its own, tapped to open it, as the search shows its
@@ -253,47 +258,6 @@ export class HomeGrid extends View
       end
     end
     return nil
-  end
-
-  -- Where among the apps kept in the Dock an icon carried to (`sx`, `sy`)
-  -- on the screen would go (from 1); 0 where that is not over the Dock,
-  -- or the app is kept there already. The Dock stands centred along the
-  -- foot over the home bar, its kept apps first, then those only open
-  -- after a line.
-  fn dockSlot(width: float, sx: float, sy: float, name: string) -> integer
-    local session = self.session
-    if not Dock.shown(session) or session.inDock(name) or not Session.dockable(name) then
-      return 0
-    end
-    local _, h = Window.getSize()
-    local high = (h as float) / Window.getScale()
-    local top = high - HomeBar.height - Dock.height
-    if sy < top - 12.0 then
-      return 0
-    end
-    local kept = 0
-    for program in session.dockPrograms() do
-      if session.inDock(String.lower(program.name)) then
-        kept += 1
-      end
-    end
-    local open = #Dock.recents(session)
-    local slot = Dock.iconNow(session) + 8.0
-    local wide = ((kept + open) as float) * slot - 8.0 + 24.0
-    if open > 0 and kept > 0 then
-      wide += 17.0
-    end
-    -- With the room already open, it is that much wider.
-    wide += slot * session.dockGap
-    local left = (width - wide) / 2.0 + 12.0
-    -- The Dock runs from the right where the language is written right to
-    -- left.
-    local along = sx
-    if Locale.rightToLeft() then
-      along = width - sx
-    end
-    local at = Math.floor((along - left) / slot + 0.5) + 1
-    return Math.clamp(at, 1, kept + 1)
   end
 
   -- The app at a place on the page shown, if there is one.
@@ -404,7 +368,7 @@ export class HomeGrid extends View
     if carried == "" then
       return
     end
-    local at = self.dockSlot(el.size.width, (finger.sx as float?) ?? 0.0, (finger.sy as float?) ?? 0.0, carried)
+    local at = Carried.dockSlot(self.session, el.size.width, (finger.sx as float?) ?? 0.0, (finger.sy as float?) ?? 0.0, carried)
     local offered = ""
     if at > 0 then
       offered = carried
@@ -545,8 +509,9 @@ export class HomeGrid extends View
         end
         if ((finger.carried as string?) ?? "") != "" then
           finger.carried = ""
-          -- Over the Dock: kept in it, where the room was made.
-          session.takeOffered()
+          -- Over the Dock: kept in it, where the room was made. Either
+          -- way it goes there from where the finger left it.
+          Carried.land(finger, session.takeOffered())
           el.markNeedsBuild()
           return true
         end
@@ -600,149 +565,5 @@ export class HomeGrid extends View
       case _ then
         return false
     end
-  end
-end
-
--- The pages side by side, the one shown on the screen: following a
--- finger across (`finger.dx`), and let go, gliding on to the page it
--- settles on (`finger.page`).
-class PageStrip extends View
-  pages: table<View>
-  finger: table<string, any>
-
-
-  -- What is in it stands where the screen says, in every language: not
-  -- mirrored where the language is written right to left.
-  fn mirrors() -> boolean
-    return false
-  end
-
-  fn init(pages: table<View>, finger: table<string, any>)
-    self.super(nil)
-    self.pages = pages
-    self.finger = finger
-  end
-
-  fn childViews() -> table<View>
-    return self.pages
-  end
-
-  fn layout(el: Element, constraints: Constraints) -> Size
-    local size = constraints.biggest()
-    for i = 1, el.childCount() do
-      local child: Element? = el.childAt(i)
-      if child != nil then
-        child!.layout(Constraints(size.width, size.width, size.height, size.height))
-        child!.offset = Offset(((i - 1) as float) * size.width, 0.0)
-      end
-    end
-    return size
-  end
-
-  fn ticks() -> boolean
-    return true
-  end
-
-  fn tick(el: Element, dt: float) -> nil
-    local finger = self.finger
-    local target = (((finger.page as integer?) ?? 1) - 1) as float
-    local pos = (finger.pos as float?) ?? target
-    local dx = (finger.dx as float?) ?? 0.0
-    if dx == 0.0 and pos != target then
-      local next = pos + (target - pos) * Math.min(dt * MotionPrefs.rate(Durations.track), 1.0)
-      if Math.abs(next - target) < 0.001 or MotionPrefs.reduced then
-        next = target
-      end
-      finger.pos = next
-    end
-    -- Slid across: drawn again where it is, the pages' pictures put down
-    -- further along over the wallpaper (nothing under them changed).
-    local shift = self.shift(el)
-    if shift != el.shiftX then
-      el.markMoved()
-    end
-  end
-
-  -- How far across the pages are drawn: whole pixels of the screen, so
-  -- that a page's picture lands on them as it would standing still.
-  fn shift(el: Element) -> float
-    local finger = self.finger
-    local target = (((finger.page as integer?) ?? 1) - 1) as float
-    local pos = (finger.pos as float?) ?? target
-    local along = -pos * el.size.width + ((finger.dx as float?) ?? 0.0)
-    return Motion.whole(along, Display.scale())
-  end
-
-  -- Only the pages in sight: the rest are not drawn, nor kept.
-  fn paint(el: Element, x: float, y: float) -> nil
-    local shift = self.shift(el)
-    local wide = el.size.width
-    el.shiftX = shift
-    for i = 1, el.childCount() do
-      local child: Element? = el.childAt(i)
-      if child != nil then
-        local left = child!.offset.dx + shift
-        if left < wide and left + child!.size.width > 0.0 then
-          child!.paint(x + shift, y)
-        end
-      end
-    end
-  end
-end
-
--- The icon being carried, drawn where the finger is, a little larger,
--- as if lifted.
-export class Carried extends View
-  icon: float
-
-  static lift: float = 1.12
-
-  -- Over the whole screen, from its top left corner: where the finger is
-  -- on the screen (`sx`, `sy`) is where it is drawn.
-  fn init(icon: float, key: string? = nil)
-    self.super(key)
-    self.icon = icon
-  end
-
-  fn body(context: BuildContext) -> View
-    local title = (HomeGrid.finger.carriedTitle as string?) ?? ""
-    if ((HomeGrid.finger.carried as string?) ?? "") == "" or title == "" then
-      return Spacer()
-    end
-    return ZStack(children: {
-      Spacer(),
-      Positioned(left: 0.0, top: 0.0, child: AppIcon(title).frame(width: self.icon, height: self.icon)),
-    })
-  end
-
-  fn ticks() -> boolean
-    return true
-  end
-
-  fn tick(el: Element, dt: float) -> nil
-    local carried = (HomeGrid.finger.carried as string?) ?? ""
-    -- Picked up or let go of: built again, with the icon or without.
-    if carried != ((el.data.scratch.built as string?) ?? "") then
-      el.data.scratch.built = carried
-      el.markNeedsBuild()
-    end
-    if carried != "" then
-      el.markNeedsPaint()
-    end
-  end
-
-  fn paint(el: Element, x: float, y: float) -> nil
-    if ((HomeGrid.finger.carried as string?) ?? "") == "" then
-      return
-    end
-    local fx = x + ((HomeGrid.finger.sx as float?) ?? 0.0)
-    local fy = y + ((HomeGrid.finger.sy as float?) ?? 0.0)
-    local k = Carried.lift
-    Graphics.push()
-    Graphics.translate(fx, fy)
-    Graphics.scale(k, k)
-    Graphics.translate(-x - self.icon / 2.0, -y - self.icon / 2.0)
-    el.paintChildren(x, y)
-    Graphics.pop()
   end
 end

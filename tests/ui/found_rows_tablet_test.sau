@@ -1,0 +1,58 @@
+import shine
+from uikit import *
+from support.Tablet import Pad
+
+-- What a tablet's search finds, as more is typed (`found_rows_test` has
+-- the desktop's).
+
+describe "A tablet's search results" do
+  test "slide to their new places, their card closing up with them" do
+    Pad.fresh()
+    local session = Pad.session!
+    local frames = fn(count: integer)
+      for i = 1, count do
+        Fake.advance(Tester.frameTime)
+        Pad.t!.pump()
+      end
+    end
+    session.settingUp = false
+    session.locked = false
+    local apps = Os.getenv("SAULE_APPS") ?? ""
+    local folder = Os.tmpname()
+    Os.remove(folder)
+    Os.mkdir(folder, true)
+    for name in {"quarto", "quasar"} do
+      Io.open(folder .. "/" .. name, IoMode.Write)!.close()
+    end
+    Os.setenv("SAULE_APPS", folder)
+    session.refresh()
+    local top = fn(name: string) -> float
+      -- The home screen's icon first, under the search.
+      local all = Pad.t!.findAll(name)
+      return all[#all]!.frame.y
+    end
+    frames(30)
+    session.openSearch()
+    frames(60)
+    session.typeSearch("qua")
+    frames(60)
+    local was = top("Quasar")
+    local to = top("Quarto")
+    expect(was > to + 40.0).toBeTrue()
+    session.typeSearch("s")
+    frames(2)
+    expect(top("Quasar") > to + 30.0).toBeTrue()
+    frames(4)
+    expect(top("Quasar") < was - 5.0 and top("Quasar") > to + 5.0).toBeTrue()
+    frames(45)
+    expect(Math.abs(top("Quasar") - to) < 1.6).toBeTrue()
+    session.closeSearch()
+    frames(40)
+    Pad.done()
+    for name in Os.list(folder) do
+      Os.remove(folder .. "/" .. name)
+    end
+    Os.remove(folder)
+    Os.setenv("SAULE_APPS", apps)
+  end
+end

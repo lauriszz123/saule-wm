@@ -89,14 +89,15 @@ export class NoticeStack extends View
       name = "Saule"
     end
 
-    local less = GestureArea(
-      child: Text("Show Less").font(TextRole.Title3.size()).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
+    local less = Pressable(
+      Text("Show Less").font(TextRole.Title3.size()).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0)),
       onTap: fn()
         opened.set("")
       end
     )
-    local clear = GestureArea(
-      child: Text("✕").font(14.0).foregroundStyle(Palette.text).centered().frame(width: 30.0, height: 30.0).background(Palette.tabletField, 15.0),
+    local clear = Pressable(
+      Text("✕").font(14.0).foregroundStyle(Palette.text).centered().frame(width: 30.0, height: 30.0).background(Palette.tabletField, 15.0),
+      radius: 15.0,
       onTap: fn()
         opened.set("")
         session.clearHistory(0, app)

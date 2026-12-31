@@ -1,0 +1,85 @@
+-- A key of the passcode's number pad: a round of frosted glass, the digit
+-- large and its letters small under it. It types as the finger lands,
+-- lights at once, and fades after the finger has gone, as an iPad's.
+
+import shine
+from uikit import *
+from wm import Session
+from Palette import Palette
+
+export class PadKey extends View
+  session: Session
+  digit: integer
+
+  static size: float = 76.0
+  -- The letters under each, from 1, as a phone's.
+  static letters: table<string> = {"", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"}
+
+  fn init(session: Session, digit: integer)
+    self.super("digit" .. tostring(digit))
+    self.session = session
+    self.digit = digit
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag = el.data.scratch
+    if stepMotions(el, {pressMotion(bag, bag.down == true)}, dt) then
+      el.markNeedsPaint()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local digit = tostring(self.digit)
+    local letters = PadKey.letters[self.digit] ?? ""
+    local size = PadKey.size
+    local bag = context.data().scratch
+    local lit = pressMotion(bag, bag.down == true)
+    local face = VStack(alignment: StackAlignment.Center, spacing: 0.0) do
+      Spacer().expanded()
+      Text(digit).font(32.0).foregroundStyle(Palette.text)
+      if letters != "" then
+        Text(letters).font(10.0).foregroundStyle(Palette.text)
+      end
+      Spacer().expanded()
+    end
+    local shade = fn() -> Color
+      return Palette.wash.lerp(Palette.white(0.5), lit.value)
+    end
+    return GestureArea(
+      child: LitGround(face.frame(width: size, height: size), shade, radius: size / 2.0),
+      onTapDown: fn()
+        session.typeDigit(digit)
+      end,
+      onPressing: fn(on: boolean)
+        bag.down = on
+        stirred(context)
+      end
+    )
+  end
+
+  -- Letters, Cancel and Delete: words in the pad's corners.
+  static fn word(title: string, act: Action) -> View
+    return Pressable(
+      Text(title).font(16.0).foregroundStyle(Palette.text).centered().frame(width: PadKey.size, height: PadKey.size),
+      onTap: act
+    )
+  end
+
+  -- OK, under the dots.
+  static fn ok(session: Session) -> View
+    return Pressable(
+      Text("OK").font(16.0).foregroundStyle(Palette.text)
+        .padding(insets: EdgeInsets.symmetric(horizontal: 26.0, vertical: 7.0))
+        .background(Palette.washFirm, radius: 17.0),
+      radius: 17.0,
+      onTap: fn()
+        session.submit(session.password)
+      end
+    )
+  end
+end

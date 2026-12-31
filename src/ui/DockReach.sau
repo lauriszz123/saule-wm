@@ -1,0 +1,440 @@
+-- What the Dock's magnification (`DockLens`) draws and hears past the
+-- Dock's own strip: over all of the screen, as an icon grown stands over
+-- the windows' foot. It moves the lens after the pointer, a frame at a
+-- time; draws the icons under it, and the name of the one the pointer is
+-- on over that one, going along with it; and gives a press on the part of
+-- an icon above the Dock to that icon.
+--
+-- Only the Dock and what stands over it is drawn again as the pointer
+-- moves. The glass is blurred again only as it widens: as the lens comes
+-- and goes, and near the Dock's ends.
+
+import shine
+from uikit import *
+from wm import Program, Session, WindowSpring
+from AppIcon import AppIcon
+from Dock import Dock
+from DockApp import DockApp
+from DockLens import DockLens, DockPicture, DockRoom
+from DockReveal import DockReveal
+from FrameStep import FrameStep
+
+export class DockReach extends View
+  session: Session
+
+  -- How long the lens takes to come; to go, less (`Durations.away`).
+  static swing: float = 0.34
+  -- How long the pointer rests on an icon for its name, the first time.
+  static delay: float = 0.15
+
+  static local speed: float = 0.0
+  -- How far the lens is from the pointer still, which came back to the
+  -- Dock somewhere else before it had gone: none, but for a moment then.
+  static local slip: float = 0.0
+  static local slipping: float = 0.0
+  static local moving: boolean = false
+  -- The press held now began on the Dock.
+  static local pressed: boolean = false
+  static local wasHeld: boolean = false
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  -- What is in it stands where the screen says, in every language.
+  fn mirrors() -> boolean
+    return false
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local child = el.childAt(1)
+    if child != nil then
+      child!.layout(constraints.loosen())
+      child!.offset = DockReach.nameAt(el, child!.size)
+    end
+    return constraints.biggest()
+  end
+
+  -- Something over the Dock has the pointer, or something else is being
+  -- done with it.
+  static fn busy(session: Session) -> boolean
+    return session.locked or session.settingUp or session.confirming != "" or session.launching or session.appsOpen
+      or session.missionControl or session.missionReveal > 0.0 or session.switching or session.shooting != ""
+      or session.dockDragging != "" or #session.carried > 0 or Mouse.isTouch()
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    local room = DockRoom.on
+    if room == nil or DockPicture.on == nil or Dock.sliding() or not DockLens.on(session) then
+      DockReach.rest(el)
+      return
+    end
+    DockReach.measure(el, room!)
+
+    local rawX, rawY = Mouse.getPos()
+    local x = Display.toLogical(rawX)
+    local y = Display.toLogical(rawY)
+    local menu = session.dockMenu != ""
+    if not menu then
+      DockReach.look(session, x, y)
+    end
+    local to = 0.0
+    if DockLens.over or (menu and DockLens.at > 0.0) then
+      to = 1.0
+    end
+
+    local step = FrameStep.of(dt)
+    local was = DockLens.at
+    local middle = DockLens.middle
+    if DockLens.over and not menu then
+      if DockReach.slip != 0.0 then
+        local pace = Math.max(MotionPrefs.pace, 0.01)
+        local slip, speed = WindowSpring.at(DockReach.slip, DockReach.slipping, step / pace, 0.3, 1.0)
+        DockReach.slip = slip
+        DockReach.slipping = speed
+        if Math.abs(slip) < 0.3 and Math.abs(speed) < 10.0 then
+          DockReach.slip = 0.0
+        end
+      end
+      DockLens.middle = x + DockReach.slip
+    end
+    if DockLens.at != to then
+      DockReach.ease(to, step)
+    end
+    local moved = DockLens.at != was or (DockLens.at > 0.0 and DockLens.middle != middle)
+    if moved then
+      -- The first of them comes after a wait of any length.
+      if DockReach.moving then
+        DockLens.felt(dt)
+      end
+      DockReach.widen(room!)
+    else
+      DockLens.rested()
+    end
+    DockReach.moving = moved
+    -- Something on an icon changed (a press, its dots): drawn where the
+    -- icon is, not only where it would be.
+    local picture = DockPicture.on!
+    if moved or (DockLens.at > 0.0 and picture.needsPaint()) then
+      DockReach.mark(el)
+    end
+    self.name(el, dt, menu)
+    if DockLens.at == 0.0 and to == 0.0 and el.data.scratch.named == nil then
+      el.rest()
+    end
+  end
+
+  -- No Dock to magnify, or it is not to be: at once.
+  static local fn rest(el: Element) -> nil
+    DockLens.over = false
+    DockReach.speed = 0.0
+    if DockLens.at > 0.0 then
+      DockLens.at = 0.0
+      DockReach.mark(el)
+      if DockRoom.on != nil then
+        DockReach.widen(DockRoom.on!)
+      end
+    end
+    if el.data.scratch.named != nil then
+      el.data.scratch.named = nil
+      el.data.scratch.shows = false
+      DockReach.renamed(el)
+    end
+  end
+
+  -- Where the Dock is, without the lens.
+  static local fn measure(el: Element, room: Element) -> nil
+    local corner = room.inWindow()
+    DockLens.left = corner.dx + DockRoom.before
+    DockLens.right = corner.dx + room.size.width - DockRoom.after
+    DockLens.top = corner.dy
+    DockLens.foot = corner.dy + room.size.height
+    DockLens.wide = el.size.width
+    DockLens.icons = corner.dy + Dock.inset
+  end
+
+  -- Whether the pointer, at (`x`, `y`), is on it: come onto the glass,
+  -- and then as far up as an icon grows.
+  static local fn look(session: Session, x: float, y: float) -> nil
+    local held = PointerEvent.primaryHeld
+    if held and not DockReach.wasHeld then
+      DockReach.pressed = DockLens.over
+    end
+    DockReach.wasHeld = held
+    local top = DockLens.top
+    if DockLens.over then
+      top = Math.min(top, DockLens.icons - DockLens.size * DockLens.gain() - 2.0)
+    end
+    local over = x >= DockLens.left and x < DockLens.right and y >= top
+    if DockReach.busy(session) or (held and not DockReach.pressed) then
+      over = false
+    end
+    if over and not DockLens.over then
+      DockReach.slip = 0.0
+      DockReach.slipping = 0.0
+      if DockLens.at > 0.0 then
+        DockReach.slip = DockLens.middle - x
+      end
+    end
+    DockLens.over = over
+  end
+
+  static local fn ease(to: float, step: float) -> nil
+    local swing = DockReach.swing
+    if to < DockLens.at then
+      swing = Durations.away(swing)
+    end
+    local away, speed = WindowSpring.at(DockLens.at - to, DockReach.speed, step / Math.max(MotionPrefs.pace, 0.01), swing, 1.0)
+    DockLens.at = Math.clamp(to + away, 0.0, 1.0)
+    DockReach.speed = speed
+    if Math.abs(DockLens.at - to) < 0.004 and Math.abs(speed) < 0.15 then
+      DockLens.at = to
+      DockReach.speed = 0.0
+    end
+  end
+
+  -- The glass as wide as the icons on it are now.
+  static local fn widen(room: Element) -> nil
+    local before = -DockLens.pushed(DockLens.left, DockLens.at)
+    local after = DockLens.pushed(DockLens.right, DockLens.at)
+    if DockLens.at > 0.0 and Math.abs(before - DockRoom.before) < 0.25 and Math.abs(after - DockRoom.after) < 0.25 then
+      return
+    end
+    local m = Element.paintMargin
+    local most = Math.max(before, DockRoom.before)
+    local far = Math.max(after, DockRoom.after)
+    room.markMovedWithin(
+      DockRoom.before - most - m,
+      -m,
+      room.size.width - DockRoom.after + far + m,
+      room.size.height + m,
+      false
+    )
+    DockRoom.before = before
+    DockRoom.after = after
+    room.markNeedsLayout()
+  end
+
+  -- All the icons can be drawn on, out of date.
+  static local fn mark(el: Element) -> nil
+    local far = DockLens.gain() * DockLens.half() / 2.0 + 4.0
+    el.markMovedWithin(
+      DockLens.left - far,
+      DockLens.icons - DockLens.size * DockLens.gain() - 6.0,
+      DockLens.right + far,
+      DockLens.foot + 2.0,
+      true
+    )
+  end
+
+  -- The app whose icon, as laid out, is at `x`, and the icon.
+  static fn appAt(session: Session, x: float) -> (Program?, Element?)
+    for program in session.dockPrograms() do
+      local icon = AppIcon.element("dock:" .. String.lower(program.name))
+      if icon != nil then
+        local left = icon!.inWindow().dx
+        if x >= left - 4.0 and x < left + icon!.size.width + 4.0 then
+          return program, icon
+        end
+      end
+    end
+    return nil, nil
+  end
+
+  -- The name of the app the pointer is on, over its icon: after a moment
+  -- the first time, and then at once from one to the next; gone while a
+  -- menu is open, and once one is pressed until the pointer is on another.
+  local fn name(el: Element, dt: float, menu: boolean) -> nil
+    local bag = el.data.scratch
+    local program: Program? = nil
+    local icon: Element? = nil
+    if DockLens.over then
+      program, icon = DockReach.appAt(self.session, DockLens.middle)
+    elseif bag.named == nil then
+      bag.on = ""
+      bag.waited = 0.0
+      bag.shows = false
+      return
+    end
+    local said = ""
+    if program != nil then
+      said = program!.name
+      bag.at = icon!.inWindow().dx + icon!.size.width / 2.0
+    end
+    if said != ((bag.on as string?) ?? "") then
+      bag.on = said
+      bag.quiet = false
+    end
+    if menu or PointerEvent.primaryHeld then
+      bag.quiet = true
+    end
+    local waited = ((bag.waited as float?) ?? 0.0) + dt
+    if said == "" then
+      waited = 0.0
+    end
+    bag.waited = waited
+    local shows = said != "" and bag.quiet != true and (waited >= DockReach.delay or bag.shows == true)
+    bag.shows = shows
+    if shows and said != ((bag.named as string?) ?? "") then
+      bag.named = said
+      DockReach.renamed(el)
+    end
+    local seen = motionOn(bag, "seen", shows, Durations.fast)
+    seen.step(FrameStep.of(dt))
+    DockReach.carry(el)
+    if not shows and seen.value == 0.0 and bag.named != nil then
+      bag.named = nil
+      DockReach.renamed(el)
+    end
+  end
+
+  -- Another name: that alone built anew, not this, which is as large as
+  -- the screen, and all of it would be drawn again.
+  static local fn renamed(el: Element) -> nil
+    local label = el.childAt(1)
+    if label != nil then
+      label!.markNeedsBuild()
+    end
+  end
+
+  -- Where the name is, `size` large, on the screen: over the middle of
+  -- its icon, clear of the glass, and of the icon once that stands out of
+  -- it.
+  static local fn nameAt(el: Element, size: Size) -> Offset
+    local x, k = DockLens.under((el.data.scratch.at as float?) ?? 0.0, DockLens.size, DockLens.at)
+    local top = DockLens.icons + DockLens.size * (1.0 - k)
+    local left = Math.clamp(x - size.width / 2.0, 8.0, Math.max(DockLens.wide - size.width - 8.0, 8.0))
+    local density = Display.scale()
+    return Offset(Motion.whole(left, density), Motion.whole(Math.min(DockLens.top, top) - 8.0 - size.height, density))
+  end
+
+  -- The name gone along with its icon: it is only drawn elsewhere.
+  static local fn carry(el: Element) -> nil
+    local label = el.childAt(1)
+    if label == nil or el.data.scratch.named == nil or el.data.scratch.on == "" then
+      return
+    end
+    local size = label!.size
+    local was = label!.offset
+    local now = DockReach.nameAt(el, size)
+    if was.dx == now.dx and was.dy == now.dy then
+      return
+    end
+    label!.offset = now
+    local m = 4.0
+    el.markMovedWithin(
+      Math.min(was.dx, now.dx) - m,
+      Math.min(was.dy, now.dy) - m,
+      Math.max(was.dx, now.dx) + size.width + m,
+      Math.max(was.dy, now.dy) + size.height + m,
+      false
+    )
+  end
+
+  fn body(context: BuildContext) -> View
+    return DockName(context.data().scratch)
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local picture = DockPicture.on
+    if DockLens.at > 0.0 and picture != nil and not picture!.unseen then
+      local corner = picture!.inWindow()
+      local clipped = PaintClip.active
+      local was = Graphics.getOpacity()
+      if Dock.autohide then
+        Graphics.setOpacity(was * DockReveal.eased())
+      end
+      DockLens.drawing = true
+      -- Each stands past its own box: none is left out for that.
+      PaintClip.active = false
+      picture!.paint(corner.dx - picture!.offset.dx, corner.dy - picture!.offset.dy)
+      PaintClip.active = clipped
+      DockLens.drawing = false
+      Graphics.setOpacity(was)
+    end
+    el.paintChildren(x, y)
+  end
+
+  -- A press on the part of an icon that stands over the Dock: that
+  -- icon's, as one lower down on it is, which is then told where the
+  -- pointer goes and that it is let go. (On the Dock again it hears both
+  -- itself as well: the same move twice moves nothing, and what is let go
+  -- already is not let go again.)
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local bag = el.data.scratch
+    if event.kind != PointerKind.Down then
+      local given = bag.given as Element?
+      if given != nil and (event.kind == PointerKind.Move or event.kind == PointerKind.Up) then
+        if event.kind == PointerKind.Up then
+          bag.given = nil
+        end
+        if given!.isMounted() then
+          DockReach.tell(given!, event)
+        end
+      end
+      return false
+    end
+    bag.given = nil
+    if DockLens.at <= 0.0 or not DockLens.over or y >= DockLens.icons then
+      return false
+    end
+    local _program, icon = DockReach.appAt(self.session, x)
+    if icon == nil then
+      return false
+    end
+    local corner = icon!.inWindow()
+    if not DockLens.grownOver(corner.dx, icon!.size.width, x, y) then
+      return false
+    end
+    local app: Element? = icon
+    while app != nil and not (app!.view is DockApp) do
+      app = app!.parent
+    end
+    if app == nil or not DockReach.tell(app!, event) then
+      return false
+    end
+    bag.given = app
+    return true
+  end
+
+  static local fn tell(app: Element, event: PointerEvent) -> boolean
+    local corner = app.inWindow()
+    return app.view.handleEvent(app, event, event.x - corner.dx, event.y - corner.dy, false)
+  end
+end
+
+-- The name over an icon (`named` in the table it is given), on the glass
+-- names are on.
+class DockName extends View
+  bag: table<string, any>
+
+  fn init(bag: table<string, any>)
+    self.super(nil)
+    self.bag = bag
+  end
+
+  fn body(context: BuildContext) -> View
+    local bag = self.bag
+    local named = (bag.named as string?) ?? ""
+    if named == "" then
+      return Spacer().frame(width: 0.0, height: 0.0)
+    end
+    local style = TextStyle(color: Colors.white, size: TextRole.Callout.size())
+    local label = Backdrop(
+      blur: Glass.labelBlur,
+      tint: Glass.label,
+      radius: Radius.xs(),
+      saturation: Glass.labelSaturation,
+      child: Text(named, style: style).padding(insets: EdgeInsets.symmetric(horizontal: Space.s2, vertical: Space.s1))
+    )
+    return Motion(child: label, opacity: fn() -> float
+      return motionIn(bag, "seen", Durations.fast).value
+    end)
+  end
+end

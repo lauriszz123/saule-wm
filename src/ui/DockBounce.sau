@@ -1,11 +1,11 @@
 -- The Dock's icons bouncing while their apps start, as a Mac's do: drawn
 -- here, over the windows, at the place each was last drawn in the Dock
--- (`AppIcon.at`), as high up as `DockApp.bouncing` says.
+-- (`AppIcon.at`), as high up as `DockJump.bouncing` says.
 
 import shine
 from uikit import *
 from AppIcon import AppIcon
-from DockApp import DockApp
+from DockJump import DockJump
 
 export class DockBounce extends View
   fn init(key: string? = nil)
@@ -19,8 +19,8 @@ export class DockBounce extends View
   fn tick(el: Element, dt: float) -> nil
     -- (A name taken out of the table may still be in it, as nil.)
     local any = false
-    for name, _up in DockApp.bouncing do
-      local up: float? = DockApp.bouncing[name]
+    for name, _up in DockJump.bouncing do
+      local up: float? = DockJump.bouncing[name]
       if up != nil then
         any = true
         break
@@ -39,8 +39,8 @@ export class DockBounce extends View
   end
 
   fn paint(el: Element, x: float, y: float) -> nil
-    for name, _up in DockApp.bouncing do
-      local up: float? = DockApp.bouncing[name]
+    for name, _up in DockJump.bouncing do
+      local up: float? = DockJump.bouncing[name]
       local place: table<float>? = AppIcon.at("dock:" .. String.lower(name))
       if up != nil and place != nil then
         AppIcon.shadow(place![1], place![2] - up!, place![3])

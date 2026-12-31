@@ -1,0 +1,60 @@
+from "wmapi" import WmOptions
+from service.Preferences import Preferences
+from service.SettingsService import SettingsService
+from ui.DockLens import DockLens
+from support.Computer import Computer
+
+-- The settings of the Dock's magnification are kept in the window
+-- manager's file, and a file from before they were there has it on.
+
+describe "The settings of the Dock's magnification" do
+  local home = Os.getenv("XDG_CONFIG_HOME") ?? ""
+  local folder = ""
+
+  before do
+    folder = Os.tmpname()
+    Os.remove(folder)
+    Os.mkdir(folder .. "/saule", true)
+    Os.setenv("XDG_CONFIG_HOME", folder)
+  end
+
+  after do
+    Os.remove(folder .. "/saule/wm.conf")
+    Os.setenv("XDG_CONFIG_HOME", home)
+    DockLens.configure(true, 1.4)
+  end
+
+  test "are kept and read back" do
+    local options = WmOptions()
+    options.dockMagnify = false
+    options.dockMagnified = 1.7
+    Preferences.save(options)
+    local read = Preferences.load()!
+    expect(read.dockMagnify).toBeFalse()
+    expect(read.dockMagnified).toBe(1.7)
+  end
+
+  test "are on in a file from before them, and a size that is no number is the usual one" do
+    local f = Io.open(folder .. "/saule/wm.conf", IoMode.Write)!
+    f.write("dockSize = large\ndockMagnified = big\n")
+    f.close()
+    local read = Preferences.load()!
+    expect(read.dockSize).toBe("large")
+    expect(read.dockMagnify).toBeTrue()
+    expect(read.dockMagnified).toBe(1.4)
+  end
+
+  test "take effect at once, within what the Dock can do" do
+    local service = SettingsService(Computer.fresh())
+    local options = service.current()
+    expect(options.dockMagnify).toBeTrue()
+    expect(options.dockMagnified).toBe(1.4)
+    options.dockMagnify = false
+    options.dockMagnified = 9.0
+    service.use(options)
+    expect(DockLens.chosen).toBeFalse()
+    expect(DockLens.most).toBe(2.0)
+    expect(service.current().dockMagnify).toBeFalse()
+    Computer.done()
+  end
+end

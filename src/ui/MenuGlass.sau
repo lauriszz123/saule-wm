@@ -1,0 +1,298 @@
+-- One glass for all that hangs from an end of the bar: the menus at its
+-- left (`MenuLayer`), the panels at its right (`StatusPanels`). From one
+-- to the next, the glass slides under the other and takes its size as
+-- what is on it changes: the one goes as the other comes (`MenuFace`).
+
+import shine
+from uikit import *
+from Palette import Palette
+from FrameStep import FrameStep
+from SystemMenuItem import MenuDrag
+
+-- What is on the glass for one menu, on its way in or out, and where the
+-- glass is to be for it.
+export class MenuFace
+  id: string
+  kept: KeptView = KeptView(Spacer())
+  -- How far its glass is from the screen's edge, the right one where it
+  -- hangs from that (`trailing`), and how wide it is.
+  left: float = 0.0
+  trailing: boolean = false
+  width: float = 0.0
+  leaving: boolean = false
+  fade: AnimationController
+
+  fn init(id: string)
+    self.id = id
+    self.fade = AnimationController(duration: Durations.fast, easing: Easings.enter)
+  end
+
+  -- `faces` with the one called `open` the one shown, made if it is not
+  -- among them, and the others going; "" for none, as it closes, the last
+  -- staying as it is.
+  static fn turn(faces: table<MenuFace>, open: string) -> table<MenuFace>
+    local out: table<MenuFace> = {}
+    local now: MenuFace? = nil
+    for face in faces do
+      if face.id == open then
+        now = face
+      else
+        if open != "" then
+          face.leaving = true
+        end
+        if not face.leaving or face.fade.value > 0.0 then
+          Table.insert(out, face)
+        end
+      end
+    end
+    if open != "" then
+      if now == nil then
+        now = MenuFace(open)
+        -- The first is there with its glass.
+        if #out == 0 then
+          now!.fade.value = 1.0
+        end
+      end
+      now!.leaving = false
+      Table.insert(out, now!)
+    end
+    return out
+  end
+
+  -- How far its glass is from the left of a screen `wide` across.
+  fn at(wide: float) -> float
+    if self.trailing != Locale.rightToLeft() then
+      return wide - self.left - self.width
+    end
+    return self.left
+  end
+end
+
+-- The glass and what is on it: the glass on its way to the last of
+-- `faces`, which it is as large as once there, their items over it at its
+-- corner. Laid out anew on the way, but none of the items are.
+export class MenuGlass extends View
+  faces: table<MenuFace>
+  bag: table<string, any>
+  onGone: Action
+  -- How far down its glass is.
+  top: float
+
+  -- About how long the glass takes to another title, in seconds.
+  static response: float = 0.26
+
+  fn init(faces: table<MenuFace>, bag: table<string, any>, top: float, onGone: Action)
+    self.super(nil)
+    self.top = top
+    self.onGone = onGone
+    self.faces = faces
+    self.bag = bag
+  end
+
+  fn childViews() -> table<View>
+    local glass = Backdrop(
+      child: Spacer(),
+      blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
+      tint: Palette.launcher,
+      radius: 10.0
+    )
+    -- A press on the menu's own background is the menu's, and does
+    -- nothing; anywhere else closes it.
+    local nothing = fn()
+    end
+    local views: table<View> = {
+      GestureArea(child: glass.background(nil, 10.0, border: Palette.launcherOutline), onTap: nothing, key: "glass"),
+    }
+    for face in self.faces do
+      Table.insert(views, MenuSheet(face, key: face.id))
+    end
+    return views
+  end
+
+  -- It hangs from its title, which says where on the screen that is.
+  fn mirrors() -> boolean
+    return false
+  end
+
+  fn springs() -> table<Spring>
+    if self.bag.springs == nil then
+      local made: table<Spring> = {}
+      for i = 1, 3 do
+        Table.insert(made, Spring(0.0, MenuGlass.response))
+      end
+      self.bag.springs = made
+    end
+    return (self.bag.springs as table<Spring>)!
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local size = constraints.biggest()
+    local springs = self.springs()
+    local count = #self.faces
+    local room = Math.max(size.height - self.top, 0.0)
+    for i, face in self.faces do
+      local tall = el.childAt(i + 1)!.layout(Constraints(face.width, face.width, 0.0, room)).height
+      if i == count and not face.leaving then
+        -- What is on it taller or shorter than it was (a network's field
+        -- opening) has its own motion: the glass is with it.
+        local same = self.bag.on == face.id and springs[1]!.resting() and springs[2]!.resting() and springs[3]!.resting()
+        MenuGlass.head(springs, {face.at(size.width), face.width, tall}, same or self.bag.on == nil or MotionPrefs.reduced)
+        self.bag.on = face.id
+      end
+    end
+    self.put(el, springs)
+    if self.moving() then
+      el.wake()
+      Repaint.requestMarked()
+    end
+    return size
+  end
+
+  -- The springs on to `to`, or there `at` once.
+  static fn head(springs: table<Spring>, to: table<float>, at: boolean) -> nil
+    for i, spring in springs do
+      if at then
+        spring.snap(to[i]!)
+      elseif spring.target != to[i]! then
+        if spring.resting() then
+          spring.begin()
+        end
+        spring.target = to[i]!
+      end
+    end
+  end
+
+  -- The glass as large as it is now, and everything at its corner, in
+  -- whole pixels.
+  fn put(el: Element, springs: table<Spring>) -> nil
+    local density = Display.scale()
+    local left = Motion.whole(springs[1]!.at, density)
+    local width = Motion.whole(springs[2]!.at, density)
+    local height = Motion.whole(springs[3]!.at, density)
+    el.childAt(1)!.layout(Constraints.tight(Size(width, height)))
+    for i = 1, el.childCount() do
+      el.childAt(i)!.offset = Offset(left, self.top)
+    end
+  end
+
+  -- What `glass` covers in `el`, to be drawn again.
+  static fn mark(el: Element, glass: Element) -> nil
+    -- It has no shadow: its edge is all there is past its box.
+    local m = 2.0
+    local left = glass.offset.dx
+    local top = glass.offset.dy
+    el.markMovedWithin(left - m, top, left + glass.size.width + m, top + glass.size.height + m, false)
+  end
+
+  fn moving() -> boolean
+    for spring in self.springs() do
+      if not spring.resting() then
+        return true
+      end
+    end
+    for face in self.faces do
+      if face.leaving or face.fade.value < 1.0 then
+        return true
+      end
+    end
+    return false
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if not self.moving() then
+      el.rest()
+      return
+    end
+    local near = 0.5 / Math.max(Display.scale(), 0.5)
+    local slid = false
+    for spring in self.springs() do
+      slid = spring.step(dt, near) or slid
+    end
+    local gone = false
+    for face in self.faces do
+      -- What goes is gone before what comes is all there, for the two not
+      -- to be read over each other.
+      face.fade.duration = Durations.fast
+      if face.leaving then
+        face.fade.duration = Durations.fast / 2.0
+      end
+      face.fade.animate(not face.leaving)
+      face.fade.step(FrameStep.of(dt))
+      gone = gone or (face.leaving and face.fade.value <= 0.0)
+    end
+    -- The glass alone is drawn again: where it was, and where it goes.
+    MenuGlass.mark(el, el.childAt(1)!)
+    if slid then
+      -- An item is where it is drawn now, not where it was.
+      self.bag.slid = true
+      self.put(el, self.springs())
+      MenuGlass.mark(el, el.childAt(1)!)
+    end
+    if gone then
+      local left: table<MenuFace> = {}
+      for face in self.faces do
+        if not face.leaving or face.fade.value > 0.0 then
+          Table.insert(left, face)
+        end
+      end
+      self.bag.faces = left
+      self.onGone()
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local count = el.childCount()
+    el.childAt(1)!.paint(x, y)
+    -- The items stay on the glass.
+    local glass = el.childAt(1)!
+    local sx, sy, sw, sh = Graphics.getScissor()
+    Graphics.intersectScissor(x + glass.offset.dx, y + glass.offset.dy, glass.size.width, glass.size.height)
+    for i = 2, count do
+      if i == count and self.bag.slid == true then
+        self.bag.slid = false
+        MenuDrag.moved()
+      end
+      el.childAt(i)!.paint(x, y)
+    end
+    Graphics.setScissor(sx, sy, sw, sh)
+  end
+end
+
+-- One menu's items as they are drawn: as strongly as they have come, and
+-- not chosen once they are going.
+class MenuSheet extends View
+  face: MenuFace
+
+  fn init(face: MenuFace, key: string? = nil)
+    self.super(key)
+    self.face = face
+  end
+
+  fn childViews() -> table<View>
+    return {self.face.kept, Shield(self.face.leaving)}
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local size = el.childAt(1)!.layout(constraints)
+    el.childAt(1)!.offset = Offset(0.0, 0.0)
+    el.childAt(2)!.layout(Constraints.tight(size))
+    el.childAt(2)!.offset = Offset(0.0, 0.0)
+    return size
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local shown = self.face.fade.value
+    if shown <= 0.0 then
+      return
+    end
+    local was = Graphics.getOpacity()
+    Graphics.setOpacity(was * shown)
+    el.paintChildren(x, y)
+    Graphics.setOpacity(was)
+  end
+end

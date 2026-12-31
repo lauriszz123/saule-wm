@@ -141,6 +141,6 @@ export class ConfirmDialog extends View
   static fn button(title: string, fill: Color, pressed: Action) -> View
     local label = Text(title).font(TextRole.Body.size()).foregroundStyle(Palette.text)
     local shown = label.centered().background(fill, 7.0)
-    return GestureArea(child: shown, onTap: pressed).accessibility(role: AccessRole.Button, label: title)
+    return Pressable(shown, onTap: pressed, radius: 7.0).accessibility(role: AccessRole.Button, label: title)
   end
 end

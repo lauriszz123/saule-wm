@@ -126,6 +126,6 @@ export class ShotTools extends View
     end
     local word = Text(label).font(13.0).foregroundStyle(colour)
     local pill = word.padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: high)).background(fill, Palette.round(6.0))
-    return GestureArea(child: pill, onTap: pressed).accessibility(role: AccessRole.Button, label: label, selected: on)
+    return Pressable(pill, onTap: pressed, radius: Palette.round(6.0)).accessibility(role: AccessRole.Button, label: label, selected: on)
   end
 end

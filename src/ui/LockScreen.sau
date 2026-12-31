@@ -191,9 +191,10 @@ export class LockScreen extends View
   static fn button(title: string, action: Action) -> View
     local label = Text(title).font(12.0).foregroundStyle(Palette.dimText)
     local inset = EdgeInsets.symmetric(horizontal: 12.0, vertical: 5.0)
-    return GestureArea(
-      child: label.padding(insets: inset).background(Palette.wash, 13.0),
-      onTap: action
+    return Pressable(
+      label.padding(insets: inset).background(Palette.wash, 13.0),
+      onTap: action,
+      radius: 13.0
     )
   end
 end

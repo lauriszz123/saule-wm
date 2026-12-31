@@ -1,0 +1,163 @@
+import shine
+from uikit import *
+from wm import Session, Client, LinuxApp, System, Recorder, Recorders
+from support.Computer import Computer
+from ui.Dock import Dock
+from ui.ShotThumbnail import ShotThumbnail
+
+-- The desktop's own buttons answer a press: each is seen to change under
+-- the pointer held down on it, before anything it does is done.
+
+describe "A press on the desktop's own buttons" do
+  local at = {0.0, 0.0}
+
+  -- How much of what is round (`x`, `y`) changes once pressed there and
+  -- held, the pointer over it for a while already; let go of beside it, so
+  -- that nothing is done.
+  local answers = fn(x: float, y: float) -> integer
+    Headless.moveMouse(x, y)
+    Computer.wait(0.8)
+    local rest = Computer.patch(x, y)
+    Headless.pressMouse(1)
+    Computer.frames(8)
+    local held = Computer.patch(x, y)
+    Headless.moveMouse(640.0, 795.0)
+    Computer.frames(2)
+    Headless.releaseMouse(1)
+    Computer.wait(0.6)
+    return Computer.apart(rest, held)
+  end
+
+  -- The middle of the only thing that says `text`.
+  local over = fn(text: string) -> integer
+    local found = Computer.t!.findAll(text)
+    -- A button of that name first, where something else says it too.
+    if Computer.t!.has(text, AccessRole.Button) then
+      found = Computer.t!.findAll(text, AccessRole.Button)
+    end
+    if #found == 0 then
+      throw Error("nothing says " .. text .. ":\n" .. Computer.t!.describe())
+    end
+    local box = found[#found]!.frame
+    return answers(box.x + box.width / 2.0, box.y + box.height / 2.0)
+  end
+
+  after do
+    Recorders.apps = {}
+    System.installedApps = {}
+    Computer.done()
+  end
+
+  test "the bar's items, its clock and its workspaces" do
+    local session = Computer.fresh()
+    Computer.window(1, "Files")
+    session.show(2)
+    Computer.window(2, "Terminal")
+    expect(over("Notification Centre") > 200).toBeTrue()
+    expect(over("Workspace 1") > 200).toBeTrue()
+  end
+
+  test "a day of the month" do
+    local session = Computer.fresh()
+    session.togglePanel("notifications")
+    Computer.wait(0.8)
+    expect(over("15") > 200).toBeTrue()
+  end
+
+  test "the app using the microphone, silenced" do
+    local session = Computer.fresh()
+    Recorders.apps = {Recorder("4", false, "Web")}
+    session.togglePanel("microphone")
+    Computer.wait(0.8)
+    expect(over("Mute Web") > 200).toBeTrue()
+  end
+
+  test "the launcher's rows and the apps' icons" do
+    local session = Computer.fresh()
+    System.installedApps = {LinuxApp("org.gimp.GIMP", "GIMP", "org.gimp.GIMP")}
+    session.toggleLauncher()
+    Computer.wait(0.6)
+    Computer.t!.typeText("2+2")
+    Computer.wait(0.6)
+    expect(over("Calculator") > 200).toBeTrue()
+    session.closeLauncher()
+    Computer.wait(0.6)
+    session.showApps(true)
+    Computer.wait(0.8)
+    expect(over("GIMP") > 200).toBeTrue()
+    session.showApps(false)
+  end
+
+  test "a question's buttons" do
+    local session = Computer.fresh()
+    session.confirm("restart")
+    Computer.wait(0.6)
+    expect(over("Cancel") > 200).toBeTrue()
+    expect(over("Restart") > 200).toBeTrue()
+    session.cancelConfirm()
+  end
+
+  test "Mission Control's windows and desktops" do
+    local session = Computer.fresh()
+    local client = Computer.window(1, "Files")
+    session.toggleMission()
+    Computer.wait(1.0)
+    expect(over("Desktop 1") > 200).toBeTrue()
+    expect(over("+") > 200).toBeTrue()
+    session.closeMission()
+  end
+
+  test "the lock screen's Restart" do
+    local session = Computer.fresh()
+    session.signedIn = false
+    session.locked = true
+    session.refresh()
+    Computer.wait(1.0)
+    expect(over("Restart") > 200).toBeTrue()
+  end
+
+  test "the setup's cities, colours and pictures" do
+    local session = Computer.fresh()
+    session.setup.page = 3
+    session.settingUp = true
+    session.refresh()
+    Computer.wait(1.0)
+    expect(over("Adak") > 200).toBeTrue()
+    -- One of the first row's pictures, and a colour over them.
+    session.setup.page = 4
+    session.refresh()
+    Computer.wait(0.6)
+    expect(answers(584.0, 364.0) > 200).toBeTrue()
+    expect(answers(645.0, 422.0) > 200).toBeTrue()
+    session.settingUp = false
+  end
+
+  test "the screenshot's tools" do
+    local session = Computer.fresh()
+    session.startShot("tools")
+    Computer.wait(0.8)
+    expect(over("×") > 200).toBeTrue()
+  end
+
+  test "the shortest tap is seen" do
+    local session = Computer.fresh()
+    session.startShot("tools")
+    Computer.wait(0.6)
+    -- Chosen already: tapped, it changes nothing itself.
+    local box = Computer.t!.findAll("None")[1]!.frame
+    local x = box.x + box.width / 2.0
+    local y = box.y + box.height / 2.0
+    Headless.moveMouse(x, y)
+    Computer.wait(0.6)
+    local rest = Computer.patch(x, y)
+    Headless.pressMouse(1)
+    Computer.frames(1)
+    Headless.releaseMouse(1)
+    local most = 0
+    for i = 1, 6 do
+      Computer.frames(1)
+      most = Math.max(most, Computer.apart(rest, Computer.patch(x, y)))
+    end
+    expect(most > 200).toBeTrue()
+  end
+end

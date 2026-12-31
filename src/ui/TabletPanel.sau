@@ -405,8 +405,8 @@ export class TabletPanel extends View
     if #session.history == 0 then
       Table.insert(column, Text("No Notifications").font(17.0).foregroundStyle(Palette.dimText).centered())
     else
-      local clearAll = GestureArea(
-        child: Text("Clear All").font(TextRole.Title3.size()).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 10.0)),
+      local clearAll = Pressable(
+        Text("Clear All").font(TextRole.Title3.size()).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 10.0)),
         onTap: fn()
           opened.set("")
           session.clearHistory(0)

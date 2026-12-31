@@ -10,6 +10,7 @@
 import shine
 from uikit import *
 from Palette import Palette
+from PressSeen import PressSeen
 
 export class SwipeAway extends View
   child: View
@@ -30,7 +31,11 @@ export class SwipeAway extends View
   end
 
   fn body(context: BuildContext) -> View
-    return self.child
+    if self.tapped == nil then
+      return self.child
+    end
+    -- One that a tap opens sinks under the finger.
+    return PressFace(self.child, context.data().scratch, flag: "sunk")
   end
 
   fn ticks() -> boolean
@@ -39,6 +44,14 @@ export class SwipeAway extends View
 
   fn tick(el: Element, dt: float) -> nil
     local scratch = el.data.scratch
+    PressSeen.tick(scratch, "sunk")
+    -- Not at once: a finger that goes on to swipe, or to scroll the
+    -- list, presses nothing.
+    if self.tapped != nil and scratch.down == true and scratch.way == "" and scratch.sunk != true then
+      if Timer.getTime() - ((scratch.downAt as float?) ?? 0.0) >= Presses.wait then
+        PressSeen.down(scratch, "sunk")
+      end
+    end
     local offset = (scratch.offset as float?) ?? 0.0
     if (scratch.leaving as boolean?) ?? false then
       local w = el.size.width
@@ -77,6 +90,7 @@ export class SwipeAway extends View
         data.dragging = true
         scratch.down = true
         scratch.way = ""
+        scratch.downAt = Timer.getTime()
         scratch.fromX = event.x
         scratch.fromY = event.y
         return true
@@ -95,6 +109,9 @@ export class SwipeAway extends View
             way = "along"
           end
           scratch.way = way
+          if way != "" then
+            PressSeen.off(scratch, "sunk")
+          end
         end
         if way == "across" then
           local offset = dx
@@ -119,8 +136,12 @@ export class SwipeAway extends View
             scratch.leaving = true
           end
         elseif way == "" and inside and self.tapped != nil then
+          if scratch.sunk != true then
+            PressSeen.down(scratch, "sunk")
+          end
           self.tapped!()
         end
+        PressSeen.up(scratch, "sunk")
         return true
 
       case _ then

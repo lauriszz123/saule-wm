@@ -14,6 +14,7 @@ from wm import Program, Session
 from Palette import Palette
 from AppIcon import AppIcon
 from Glide import Glide
+from HomeChanges import HomeChanges
 from RemoveCross import RemoveCross
 
 export class HomeTile extends View
@@ -50,9 +51,11 @@ export class HomeTile extends View
   fn body(context: BuildContext) -> View
     local name = String.lower(self.program.name)
     local label = Text(self.program.name).font(13.0).foregroundStyle(Palette.onWallpaper()).lineLimit(1)
-    local icon: View = AppIcon(self.program.name, place: "home").frame(width: self.icon, height: self.icon)
-    if self.finger.carried == name then
-      icon = Spacer().frame(width: self.icon, height: self.icon)
+    local away = self.finger.carried == name or (self.place > 0 and Glide.landing == "home:" .. name)
+    context.data().scratch.away = away
+    -- Away, it still says where it stands: where the carried one goes.
+    local icon: View = AppIcon(self.program.name, place: "home", visible: not away).frame(width: self.icon, height: self.icon)
+    if away then
       label = Text(" ").font(13.0)
     end
     local face = PressFace(icon, self.finger, 0.92, self.icon * 0.23, flag: "lit:" .. name)
@@ -71,18 +74,58 @@ export class HomeTile extends View
   fn tick(el: Element, dt: float) -> nil
     local scratch = el.data.scratch
     local was = (scratch.jiggling as boolean?) ?? false
+    if self.place > 0 then
+      local name = String.lower(self.program.name)
+      local away = self.finger.carried == name or Glide.landing == "home:" .. name
+      if away != (scratch.away == true) then
+        el.markNeedsBuild()
+      end
+      -- Noted out of sight as well, and there at once.
+      self.along()
+      local place = HomeChanges.of(self.finger, name)
+      if place != nil and place!.step(dt) then
+        el.markNeedsPaint()
+      end
+    end
     if self.session.homeEditing or was or (self.place > 0 and Glide.moving(self.glides)) then
       scratch.jiggling = self.session.homeEditing
       el.markNeedsPaint()
     end
   end
 
+  -- The column and the row it is drawn at, on its way to its own. Another
+  -- way up, the screen has it in its place at once.
+  local fn along() -> (float, float)
+    local column = ((self.place - 1) % self.columns) as float
+    local row = ((self.place - 1) / self.columns) as float
+    local session = self.session
+    local slides = session.homeEditing or (session.onHomeScreen() and not session.locked)
+    return Glide.at(self.glides, self.page * 100 + self.columns, column, row, slides)
+  end
+
   fn paint(el: Element, x: float, y: float) -> nil
+    -- Just come: not all there yet.
+    local was = Graphics.getOpacity()
+    local coming = false
+    if self.place > 0 then
+      local place = HomeChanges.of(self.finger, String.lower(self.program.name))
+      if place != nil and place!.shown < 1.0 then
+        coming = true
+        Graphics.setOpacity(was * place!.shown)
+      end
+    end
+    self.draw(el, x, y)
+    if coming then
+      Graphics.setOpacity(was)
+    end
+  end
+
+  local fn draw(el: Element, x: float, y: float) -> nil
     -- On its way from the place it had.
     if self.place > 0 then
       local column = ((self.place - 1) % self.columns) as float
       local row = ((self.place - 1) / self.columns) as float
-      local a, b = Glide.at(self.glides, self.page, column, row, self.session.homeEditing)
+      local a, b = self.along()
       -- The rows run from the right where the language is written right
       -- to left: a column further along is further left.
       local along = (a - column) * el.size.width
@@ -93,7 +136,7 @@ export class HomeTile extends View
       y += (b - row) * self.tall
     end
     -- Carried, its place is empty: no cross.
-    local crossed = self.place > 0 and self.session.homeEditing and self.finger.carried != String.lower(self.program.name)
+    local crossed = self.place > 0 and self.session.homeEditing and el.data.scratch.away != true
     local iconLeft = x + (el.size.width - self.icon) / 2.0
     if not self.session.homeEditing or MotionPrefs.reduced then
       el.paintChildren(x, y)

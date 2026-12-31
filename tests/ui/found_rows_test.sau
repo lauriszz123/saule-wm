@@ -1,0 +1,138 @@
+import shine
+from uikit import *
+from wm import Session
+from support.Computer import Computer
+
+-- What a search finds, as more is typed: what is still there slides to
+-- its new place, what is new fades in, and nothing is built on the way.
+
+describe "Search results" do
+  local apps = Os.getenv("SAULE_APPS") ?? ""
+  local folder = ""
+
+  local start = fn() -> Session
+    local session = Computer.fresh()
+    folder = Os.tmpname()
+    Os.remove(folder)
+    Os.mkdir(folder, true)
+    for name in {"quarto", "quarz", "quasar", "quassel"} do
+      Io.open(folder .. "/" .. name, IoMode.Write)!.close()
+    end
+    Os.setenv("SAULE_APPS", folder)
+    return session
+  end
+
+  after do
+    for name in Os.list(folder) do
+      Os.remove(folder .. "/" .. name)
+    end
+    Os.remove(folder)
+    Os.setenv("SAULE_APPS", apps)
+    MotionPrefs.reduced = false
+    Computer.done()
+  end
+
+  local top = fn(name: string) -> float
+    return Computer.t!.find(name, AccessRole.Button).frame.y
+  end
+
+  -- Each frame's place of `name`: never further in one than `most`, and
+  -- slowing to a stop.
+  local slides = fn(name: string, was: float, most: float) -> float
+    local last = was
+    for i = 1, 40 do
+      Computer.frames(1)
+      local now = top(name)
+      expect(Math.abs(now - last) <= most).toBeTrue()
+      last = now
+    end
+    return last
+  end
+
+  test "the launcher's slide as one above them goes, with nothing built" do
+    local session = start()
+    session.toggleLauncher()
+    Computer.wait(0.6)
+    Computer.t!.typeText("qua")
+    Computer.wait(0.8)
+    for name in {"Quarto", "Quarz", "Quasar", "Quassel"} do
+      expect(Computer.t!.has(name)).toBeTrue()
+    end
+    local was = top("Quasar")
+    expect(was > top("Quarz") and top("Quarz") > top("Quarto")).toBeTrue()
+    local to = top("Quarto")
+    Keyboard.typeText("s")
+    Computer.frames(1)
+    -- Two gone from over it: a row is 33 points or so.
+    expect(top("Quasar") > to + 40.0).toBeTrue()
+    BuildOwner.noting = true
+    BuildOwner.rebuilt = {}
+    Computer.frames(5)
+    expect(#BuildOwner.rebuilt).toBe(0)
+    BuildOwner.noting = false
+    expect(top("Quasar") < was and top("Quasar") > to).toBeTrue()
+    expect(Math.abs(slides("Quasar", top("Quasar"), 14.0) - to) < 0.6).toBeTrue()
+    expect(Computer.t!.has("Quarto")).toBeFalse()
+    session.closeLauncher()
+    Computer.wait(0.6)
+  end
+
+  test "the launcher's come in from nothing where all are new" do
+    local session = start()
+    session.toggleLauncher()
+    Computer.wait(0.6)
+    -- As strong as the row's name is on the card.
+    local lit = fn(name: string) -> integer
+      local frame = Computer.t!.find(name, AccessRole.Button).frame
+      local most = 0
+      for dx = 0, 60 do
+        local r, g, b = Tester.rgb(Computer.t!.pixel(frame.x + 40.0 + (dx as float), frame.y + frame.height / 2.0))
+        most = Math.max(most, r + g + b)
+      end
+      return most
+    end
+    Keyboard.typeText("q")
+    Computer.frames(3)
+    local early = lit("Quassel")
+    Computer.wait(0.6)
+    expect(lit("Quassel") > early + 60).toBeTrue()
+    session.closeLauncher()
+    Computer.wait(0.6)
+  end
+
+  test "the Apps panel's icons slide as a name is typed" do
+    local session = start()
+    session.showApps(true)
+    Computer.wait(0.8)
+    Computer.t!.typeText("qua")
+    Computer.wait(0.6)
+    local left = fn(name: string) -> float
+      return Computer.t!.find(name).frame.x
+    end
+    local to = left("Quarto")
+    local was = left("Quasar")
+    expect(was > to + 150.0).toBeTrue()
+    Keyboard.typeText("s")
+    Computer.frames(2)
+    expect(left("Quasar") > to + 100.0).toBeTrue()
+    Computer.frames(4)
+    local on = left("Quasar")
+    expect(on < was - 10.0 and on > to + 10.0).toBeTrue()
+    Computer.wait(0.7)
+    expect(left("Quasar")).toBe(to)
+    expect(Computer.t!.has("Quarto")).toBeFalse()
+    -- Back again: the two come in, the others make room.
+    Keyboard.pressKey("backspace")
+    Computer.frames(3)
+    expect(left("Quasar") < was - 50.0).toBeTrue()
+    Computer.wait(0.7)
+    expect(left("Quasar")).toBe(was)
+    -- With motion reduced, in their places at once.
+    MotionPrefs.reduced = true
+    Keyboard.typeText("s")
+    Computer.frames(2)
+    expect(left("Quasar")).toBe(to)
+    session.showApps(false)
+    Computer.wait(0.6)
+  end
+end

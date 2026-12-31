@@ -1,0 +1,248 @@
+-- The places in the Dock's row (`DockSlot`), and the room it opens for an
+-- icon carried over it (`DockGap`).
+
+import shine
+from uikit import *
+from wm import Program, Session
+from DockLens import DockLens
+from FrameStep import FrameStep
+
+-- The room the Dock opens for an icon carried over it from the home
+-- screen (`Session.dockOffer`), as an iPad's: beside an app kept in it,
+-- before it (`before`) or after it, widening as the finger comes and
+-- narrowing as it goes, the Dock growing with it. Its width eases each
+-- frame, a thirtieth of a second at most, and it is laid out again, not
+-- built.
+export class DockGap extends SingleChildView
+  session: Session
+  before: boolean
+  -- How wide an icon is.
+  icon: float
+
+  -- How long it takes to open or close (seconds).
+  static time: float = Durations.base
+
+  fn init(session: Session, child: View, before: boolean, icon: float, key: string? = nil)
+    self.super(child, key)
+    self.icon = icon
+    self.session = session
+    self.before = before
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    local to = 0.0
+    if session.dockOffer != "" then
+      to = 1.0
+    end
+    local at = session.dockGap
+    if at == to then
+      -- Closed: what it was round is built again without it.
+      if to == 0.0 and session.dockGapAt != 0 then
+        session.dockGapAt = 0
+        session.refresh()
+      end
+      return
+    end
+    local step = FrameStep.of(dt) / (DockGap.time * MotionPrefs.pace)
+    if MotionPrefs.reduced then
+      step = 1.0
+    end
+    if to > at then
+      at = Math.min(at + step, to)
+    else
+      at = Math.max(at - step, to)
+    end
+    session.dockGap = at
+    el.markNeedsLayout()
+    Repaint.requestMarked()
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local child = el.childAt(1)
+    if child == nil then
+      return constraints.constrain(Size(0.0, 0.0))
+    end
+    -- Eased in and out.
+    local g = self.session.dockGap
+    local room = (self.icon + 8.0) * g * g * (3.0 - 2.0 * g)
+    local inner = child!.layout(constraints.loosen())
+    local left = 0.0
+    if self.before then
+      left = room
+    end
+    child!.offset = Offset(left, 0.0)
+    return constraints.constrain(Size(inner.width + room, inner.height))
+  end
+end
+
+
+-- An app gone from among those open, its slot closing where it was, the
+-- `index`th of them.
+export class DockLeft
+  program: Program
+  index: integer
+
+  fn init(program: Program, index: integer)
+    self.program = program
+    self.index = index
+  end
+end
+
+-- One of the apps open and not kept here, and whether its slot is
+-- closing.
+export class DockEntry
+  program: Program
+  leaving: boolean
+
+  fn init(program: Program, leaving: boolean)
+    self.program = program
+    self.leaving = leaving
+  end
+end
+
+-- A place in the Dock's row: an app's icon, or the line before those
+-- open. Coming, it opens from nothing, `gap` and all, the icon growing
+-- and showing in it; going, it closes, the icon shrinking and fading.
+-- The icons after it move along as it does, and the Dock's glass with
+-- them, so nothing passes over anything.
+export class DockSlot extends SingleChildView
+  session: Session
+  gap: float
+  grows: boolean
+  leaving: boolean
+  -- Told once it has closed.
+  closed: Action?
+
+  static time: float = Durations.fast
+
+  fn init(
+    child: View,
+    session: Session,
+    gap: float,
+    grows: boolean,
+    leaving: boolean = false,
+    closed: Action? = nil,
+    key: string? = nil
+  )
+    self.super(child, key)
+    self.session = session
+    self.gap = gap
+    self.grows = grows
+    self.leaving = leaving
+    self.closed = closed
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- How open it is, eased.
+  static fn opened(p: float) -> float
+    local s = Math.clamp(p, 0.0, 1.0)
+    if s < 0.5 then
+      return 4.0 * s * s * s
+    end
+    local f = 2.0 - 2.0 * s
+    return 1.0 - f * f * f / 2.0
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local state = el.data.scratch
+    if state.p == nil then
+      if self.grows and not MotionPrefs.reduced then
+        state.p = 0.0
+      else
+        state.p = 1.0
+      end
+    end
+    local p = (state.p as float?) ?? 1.0
+    local wanted = 1.0
+    if self.leaving then
+      wanted = 0.0
+    end
+    if p == wanted then
+      if self.leaving and state.closed != true then
+        state.closed = true
+        if self.closed != nil then
+          self.closed!()
+        end
+        self.session.refresh()
+      end
+      return
+    end
+    local step = FrameStep.of(dt) / MotionPrefs.time(DockSlot.time)
+    if MotionPrefs.reduced then
+      step = 1.0
+    end
+    if wanted > p then
+      p = Math.min(wanted, p + step)
+    else
+      p = Math.max(wanted, p - step)
+    end
+    state.p = p
+    -- All along the row moves with it, and the glass round it.
+    local m = Element.paintMargin
+    el.markMovedWithin(-2000.0, -m, 2000.0, el.size.height + m, false)
+    el.markNeedsLayout()
+    Repaint.request("Dock")
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local child: Element? = el.childAt(1)
+    if child == nil then
+      return constraints.smallest()
+    end
+    local inner = child!.layout(constraints.loosen())
+    local e = DockSlot.opened((el.data.scratch.p as float?) ?? 1.0)
+    if el.data.scratch.p == nil and self.grows and not MotionPrefs.reduced then
+      e = 0.0
+    end
+    child!.offset = Offset(self.gap * e, 0.0)
+    return Size((inner.width + self.gap) * e, inner.height)
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local p = (el.data.scratch.p as float?) ?? 1.0
+    if el.data.scratch.p == nil and self.grows and not MotionPrefs.reduced then
+      p = 0.0
+    end
+    local e = DockSlot.opened(p)
+    if e <= 0.0 then
+      return
+    end
+    local child: Element? = el.childAt(1)
+    if child == nil then
+      return
+    end
+    -- Under the lens, along where that puts it, and as large.
+    if DockLens.drawing then
+      local at = x + self.gap * e + child!.size.width / 2.0
+      local moved, k = DockLens.under(at, child!.size.width, DockLens.at)
+      x += moved - at
+      DockLens.scale = k
+    end
+    if e >= 1.0 then
+      el.paintChildren(x, y)
+      return
+    end
+    -- Grown about its middle, in the room the slot has so far.
+    local width = child!.size.width
+    local middle = x + self.gap * e + width / 2.0
+    local to = x + self.gap * e + width * e / 2.0
+    local cy = y + el.size.height / 2.0
+    local was = Graphics.getOpacity()
+    Graphics.push()
+    Graphics.translate(to, cy)
+    Graphics.scale(e, e)
+    Graphics.translate(-middle, -cy)
+    Graphics.setOpacity(was * e)
+    el.paintChildren(x, y)
+    Graphics.setOpacity(was)
+    Graphics.pop()
+  end
+end

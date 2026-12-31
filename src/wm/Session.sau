@@ -2466,14 +2466,23 @@ export class Session
     self.sync()
   end
 
-  -- The pointer moved onto another of the app's menus while one is open:
+  -- The pointer moved onto another of the bar's menus while one is open:
   -- that one opens in its place, as a Mac's do.
   fn slideAppMenu(index: integer, left: float) -> nil
-    if self.appMenuOpen and self.appMenuIndex != index then
+    if (self.appMenuOpen and self.appMenuIndex != index) or (self.menuOpen and self.focused != nil) then
+      self.menuOpen = false
+      self.appMenuOpen = true
       self.appMenuIndex = index
       self.appMenuLeft = left
       self.sync()
     end
+  end
+
+  -- Whichever of the bar's menus is open, closed.
+  fn closeMenus() -> nil
+    self.menuOpen = false
+    self.appMenuOpen = false
+    self.sync()
   end
 
   fn toggleAppMenu() -> nil
@@ -3775,8 +3784,6 @@ export class Session
   lockPage: string = "cover"
   lockLetters: boolean = false
   wrongAt: float = -10.0
-  -- The key of the number pad held down, for it to light.
-  padDown: string = ""
 
   -- Read as the lock screen is drawn (`Motion`), and eased there: the
   -- swipe builds nothing. Marked changed, it rebuilt the whole screen for
@@ -3818,11 +3825,6 @@ export class Session
     self.password = self.password .. digit
     self.wrong = false
     self.note("typeDigit")
-  end
-
-  fn releasePad() -> nil
-    self.padDown = ""
-    self.note("releasePad")
   end
 
   fn eraseDigit() -> nil
@@ -4620,6 +4622,35 @@ export class Session
   -- take it on at once, or leaves that to itself.
   static fills: (fn(Client, boolean) -> boolean)? = nil
 
+  -- The app asks for `client` to fill the screen (`on`), or no longer to;
+  -- false where that is what it asked for last. On its way to the one it
+  -- is asked for the other: `fullscreen` is what is on the screen by
+  -- then, not what the app wants (`Client.fills`).
+  fn askedToFill(client: Client, on: boolean) -> boolean
+    if client.fills == on and client.fullscreen == on then
+      return false
+    end
+    client.fills = on
+    Session.log.info("fullscreen", {id: client.id, on: on})
+    -- What fills the screen has the keyboard: Escape and the app's own
+    -- keys reach it.
+    if on then
+      self.focus(client)
+    end
+    -- Taken on once the screen as it is has been kept, to fade from
+    -- (`Session.fills`), or at once.
+    local now = true
+    local fills = Session.fills
+    if fills != nil then
+      local fill: fn(Client, boolean) -> boolean = fills!
+      now = fill(client, on)
+    end
+    if now then
+      client.fullscreen = on
+    end
+    return true
+  end
+
   -- What a double-click on a window's title bar does, as Settings has it
   -- (the desktop's), for a window whose app draws its own: told the
   -- window.
@@ -4910,24 +4941,7 @@ export class Session
 
         case WindowEventKind.Fullscreen then
           local client = self.find(ev.id)
-          if client != nil and client!.fullscreen != ev.fullscreen then
-            Session.log.info("fullscreen", {id: ev.id, on: ev.fullscreen})
-            -- What fills the screen has the keyboard: Escape and the
-            -- app's own keys reach it.
-            if ev.fullscreen then
-              self.focus(client)
-            end
-            -- Taken on once the screen as it is has been kept, to fade
-            -- from (`Session.fills`), or at once.
-            local now = true
-            local fills = Session.fills
-            if fills != nil then
-              local fill: fn(Client, boolean) -> boolean = fills!
-              now = fill(client!, ev.fullscreen)
-            end
-            if now then
-              client!.fullscreen = ev.fullscreen
-            end
+          if client != nil and self.askedToFill(client!, ev.fullscreen) then
             changed = self.windows("fullscreen")
           end
 

@@ -22,6 +22,7 @@ from Palette import Palette
 from MenuKeys import MenuKeys
 from Dock import Dock
 from DockApp import DockApp
+from DockLens import DockLens
 from SystemMenu import SystemMenu
 from SystemMenuItem import menuNumbered
 
@@ -171,7 +172,7 @@ export class DockMenu extends View
     local placed: View = VStack(alignment: StackAlignment.Leading) do
       Spacer()
       show(shifted)
-      Spacer().frame(height: Dock.height + 4.0)
+      Spacer().frame(height: Dock.height + 4.0 + DockLens.above(session.dockMenuX, Dock.height))
     end
     -- Under an icon on a tablet's home screen, as an iPad's; over it when
     -- there is no room under it.
@@ -225,7 +226,7 @@ export class DockMenu extends View
     if number != "" then
       row = menuNumbered(number, Palette.dimText, row, 17.0)
     end
-    return GestureArea(child: row.padding(insets: inset).frame(height: DockMenu.tabletRow), onTap: chosen)
+    return Pressable.row(row.padding(insets: inset).frame(height: DockMenu.tabletRow), onTap: chosen, radius: 8.0)
   end
 
   -- `bold`: thicker, with a little more room round it, the one between

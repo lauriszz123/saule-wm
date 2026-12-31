@@ -1,0 +1,193 @@
+-- What has come to a tablet's home screen and gone from it, since it was
+-- last built: an app installed, or put back, fades in where it stands; one
+-- removed fades away there, the others closing up over it (`Glide`). Only
+-- what changes while the home screen is in sight: whatever came or went
+-- under an app is as it is when the home screen shows again.
+
+import shine
+from uikit import *
+from wm import Program
+from AppIcon import AppIcon
+from FrameStep import FrameStep
+
+-- Where an app's icon stands, and how far it has come (0 to 1).
+export class HomePlace
+  program: Program
+  page: integer
+  place: integer
+  shown: float = 1.0
+
+  fn init(program: Program, page: integer, place: integer)
+    self.program = program
+    self.page = page
+    self.place = place
+  end
+
+  -- A frame nearer to all there; false once it is.
+  fn step(dt: float) -> boolean
+    if self.shown >= 1.0 then
+      return false
+    end
+    self.shown = Math.min(self.shown + FrameStep.of(dt) / Math.max(Durations.base * MotionPrefs.pace, 0.01), 1.0)
+    return true
+  end
+end
+
+export class HomeChanges
+  -- `pages`, as they are now, in what the finger's table keeps; `seen`:
+  -- the home screen is in sight.
+  static fn note(finger: table<string, any>, pages: table<table<Program>>, seen: boolean) -> nil
+    local was = finger.places as table<string, HomePlace>?
+    local now: table<string, HomePlace> = {}
+    for number, page in pages do
+      for i, program in page do
+        local place = HomePlace(program, number, i)
+        local name = String.lower(program.name)
+        if was != nil then
+          local old: HomePlace? = was![name]
+          if old != nil then
+            place = old!
+            place.program = program
+            place.page = number
+            place.place = i
+          elseif seen then
+            place.shown = 0.0
+          end
+        end
+        now[name] = place
+      end
+    end
+    local gone: table<HomePlace> = {}
+    -- Those still on their way out from before.
+    for place in (finger.gone as table<HomePlace>?) ?? {} do
+      if place.shown > 0.0 and now[String.lower(place.program.name)] == nil then
+        Table.insert(gone, place)
+      end
+    end
+    if was != nil and seen then
+      for name, place in was! do
+        if now[name] == nil then
+          Table.insert(gone, place)
+        end
+      end
+    end
+    finger.places = now
+    finger.gone = gone
+  end
+
+  -- `name` comes to its place again, from nothing.
+  static fn come(finger: table<string, any>, name: string) -> nil
+    local place = HomeChanges.of(finger, name)
+    if place != nil then
+      place!.shown = 0.0
+    end
+  end
+
+  static fn of(finger: table<string, any>, name: string) -> HomePlace?
+    local places = finger.places as table<string, HomePlace>?
+    if places == nil then
+      return nil
+    end
+    return places![name]
+  end
+
+  -- Those gone from the page `number`.
+  static fn gone(finger: table<string, any>, number: integer) -> table<HomePlace>
+    local out: table<HomePlace> = {}
+    for place in (finger.gone as table<HomePlace>?) ?? {} do
+      if place.page == number then
+        Table.insert(out, place)
+      end
+    end
+    return out
+  end
+
+  -- `el`'s children, `shown` of them there (0 to 1), growing about (`cx`,
+  -- `cy`) as they come.
+  static fn draw(el: Element, x: float, y: float, shown: float, cx: float, cy: float) -> nil
+    if shown <= 0.0 then
+      return
+    end
+    -- Quick at first and settling.
+    local t = 1.0 - (1.0 - shown) * (1.0 - shown)
+    local was = Graphics.getOpacity()
+    Graphics.setOpacity(was * t)
+    Graphics.push()
+    if not MotionPrefs.reduced then
+      local k = 0.8 + 0.2 * t
+      Graphics.translate(cx, cy)
+      Graphics.scale(k, k)
+      Graphics.translate(-cx, -cy)
+    end
+    el.paint(x, y)
+    Graphics.pop()
+    Graphics.setOpacity(was)
+  end
+end
+
+-- The icons gone from a page, each fading where it stood.
+export class HomeGhosts extends View
+  places: table<HomePlace>
+  columns: integer
+  icon: float
+  inset: EdgeInsets
+  tall: float
+
+  fn init(places: table<HomePlace>, columns: integer, icon: float, inset: EdgeInsets, tall: float)
+    self.super(nil)
+    self.places = places
+    self.columns = columns
+    self.icon = icon
+    self.inset = inset
+    self.tall = tall
+  end
+
+  fn childViews() -> table<View>
+    local views: table<View> = {}
+    for place in self.places do
+      Table.insert(views, AppIcon(place.program.name, key: place.program.path))
+    end
+    return views
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local size = constraints.biggest()
+    local wide = (size.width - self.inset.left - self.inset.right) / (self.columns as float)
+    for i, place in self.places do
+      local kid = el.childAt(i)!
+      kid.layout(Constraints.tight(Size(self.icon, self.icon)))
+      local column = ((place.place - 1) % self.columns) as float
+      local row = ((place.place - 1) / self.columns) as float
+      kid.offset = Offset(self.inset.left + (column + 0.5) * wide - self.icon / 2.0, self.inset.top + row * self.tall)
+    end
+    return size
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local moved = false
+    for place in self.places do
+      if place.shown > 0.0 then
+        place.shown -= FrameStep.of(dt) / Math.max(Durations.away(Durations.base) * MotionPrefs.pace, 0.01)
+        moved = true
+      end
+    end
+    if moved then
+      el.markNeedsPaint()
+    else
+      el.rest()
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    for i, place in self.places do
+      local kid = el.childAt(i)!
+      local left = x + kid.offset.dx
+      local top = y + kid.offset.dy
+      HomeChanges.draw(kid, x, y, place.shown, left + self.icon / 2.0, top + self.icon / 2.0)
+    end
+  end
+end

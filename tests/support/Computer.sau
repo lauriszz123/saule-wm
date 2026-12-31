@@ -1,6 +1,6 @@
 import shine
 from uikit import *
-from wm import Session, Client, Keymap, System, Workspace
+from wm import Session, Client, Keymap, Search, System, Workspace
 from ui.Desktop import Desktop
 from ui.Dock import Dock
 from ui.WindowMotion import WindowMotion
@@ -52,7 +52,36 @@ export class Computer
     return session
   end
 
+  -- Linux apps of these names, open or not, kept in the Dock.
+  static fn apps(names: table<string>) -> nil
+    local session = Computer.session!
+    if Computer.list == "" then
+      Computer.kept = Search.linuxList
+      Computer.list = Os.tmpname()
+    end
+    local f = Io.open(Computer.list, IoMode.Write)!
+    local docked: table<string> = {}
+    for name in names do
+      f.write("${name}.desktop\t${name}\n")
+      Table.insert(docked, String.lower(name))
+    end
+    f.close()
+    Search.linuxList = Computer.list
+    session.dockKept = docked
+    session.forgetPrograms()
+    session.refresh()
+    Computer.wait(2.0)
+  end
+
+  static list: string = ""
+  static kept: string = ""
+
   static fn done() -> nil
+    if Computer.list != "" then
+      Search.linuxList = Computer.kept
+      Os.remove(Computer.list)
+      Computer.list = ""
+    end
     System.askedForm = nil
     WindowMotion.full = false
     MotionPrefs.reduced = false
@@ -138,6 +167,24 @@ export class Computer
     for j = 0, 39 do
       for i = 0, 63 do
         local r, g, b = Tester.rgb(image.getPixel(i * 20 + 10, j * 20 + 10))
+        Table.insert(out, r + g + b)
+      end
+    end
+    return out
+  end
+
+  -- What is round (`x`, `y`) now, every pixel of it.
+  static fn patch(x: float, y: float, wide: integer = 70, high: integer = 36) -> table<integer>
+    local path = Os.tmpname() .. ".png"
+    Graphics.captureScreenshot(path)
+    local image = Graphics.loadImage(path)!
+    Os.remove(path)
+    local out: table<integer> = {}
+    local left = Math.floor(x) - wide / 2
+    local top = Math.floor(y) - high / 2
+    for j = Math.max(top, 0), Math.min(top + high, 799) do
+      for i = Math.max(left, 0), Math.min(left + wide, 1279) do
+        local r, g, b = Tester.rgb(image.getPixel(i, j))
         Table.insert(out, r + g + b)
       end
     end

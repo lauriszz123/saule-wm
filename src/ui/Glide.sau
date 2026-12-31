@@ -44,6 +44,9 @@ export class Glide
   -- How long the slide takes (seconds).
   static time: float = Durations.slow
   static places: table<string, GlidePlace> = {}
+  -- The place an icon let go of by a finger is on its way to, empty until
+  -- it is there ("home:files", "dock:files"); "" for none (`Carried`).
+  static landing: string = ""
 
   -- Where `key`, laid out at place (`a`, `b`) in `group` now, is drawn:
   -- on its way there from where it was drawn last, if it moved and

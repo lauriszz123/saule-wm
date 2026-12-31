@@ -27,6 +27,8 @@ from wm import Search, SearchHit, Session
 from Palette import Palette
 from LauncherRow import LauncherRow
 from SearchGlyph import SearchGlyph
+from FoundRows import FoundRows
+from MovingGrid import MovingGrid
 import shine
 from wm import Program
 from AppIcon import AppIcon
@@ -212,16 +214,14 @@ export class LauncherView extends View
     for i = first, last do
       local row = LauncherRow(matches[i], i == index, fn()
         launch(i)
-      end)
+      end, key: FoundRows.key(matches[i]))
       Table.insert(rows, row)
     end
 
     -- Inset as the hairline above is, so the picked row's ends line up
     -- with the line's.
-    local fill = StackAlignment.Fill
-    local list = VStack(alignment: fill, spacing: 2.0, children: rows)
     local inset = EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0)
-    return list.padding(insets: inset)
+    return FoundRows(rows, 2.0).padding(insets: inset)
   end
 
   -- A look at `hit`, beside the list: its picture large and its name
@@ -419,7 +419,7 @@ export class AppsView extends View
       end
     end
     if #tiles > 0 then
-      local grid = Grid(children: tiles, columns: columns, spacing: 0.0, runSpacing: 0.0)
+      local grid = MovingGrid(tiles, columns, Size(AppsView.cellWidth, AppsView.cellHeight))
       local width = (columns as float) * AppsView.cellWidth
       shown = ScrollView(child: grid.frame(width: width), showBar: false)
     end
@@ -483,7 +483,7 @@ export class AppsView extends View
   end
 end
 
--- One app on the glass: its icon and its name under it, darkened while
+-- One app on the glass: its icon and its name under it, sinking while
 -- pressed.
 class AppsTile extends View
   program: Program
@@ -496,7 +496,6 @@ class AppsTile extends View
   end
 
   fn body(context: BuildContext) -> View
-    local pressed = context.state("pressed", false)
     local program = self.program
     local icon = AppIcon(program.name).frame(width: AppsView.icon, height: AppsView.icon)
     local name = Text(program.name).font(TextRole.Callout.size()).foregroundStyle(Palette.text)
@@ -505,24 +504,11 @@ class AppsTile extends View
       show(icon)
       show(name)
     end
-    local seen: View = tile
-    if pressed.flag() then
-      seen = tile.opacity(0.6)
-    end
     local open = self.onOpen
-    local cell = seen.padding(insets: EdgeInsets.symmetric(horizontal: Space.s1))
+    local cell = tile.padding(insets: EdgeInsets.symmetric(horizontal: Space.s1))
       .frame(width: AppsView.cellWidth, height: AppsView.cellHeight)
-    return GestureArea(
-      child: cell,
-      onTap: fn()
-        open(program)
-      end,
-      onTapDown: fn()
-        pressed.set(true)
-      end,
-      onTapUp: fn()
-        pressed.set(false)
-      end
-    ).accessibility(role: AccessRole.Button, label: program.name)
+    return Pressable(cell, onTap: fn()
+      open(program)
+    end).accessibility(role: AccessRole.Button, label: program.name)
   end
 end

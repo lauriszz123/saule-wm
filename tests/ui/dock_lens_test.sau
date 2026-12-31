@@ -1,0 +1,275 @@
+import shine
+from uikit import *
+from wm import Session
+from support.Computer import Computer
+from ui.AppIcon import AppIcon
+from ui.Dock import Dock
+from ui.DockLens import DockLens, DockRoom
+
+-- The Dock's magnification: the icons near the pointer grow and the others
+-- make room, smoothly, without the desktop being built or drawn again.
+
+describe "The Dock's magnification" do
+  local names: table<string> = {"files", "apps", "terminal", "editor", "settings", "calendar", "clock", "web", "weather"}
+
+  local start = fn() -> Session
+    local session = Computer.fresh()
+    Headless.moveMouse(640.0, 300.0)
+    Computer.apps({"Files", "Terminal", "Editor", "Settings", "Calendar", "Clock", "Web", "Weather"})
+    return session
+  end
+
+  -- Each icon as it is drawn: left, top and size.
+  local icons = fn() -> table<table<float>>
+    local out: table<table<float>> = {}
+    for name in names do
+      Table.insert(out, AppIcon.at("dock:" .. name)!)
+    end
+    return out
+  end
+
+  local middle = fn(box: table<float>) -> float
+    return box[1]! + box[3]! / 2.0
+  end
+
+  after do
+    DockLens.configure(true, 1.4)
+    Dock.configure("medium", false)
+    -- The next test's clock begins again.
+    Dock.switchedAt = -10.0
+    Headless.setTouch(false)
+    Computer.done()
+  end
+
+  test "grows the icons near the pointer, the others making room" do
+    start()
+    local rest = icons()
+    Headless.moveMouse(middle(rest[5]!), 760.0)
+    Computer.wait(0.8)
+    local now = icons()
+    -- The one under the pointer the most, and it has not moved.
+    expect(now[5]![3]! > rest[5]![3]! * 1.35).toBeTrue()
+    expect(Math.abs(middle(now[5]!) - middle(rest[5]!)) < 0.5).toBeTrue()
+    -- Less, the further from it.
+    expect(now[5]![3]! > now[4]![3]! and now[4]![3]! > now[3]![3]!).toBeTrue()
+    expect(now[4]![3]! > rest[4]![3]! + 4.0).toBeTrue()
+    expect(Math.abs(now[1]![3]! - rest[1]![3]!) < 0.01).toBeTrue()
+    -- None over another, and all standing on one line.
+    for i = 1, #now - 1 do
+      expect(now[i]![1]! + now[i]![3]! + 6.0 < now[i + 1]![1]!).toBeTrue()
+    end
+    for i = 1, #now do
+      expect(Math.abs(now[i]![2]! + now[i]![3]! - rest[i]![2]! - rest[i]![3]!) < 0.01).toBeTrue()
+    end
+    -- The glass is wider by as much as its ends were pushed.
+    expect(DockRoom.before > 15.0 and DockRoom.after > 15.0).toBeTrue()
+    expect(now[1]![1]! - (rest[1]![1]! - DockRoom.before) < 0.5).toBeTrue()
+    -- The pointer gone, all as it was.
+    Headless.moveMouse(640.0, 300.0)
+    Computer.wait(0.8)
+    expect(icons()).toEqual(rest)
+    expect(DockRoom.before + DockRoom.after).toBe(0.0)
+  end
+
+  test "comes, moves and goes without a jump" do
+    start()
+    local last = icons()
+    local most = 0.0
+    local watch = fn(count: integer)
+      for i = 1, count do
+        Computer.frames(1)
+        local now = icons()
+        for j = 1, #now do
+          most = Math.max(most, Math.abs(now[j]![3]! - last[j]![3]!))
+          most = Math.max(most, Math.abs(now[j]![1]! - last[j]![1]!))
+        end
+        last = now
+      end
+    end
+    Headless.moveMouse(middle(last[2]!), 760.0)
+    watch(30)
+    for i = 1, 60 do
+      Headless.moveMouse(470.0 + (i as float) * 5.0, 760.0)
+      watch(1)
+    end
+    -- Gone, and back at the other end before it was.
+    Headless.moveMouse(770.0, 300.0)
+    watch(4)
+    Headless.moveMouse(480.0, 760.0)
+    watch(30)
+    Headless.moveMouse(480.0, 300.0)
+    watch(40)
+    -- The furthest it goes back is 290 points.
+    expect(most < 9.0).toBeTrue()
+    expect(most > 0.5).toBeTrue()
+  end
+
+  test "builds nothing as the pointer moves along an icon, and draws the Dock alone" do
+    start()
+    local rest = icons()
+    Headless.moveMouse(middle(rest[5]!) - 12.0, 760.0)
+    Computer.wait(0.8)
+    local whole = Repaint.wholeFrames
+    BuildOwner.noting = true
+    BuildOwner.rebuilt = {}
+    for i = 1, 20 do
+      local frame = Repaint.frame
+      Headless.moveMouse(middle(rest[5]!) - 12.0 + (i as float), 760.0)
+      Computer.frames(1)
+      expect(Repaint.frame - frame).toBe(1)
+      expect(Repaint.regionBottom - Repaint.regionTop < 130.0).toBeTrue()
+      expect(Repaint.regionRight - Repaint.regionLeft < 640.0).toBeTrue()
+    end
+    expect(#BuildOwner.rebuilt).toBe(0)
+    BuildOwner.noting = false
+    expect(Repaint.wholeFrames).toBe(whole)
+    -- The pointer still, nothing is drawn.
+    local still = Repaint.frame
+    Computer.frames(20)
+    expect(Repaint.frame).toBe(still)
+  end
+
+  test "an icon grown out of the Dock is pressed there, and its menu stands over it" do
+    local session = start()
+    DockLens.configure(true, 2.0)
+    local x = middle(icons()[5]!)
+    Headless.moveMouse(x, 760.0)
+    Computer.wait(0.8)
+    local box = icons()[5]!
+    -- Over the Dock's strip, on the icon.
+    expect(box[2]! + 5.0 < 800.0 - Dock.height).toBeTrue()
+    Headless.moveMouse(x, box[2]! + 5.0)
+    Computer.wait(0.2)
+    expect(DockLens.at).toBe(1.0)
+    Headless.pressMouse(2)
+    Computer.frames(2)
+    Headless.releaseMouse(2)
+    Computer.wait(0.5)
+    expect(session.dockMenu).toBe("settings")
+    local foot = Computer.t!.find("Open").frame
+    expect(foot.y + foot.height < box[2]!).toBeTrue()
+    expect(foot.y + foot.height > box[2]! - 80.0).toBeTrue()
+    -- It keeps its size under the menu.
+    Headless.moveMouse(640.0, 300.0)
+    Computer.wait(0.4)
+    expect(DockLens.at).toBe(1.0)
+    session.closeDockMenu()
+    Computer.wait(0.8)
+    expect(DockLens.at).toBe(0.0)
+  end
+
+  test "a click on that part opens the app" do
+    local session = start()
+    DockLens.configure(true, 2.0)
+    local x = middle(icons()[2]!)
+    Headless.moveMouse(x, 760.0)
+    Computer.wait(0.8)
+    Headless.moveMouse(x, icons()[2]![2]! + 5.0)
+    Computer.wait(0.2)
+    Headless.pressMouse(1)
+    Computer.frames(3)
+    Headless.releaseMouse(1)
+    Computer.frames(3)
+    expect(session.appsOpen).toBeTrue()
+    session.showApps(false)
+    Computer.wait(0.6)
+  end
+
+  test "says the app's name over its icon, and the name goes with it" do
+    start()
+    local rest = icons()
+    Headless.moveMouse(middle(rest[5]!) - 14.0, 760.0)
+    Computer.wait(0.8)
+    -- The label, apart from the icon's own name to a screen reader.
+    local label = fn() -> Rect
+      local out: Rect? = nil
+      for node in Computer.t!.findAll("Settings") do
+        if node.semantics.role != AccessRole.Button then
+          out = node.frame
+        end
+      end
+      return out!
+    end
+    local over = fn() -> float
+      local box = label()
+      return box.x + box.width / 2.0
+    end
+    expect(Math.abs(over() - middle(icons()[5]!)) < 1.5).toBeTrue()
+    expect(label().y + label().height < icons()[5]![2]!).toBeTrue()
+    local was = over()
+    Headless.moveMouse(middle(rest[5]!) + 14.0, 760.0)
+    Computer.wait(0.3)
+    expect(Math.abs(over() - middle(icons()[5]!)) < 1.5).toBeTrue()
+    expect(Math.abs(over() - was) > 5.0).toBeTrue()
+  end
+
+  test "is not there switched off, with motion reduced, under a finger, or as an icon is carried" do
+    local session = start()
+    local rest = icons()
+    local x = middle(rest[5]!)
+    local same = fn()
+      Headless.moveMouse(x, 760.0)
+      Computer.wait(0.6)
+      expect(icons()).toEqual(rest)
+      Headless.moveMouse(640.0, 300.0)
+      Computer.wait(0.6)
+    end
+    DockLens.configure(false, 1.4)
+    same()
+    DockLens.configure(true, 1.4)
+    MotionPrefs.reduced = true
+    same()
+    MotionPrefs.reduced = false
+    Headless.setTouch(true)
+    same()
+    Headless.setTouch(false)
+    session.dragInDock("editor", false)
+    same()
+    session.dragInDock("", false)
+    Computer.wait(0.5)
+    -- And there again.
+    Headless.moveMouse(x, 760.0)
+    Computer.wait(0.6)
+    expect(icons()[5]![3]! > 60.0).toBeTrue()
+  end
+
+  test "magnifies a Dock that hides, once it is out" do
+    start()
+    Dock.configure("medium", true)
+    Computer.session!.refresh()
+    Computer.wait(1.5)
+    Headless.moveMouse(640.0, 799.0)
+    Computer.wait(1.2)
+    expect(icons()[5]![3]! > 60.0).toBeTrue()
+    Headless.moveMouse(640.0, 300.0)
+    Computer.wait(1.0)
+    expect(DockLens.at).toBe(0.0)
+  end
+
+  test "is let go of on a computer that cannot keep up with it, until it is chosen again" do
+    local session = start()
+    local x = middle(icons()[5]!)
+    local slowly = fn(seconds: float)
+      Headless.moveMouse(640.0, 300.0)
+      Computer.wait(1.0)
+      for i = 1, 40 do
+        Headless.moveMouse(x - 100.0 + (i as float) * 4.0, 760.0)
+        Headless.advance(seconds - Tester.frameTime)
+        Computer.frames(1)
+      end
+    end
+    -- One slow frame on the way is no reason.
+    slowly(1.0 / 60.0)
+    Headless.advance(0.3)
+    Computer.frames(1)
+    slowly(1.0 / 60.0)
+    expect(DockLens.on(session)).toBeTrue()
+    slowly(0.05)
+    expect(DockLens.on(session)).toBeFalse()
+    Computer.wait(0.5)
+    expect(icons()[5]![3]!).toBe(46.0)
+    DockLens.configure(false, 1.4)
+    DockLens.configure(true, 1.4)
+    expect(DockLens.on(session)).toBeTrue()
+  end
+end

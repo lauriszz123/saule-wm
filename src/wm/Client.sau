@@ -75,6 +75,9 @@ export class Client
   -- browser's F11): shown over everything else, the bar and the Dock
   -- included, until it asks for its place back.
   fullscreen: boolean = false
+  -- What it asked for last, which `fullscreen` comes to once the screen
+  -- has begun to fade to it (`Session.askedToFill`).
+  fills: boolean = false
 
   -- The app wants typed text: a text field in it has the keyboard.
   wantsText: boolean = false

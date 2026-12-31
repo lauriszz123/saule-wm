@@ -79,7 +79,7 @@ export class MonthCalendar extends View
       for column = 0, 6 do
         local date = start.addDays(row * 7 + column)
         local shown = MonthCalendar.day(date, date.month == month.month, date.equals(today), date.toString() == picked)
-        Table.insert(cells, GestureArea(child: shown, onTap: pick(date)))
+        Table.insert(cells, Pressable(shown, onTap: pick(date), shrink: 0.88))
       end
       Table.insert(rows, HStack(spacing: 0.0, children: cells))
     end

@@ -24,18 +24,20 @@ from Switcher import Switcher
 from LauncherView import LauncherView
 from LauncherView import AppsView
 from Transition import Transition
-from SystemMenu import SystemMenu
 from ConfirmDialog import ConfirmDialog
 from LockScreen import LockScreen
 from SetupAssistant import SetupAssistant
-from StatusPanel import StatusPanel
+from StatusPanel import StatusPanels
 from Hud import Hud
 from Dimmer import Dimmer
 from NightShift import NightShift
-from Dock import Dock, DockReveal, DockSlide
+from Dock import Dock
+from DockReveal import DockReveal, DockSlide
+from DockReach import DockReach
 from BarReveal import BarReveal
 from Covering import Covering
-from HomeGrid import HomeGrid, Carried
+from HomeGrid import HomeGrid
+from HomeCarried import Carried
 from KeyboardSlide import KeyboardSlide
 from SearchLayer import SearchLayer
 from HomeBar import HomeBar
@@ -56,7 +58,7 @@ from DockBounce import DockBounce
 from TabletPanel import TabletPanel
 from KeyboardLayer import KeyboardLayer
 from Notices import Notices
-from AppMenu import AppMenu
+from MenuLayer import MenuLayer
 from DockMenu import DockMenu
 from ShotOverlay import ShotOverlay
 from DragLayer import DragLayer
@@ -529,10 +531,9 @@ export class Desktop extends View
     -- so their layers are always there (see `Transition`).
     local launcher = Desktop.cover(Desktop.launcher(session), "launcher")
     local apps = Desktop.cover(Desktop.apps(session), "apps")
-    local menu = Desktop.cover(Desktop.menu(session), "menu")
+    local menu = Desktop.cover(MenuLayer(session, key: "menus"), "menu")
     local confirm = Desktop.cover(Desktop.question(session), "confirm")
     local panel = Desktop.cover(Desktop.panel(session), "panel")
-    local appMenu = Desktop.cover(Desktop.appMenu(session), "appMenu")
     local dockMenu = Desktop.cover(Desktop.dockMenu(session), "dockMenu")
     local shot = Desktop.cover(Desktop.shotChooser(session), "shot")
     local shotTools = Desktop.cover(Desktop.shotTools(session), "shotTools")
@@ -570,6 +571,7 @@ export class Desktop extends View
         Table.insert(layers, Desktop.cover(Desktop.zoomDock(session), "dockOverZoom"))
       end
     else
+      Table.insert(layers, Desktop.cover(DockReach(session, key: "dockReach"), "dockReach"))
       Table.insert(layers, Desktop.cover(DockBounce(key: "dockBounce"), "dockBounce"))
     end
     -- A tablet's app in Slide Over, over the others.
@@ -586,7 +588,6 @@ export class Desktop extends View
       Desktop.cover(Notices(session), "notices"),
       launcher,
       menu,
-      appMenu,
       dockMenu,
       panel,
       about,
@@ -1169,19 +1170,6 @@ export class Desktop extends View
     return Transition(shown, content, Durations.surface, 1.04)
   end
 
-  -- The system menu, fading in and out as a Mac's menus do: quickly, and
-  -- without a change of size, which would move it off the sun it hangs
-  -- from.
-  static fn menu(session: Session) -> View
-    local shown = fn() -> boolean
-      return session.menuOpen
-    end
-    local content = fn() -> View
-      return SystemMenu(session)
-    end
-    return Transition(shown, content, Durations.surface, 1.0)
-  end
-
   -- A panel under the bar's right end, fading in and out as the system
   -- menu does.
   static fn panel(session: Session) -> View
@@ -1193,7 +1181,7 @@ export class Desktop extends View
       return session.panel != ""
     end
     local content = fn() -> View
-      return StatusPanel.current(session)
+      return StatusPanels(session)
     end
     return Transition(shown, content, Durations.surface, 1.0)
   end
@@ -1210,17 +1198,6 @@ export class Desktop extends View
       return ConfirmDialog(session)
     end
     return Transition(shown, content, Durations.slow, 1.0)
-  end
-
-  -- The app's menu, under its name in the bar.
-  static fn appMenu(session: Session) -> View
-    local shown = fn() -> boolean
-      return session.appMenuOpen
-    end
-    local content = fn() -> View
-      return AppMenu(session, session.appMenuLeft)
-    end
-    return Transition(shown, content, Durations.surface, 1.0)
   end
 
   -- Choosing a part of the screen, or a window, to take a picture of.
@@ -1460,8 +1437,8 @@ export class Desktop extends View
   -- it is, and a way out.
   static fn splitChooser(session: Session) -> View
     local waiting = session.splitPending!
-    local cancel = GestureArea(
-      child: Text("Cancel").font(15.0).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0)),
+    local cancel = Pressable(
+      Text("Cancel").font(15.0).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0)),
       onTap: fn()
         session.cancelSplit()
       end

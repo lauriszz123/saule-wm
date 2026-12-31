@@ -278,9 +278,10 @@ export class SetupAssistant extends View
       show(region)
     end
     local inset = EdgeInsets.symmetric(horizontal: 10.0, vertical: 5.0)
-    return GestureArea(
-      child: row.padding(insets: inset).background(fill, 6.0),
-      onTap: choose
+    return Pressable.row(
+      row.padding(insets: inset).background(fill, 6.0),
+      onTap: choose,
+      radius: 6.0
     )
   end
 
@@ -309,9 +310,10 @@ export class SetupAssistant extends View
       )
       Table.insert(
         dots,
-        GestureArea(
-          child: swatch.frame(width: size, height: size),
-          onTap: choose
+        Pressable(
+          swatch.frame(width: size, height: size),
+          onTap: choose,
+          shrink: 0.86
         )
       )
     end
@@ -343,7 +345,7 @@ export class SetupAssistant extends View
         session.lookChosen()
       end
       local tile = SetupTile(preset, preset.name == Palette.wallpaperName)
-      Table.insert(row, GestureArea(child: tile, onTap: choose).expanded())
+      Table.insert(row, Pressable(tile, onTap: choose).expanded())
     end
     local fill = StackAlignment.Fill
     local tiles = HStack(alignment: fill, spacing: 10.0, children: row)

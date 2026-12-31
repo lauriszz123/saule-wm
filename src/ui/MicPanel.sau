@@ -50,7 +50,7 @@ export class MicPanel
     local size = 26.0
     local picture = DeviceGlyph(kind, ink).frame(width: size * 0.62, height: size * 0.62).centered()
     local disc = picture.frame(width: size, height: size).background(fill, size / 2.0)
-    local button = GestureArea(child: disc, onTap: flip).accessibility(role: AccessRole.Button, label: said)
+    local button = Pressable(disc, onTap: flip, shrink: 0.9, radius: size / 2.0).accessibility(role: AccessRole.Button, label: said)
     local name = Text(app.shownName()).font(TextRole.Callout.size()).foregroundStyle(Palette.text).lineLimit(1).expanded()
     return HStack(alignment: StackAlignment.Center, spacing: 8.0) do
       show(name)

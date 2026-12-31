@@ -1,0 +1,165 @@
+import shine
+from uikit import *
+from wm import Session
+from support.Computer import Computer
+from ui.ControlCentre import ControlCentre
+from ui.Desktop import Desktop
+from ui.StatusPanel import StatusPanel
+
+-- From one of the bar's menus to the next it is one menu that moves: its
+-- glass slides under the other title and takes that menu's size, the
+-- items on it changing, and nothing closes or opens.
+
+describe "The bar's menus" do
+  after do
+    MotionPrefs.reduced = false
+    Computer.done()
+  end
+
+  local start = fn() -> Session
+    local session = Computer.fresh()
+    Headless.moveMouse(640.0, 600.0)
+    Computer.window(1, "Editor", 500.0, 300.0, 600.0, 400.0)
+    session.refresh()
+    Computer.wait(0.6)
+    return session
+  end
+
+  -- An item of the menu there now (one on its way out is found first).
+  local left = fn(name: string) -> float
+    local all = Computer.t!.findAll(name, AccessRole.MenuItem)
+    return all[#all]!.frame.x
+  end
+
+  local title = fn(name: string) -> (float, float)
+    local box = Computer.t!.find(name, AccessRole.MenuItem).frame
+    return box.x + box.width / 2.0, box.y + box.height / 2.0
+  end
+
+  test "slide from one to the next, without a jump" do
+    local session = start()
+    local bare = Computer.t!.pixel(120.0, 560.0)
+    session.appMenuLeft = 60.0
+    session.openAppMenu(0)
+    Computer.frames(2)
+    -- Opened, it is under its title at once.
+    local was = left("Minimise")
+    Computer.wait(0.5)
+    expect(left("Minimise")).toBe(was)
+    -- No taller than its items.
+    expect(Computer.t!.pixel(120.0, 560.0)).toBe(bare)
+    session.slideAppMenu(1, 160.0)
+    Computer.frames(2)
+    local last = left("Minimise")
+    expect(last < was + 40.0).toBeTrue()
+    local steps = 0
+    for i = 1, 40 do
+      Computer.frames(1)
+      local now = left("Minimise")
+      expect(now >= last - 0.01 and now - last < 16.0).toBeTrue()
+      if now > last then
+        steps += 1
+      end
+      last = now
+    end
+    expect(last).toBe(was + 100.0)
+    expect(steps > 8).toBeTrue()
+    -- One menu's items are left on it.
+    expect(#Computer.t!.findAll("Minimise", AccessRole.MenuItem)).toBe(1)
+    session.closeMenus()
+    Computer.wait(0.5)
+    expect(#Computer.t!.findAll("Close Window")).toBe(0)
+  end
+
+  test "go from the sun's to the app's, and back, by the pointer and the arrows" do
+    local session = start()
+    local ax, ay = title("Editor")
+    local sx, sy = title("System")
+    session.toggleMenu()
+    Computer.wait(0.5)
+    local was = left("Sleep")
+    Headless.moveMouse(ax, ay)
+    Computer.frames(4)
+    expect(session.menuOpen).toBeFalse()
+    expect(session.appMenuOpen).toBeTrue()
+    local on = left("Minimise")
+    Computer.wait(0.5)
+    expect(on > was and on < left("Minimise") - 1.0).toBeTrue()
+    Headless.moveMouse(sx, sy)
+    Computer.frames(4)
+    expect(session.menuOpen).toBeTrue()
+    expect(left("Sleep") > was + 1.0).toBeTrue()
+    Computer.wait(0.5)
+    expect(left("Sleep")).toBe(was)
+    Desktop.shortcut(session, KeyEvent(KeyEventKind.Down, key: "right"))
+    Computer.wait(0.5)
+    expect(session.appMenuIndex).toBe(0)
+    expect(Computer.t!.has("Minimise", AccessRole.MenuItem)).toBeTrue()
+    session.closeMenus()
+    Computer.wait(0.5)
+  end
+
+  test "are under the next title at once with motion reduced" do
+    local session = start()
+    MotionPrefs.reduced = true
+    session.appMenuLeft = 60.0
+    session.openAppMenu(0)
+    Computer.wait(0.5)
+    local was = left("Minimise")
+    session.slideAppMenu(1, 160.0)
+    Computer.frames(2)
+    expect(left("Minimise")).toBe(was + 100.0)
+    session.closeMenus()
+    Computer.wait(0.5)
+  end
+
+  test "choose nothing where the menu before had an item" do
+    local session = start()
+    local ax, ay = title("Editor")
+    local sx, sy = title("System")
+    Headless.moveMouse(sx, sy)
+    Computer.frames(2)
+    Headless.pressMouse(1)
+    Computer.wait(0.5)
+    expect(session.menuOpen).toBeTrue()
+    local lx, ly = title("Log Out…")
+    Headless.moveMouse(ax, ay)
+    Computer.wait(0.6)
+    expect(session.appMenuOpen).toBeTrue()
+    -- Under the app's menu, which is shorter.
+    Headless.moveMouse(lx, ly)
+    Headless.releaseMouse(1)
+    Computer.frames(3)
+    expect(session.confirming).toBe("")
+    session.closeMenus()
+    Computer.wait(0.5)
+  end
+
+  test "and the panels at its other end: one glass, taking the next one's size" do
+    local session = start()
+    local bare = Computer.t!.pixel(974.0, 33.0)
+    session.togglePanel("control")
+    Computer.wait(0.6)
+    expect(ControlCentre.width > StatusPanel.width + 20.0).toBeTrue()
+    -- Where only the wider of the two is, and how far down it goes.
+    local x = 1274.0 - ControlCentre.width + 20.0
+    expect(Computer.t!.pixel(x, 33.0) == bare).toBeFalse()
+    local whole = Computer.t!.pixel(x, 33.0)
+    session.togglePanel("sound")
+    -- The glass's edge goes past it: glass and then none, not a glass
+    -- fading away there (its edge itself is seen for a frame or two).
+    local between = 0
+    for i = 1, 40 do
+      Computer.frames(1)
+      local now = Computer.t!.pixel(x, 33.0)
+      if now != whole and now != bare then
+        between += 1
+      end
+    end
+    expect(between <= 3).toBeTrue()
+    expect(Computer.t!.pixel(x, 33.0)).toBe(bare)
+    expect(Computer.t!.has("Sound")).toBeTrue()
+    session.closePanel()
+    Computer.wait(0.5)
+  end
+end

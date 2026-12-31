@@ -13,7 +13,7 @@ import shine
 from uikit import Activity, Color, Date, Display, Element, MotionPrefs, Repaint
 from "wmapi" import PackageUpdate, AppJob, InstalledApp, BarMenu, BarMenuItem, FoundFile, SearchAgent, WmAppEvents, BluetoothDevice, MachineInfo, Presets, SoundOutput, StorageReport, SystemInfo, SystemLook, Fonts, WifiNetwork, WmOptions, WmService, WmSettings
 from wm import Alerts, AppInfo, Client, Hardware, Keymap, Launcher, Layouts, Machine, Media, Pointer, Power, Program, Rotation, Session, Split, System, Zones
-from ui import Clock, Dock, LookFade, Palette
+from ui import Clock, Dock, DockLens, LookFade, Palette
 from log import Logger
 from GraphicsCard import GraphicsCard
 from GraphicsDriver import GraphicsDriver
@@ -222,6 +222,8 @@ export class SettingsService implements WmSettings
     options.menuBarTitle = Palette.menuBarTitle
     options.dockSize = Dock.size
     options.dockAutohide = Dock.autohide
+    options.dockMagnify = DockLens.chosen
+    options.dockMagnified = DockLens.most
     options.dockInApps = Session.dockInApps
     options.dockApps = String.join(",", self.session.dockOrder)
     local pages: table<string> = {}
@@ -398,6 +400,7 @@ export class SettingsService implements WmSettings
     Palette.snapGaps = options.snapGaps
     Palette.menuBarTitle = options.menuBarTitle
     Dock.configure(options.dockSize, options.dockAutohide)
+    DockLens.configure(options.dockMagnify, options.dockMagnified)
     if options.dockInApps != Session.dockInApps then
       Session.dockInApps = options.dockInApps
       -- From the one way to the other, the Dock as the new way has it.

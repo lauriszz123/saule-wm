@@ -8,12 +8,19 @@
 -- a little as it goes back.
 --
 --   capture   the next frame is drawn whole, and its picture taken last
---   captured  the window's new state taken on (`step`)
 --   waiting   the picture over it all until the app has drawn
 --   fading    the picture fading
 --
--- While it runs, presses go nowhere. With motion reduced, the window
--- fills the screen or leaves it at once.
+-- Asked for the other while it is on its way (a video put back as it
+-- comes), it turns round where it is: the picture, which is of what is
+-- asked for now, comes back over the window, the window is given its old
+-- place again under it, and once the app has drawn itself there the
+-- picture fades with nothing to show of it. Asked again for the first, it
+-- turns round again.
+--
+-- Until the window is there, presses go nowhere; while the picture fades
+-- they are the window's. With motion reduced, the window fills the screen
+-- or leaves it at once.
 
 import shine
 from uikit import *
@@ -30,12 +37,18 @@ export class Filling extends View
 
   static local phase: string = ""
   static local client: Client? = nil
+  -- What is asked for, and what the picture is of: the window filling
+  -- the screen, or not.
   static local on: boolean = false
+  static local was: boolean = false
+  -- How far the picture has faded.
   static local at: float = 0.0
   static local waited: float = 0.0
   -- The app's picture's width as the screen was captured: one of another
   -- width is the app drawn at its new size.
   static local drawnWidth: float = -1.0
+  -- That on the picture: what it draws once it is back there.
+  static local firstWidth: float = -1.0
   -- The screen as it was, and its size then (points).
   static local picture: Canvas? = nil
   static local wide: float = 0.0
@@ -57,19 +70,37 @@ export class Filling extends View
   end
 
   -- `client` asks to fill the screen (`on`), or no longer to: true where
-  -- it is to be done at once (motion reduced, or already in the middle
-  -- of one), false where it is done once the screen has been captured.
+  -- it is to be done at once (motion reduced, or another window in the
+  -- middle of it), false where it is done once the screen has been
+  -- captured, or turns round.
   static fn begin(client: Client, on: boolean) -> boolean
-    if MotionPrefs.reduced or Filling.busy() then
+    if Filling.busy() then
+      if Filling.client != client then
+        return true
+      end
+      Filling.on = on
+      -- Not begun yet: there is nothing to turn round.
+      if Filling.phase == "capture" and client.fullscreen == on then
+        Filling.done()
+      end
+      Repaint.request("Filling")
+      return false
+    end
+    if MotionPrefs.reduced then
       return true
     end
     Filling.phase = "capture"
     Filling.client = client
     Filling.on = on
+    Filling.was = client.fullscreen
     Filling.at = 0.0
-    Filling.waited = 0.0
     Repaint.request("Filling")
     return false
+  end
+
+  static local fn done() -> nil
+    Filling.phase = ""
+    Filling.client = nil
   end
 
   -- A frame's step: true when the windows are to be built again.
@@ -79,41 +110,69 @@ export class Filling extends View
       return false
     end
     Repaint.request("Filling")
-    if phase == "captured" then
-      local client = Filling.client
-      Filling.phase = "waiting"
-      if client != nil then
-        client!.fullscreen = Filling.on
-        session.refresh()
+    local client = Filling.client
+    if client == nil then
+      Filling.done()
+      return false
+    end
+    local way = FrameStep.of(dt) / Math.max(MotionPrefs.time(Filling.fadeTime), 0.01)
+    -- Closed on its way, there is only the picture to fade.
+    local closed = client!.leaving or session.find(client!.id) == nil
+    if client!.fullscreen != Filling.on and not closed then
+      -- The picture back over it all first, where it had begun to fade.
+      Filling.at -= way
+      if Filling.at > 0.0 then
+        Filling.phase = "returning"
+        return false
       end
+      Filling.at = 0.0
+      Filling.waited = 0.0
+      Filling.phase = "waiting"
+      Filling.drawnWidth = Filling.width()
+      client!.fullscreen = Filling.on
+      session.refresh()
       return true
     end
-    if phase == "waiting" then
+    if phase == "waiting" and not closed then
       Filling.waited += FrameStep.of(dt)
       if Filling.drawn() or Filling.waited >= Filling.patience then
         Filling.phase = "fading"
       end
       return false
     end
-    Filling.at = Math.min(1.0, Filling.at + FrameStep.of(dt) / MotionPrefs.time(Filling.fadeTime))
+    Filling.phase = "fading"
+    Filling.at = Math.min(1.0, Filling.at + way)
     if Filling.at >= 1.0 then
-      Filling.phase = ""
-      Filling.client = nil
+      Filling.done()
     end
     return false
   end
 
-  -- Whether the app has drawn itself at its new size.
-  static local fn drawn() -> boolean
+  -- How wide the app's own picture of its window is; -1 for none.
+  static local fn width() -> float
     local client = Filling.client
     if client == nil then
-      return true
+      return -1.0
     end
     local image = Compositor.image(client!.id)
     if image == nil then
+      return -1.0
+    end
+    return image!.getWidth() as float
+  end
+
+  -- Whether the app has drawn itself at its new size.
+  static local fn drawn() -> boolean
+    local wide = Filling.width()
+    if wide < 0.0 then
       return false
     end
-    return Math.abs((image!.getWidth() as float) - Filling.drawnWidth) > 2.0
+    -- Back at the size it had on the picture: which it may never have
+    -- left, turned round before it had drawn another.
+    if Filling.on == Filling.was then
+      return Math.abs(wide - Filling.firstWidth) <= 2.0 and Filling.waited > 0.04
+    end
+    return Math.abs(wide - Filling.drawnWidth) > 2.0
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
@@ -145,15 +204,8 @@ export class Filling extends View
       Graphics.capture(kept!, x, y, w, h)
       Filling.wide = w
       Filling.high = h
-      Filling.drawnWidth = -1.0
-      local client = Filling.client
-      if client != nil then
-        local image = Compositor.image(client!.id)
-        if image != nil then
-          Filling.drawnWidth = image!.getWidth() as float
-        end
-      end
-      Filling.phase = "captured"
+      Filling.firstWidth = Filling.width()
+      Filling.phase = "waiting"
       Repaint.request("Filling")
       return
     end
@@ -167,8 +219,13 @@ export class Filling extends View
     local e = 1.0 - left * left * left
     local alpha = 1.0 - e
     local grow = Filling.zoom
-    if not Filling.on then
+    if Filling.was then
       grow = -grow
+    end
+    -- What is under it is what it is of: it only fades.
+    local client = Filling.client
+    if client != nil and client!.fullscreen == Filling.was then
+      grow = 0.0
     end
     local size = 1.0 + grow * e
     local pw = picture!.getWidth() as float
@@ -180,6 +237,6 @@ export class Filling extends View
   end
 
   fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
-    return Filling.busy()
+    return Filling.busy() and Filling.phase != "fading"
   end
 end

@@ -12,12 +12,12 @@
 --   Force Quit Editor
 --
 -- "Settings…" is there for an app that said it has settings
--- (`WmSettings.describeApp`); choosing it sends the app Ctrl+comma.
+-- (`WmSettings.describeApp`); choosing it sends the app Ctrl+comma. The
+-- items only: the glass they are on, and where it hangs, is `MenuLayer`'s.
 
 from uikit import *
 from "wmapi" import BarMenu, KeyActions
 from wm import Client, Keymap, Session
-from Palette import Palette
 from MenuKeys import MenuKeys
 from SystemMenu import SystemMenu
 from SystemMenuItem import SystemMenuItem
@@ -25,28 +25,29 @@ from SystemMenuItem import SystemMenuItem
 export class AppMenu extends View
   session: Session
 
-  -- How far from the screen's left edge it hangs: under the name.
-  left: float
+  -- Which of the app's: 0 its own, under its name, then the menus it
+  -- gave the bar.
+  index: integer
 
-  fn init(session: Session, left: float, key: string? = nil)
+  fn init(session: Session, index: integer, key: string? = nil)
     self.super(key)
     self.session = session
-    self.left = left
+    self.index = index
   end
 
   fn body(context: BuildContext) -> View
     local session = self.session
     local client = session.focused
     local items: table<View> = {}
-    MenuKeys.begin("app " .. tostring(session.appMenuIndex))
+    MenuKeys.begin("app " .. tostring(self.index))
 
     -- One of the menus the app gave the bar (File, Edit…): its items.
     local menus: table<BarMenu> = {}
     if client != nil then
       menus = session.menusOf(client!)
     end
-    if session.appMenuIndex > 0 and session.appMenuIndex <= #menus then
-      items = AppMenu.given(session, client!, menus[session.appMenuIndex])
+    if self.index > 0 and self.index <= #menus then
+      items = AppMenu.given(session, client!, menus[self.index])
     elseif client != nil then
       local info = session.appInfo(client!)
       -- An app that is itself an About window ("About This System") has
@@ -122,36 +123,8 @@ export class AppMenu extends View
     end
 
     local fill = StackAlignment.Fill
-    local list = VStack(alignment: fill, spacing: 1.0, children: items)
-    -- As wide as its widest item, but no narrower than the app's own.
-    local width = Palette.menuWidth
-    if session.appMenuIndex > 0 then
-      width = Palette.menuWidth + 20.0
-    end
-    local glass = Backdrop(
-      child: list.padding(5.0),
-      blur: Palette.launcherBlur,
-      saturation: Palette.glassSaturation,
-      tint: Palette.launcher,
-      radius: 8.0
-    )
-    local card = glass.background(nil, 8.0, border: Palette.launcherOutline)
-      .accessibility(role: AccessRole.Menu, modal: true)
-    local nothing = fn()
-    end
-    local held = GestureArea(
-      child: card.frame(width: width),
-      onTap: nothing
-    )
-    local placed = VStack(alignment: StackAlignment.Leading) do
-      Spacer().frame(height: Palette.barHeight)
-      held.padding(insets: EdgeInsets.only(left: self.left))
-      Spacer()
-    end
-    local close = fn()
-      session.closeAppMenu()
-    end
-    return GestureArea(child: placed, onTap: close)
+    local list = VStack(alignment: fill, sizing: StackSize.Fit, spacing: 1.0, children: items)
+    return list.padding(5.0).accessibility(role: AccessRole.Menu, modal: true)
   end
 
   -- The items of a menu the app gave: chosen, the app is told which.

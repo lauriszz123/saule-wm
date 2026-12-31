@@ -3,6 +3,7 @@ from uikit import *
 from wm import Session, Search, System
 from support.Computer import Computer
 from ui.Dock import Dock
+from ui.DockLens import DockLens
 from ui.DockApp import DockApp
 from ui.DockMenu import DockMenu
 from ui.LevelBar import LevelBar
@@ -100,7 +101,8 @@ describe "The shell's surfaces" do
     expect(Computer.jump(fn() session.keepInDock("music", true) end) < 0.7).toBeTrue()
   end
 
-  test "an icon in the Dock stands higher under the pointer" do
+  test "an icon in a Dock not magnified stands higher under the pointer" do
+    DockLens.configure(false, 1.4)
     start()
     DockApp.risesAnyway = true
     local place = Computer.t!.find("Files").frame
@@ -114,6 +116,7 @@ describe "The shell's surfaces" do
     Headless.moveMouse(600.0, 200.0)
     Computer.wait(0.6)
     expect(Computer.light(place.x + place.width / 2.0, place.y - 1.0)).toBe(top)
+    DockLens.configure(true, 1.4)
   end
 
   test "the volume's sign slides to its new end" do

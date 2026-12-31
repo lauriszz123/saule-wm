@@ -1,0 +1,135 @@
+-- The menus that hang from the bar's left: the sun's and the app's own,
+-- one glass for them all. Opened, it fades in where its title is, as a
+-- Mac's; another of them opened while it is there, the glass slides
+-- under that title and takes that menu's size as the items on it change
+-- (`MenuGlass`), rather than one menu closing and another opening. Closed,
+-- it fades away with what it showed.
+--
+-- With motion reduced it is under the other title at once, and only the
+-- items fade.
+
+import shine
+from uikit import *
+from wm import Session
+from Palette import Palette
+from AppMenu import AppMenu
+from FrameStep import FrameStep
+from MenuGlass import MenuFace, MenuGlass
+from SystemMenu import SystemMenu
+
+export class MenuLayer extends View
+  session: Session
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  -- Which menu is open: "system", "app 0" (the app's name), "app 1" and
+  -- on (the menus it gave the bar), or "" for none.
+  static fn open(session: Session) -> string
+    if session.menuOpen then
+      return "system"
+    end
+    if session.appMenuOpen then
+      return "app ${session.appMenuIndex}"
+    end
+    return ""
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag = el.data.scratch
+    local wanted = MenuLayer.open(self.session) != ""
+    local seen = motionIn(bag, "seen", Durations.surface)
+    if wanted then
+      seen.duration = Durations.surface
+    else
+      seen.duration = Durations.away(Durations.surface)
+    end
+    seen.animate(wanted)
+    if seen.step(FrameStep.of(dt)) then
+      MenuLayer.mark(el)
+    end
+    -- Come or gone all the way: built with it, or without.
+    if (wanted or seen.value > 0.0) != (bag.built == true) then
+      el.markNeedsBuild()
+    end
+  end
+
+  -- The glass is to be drawn again, and only that.
+  static local fn mark(el: Element) -> nil
+    local node = el.childAt(1)
+    while node != nil do
+      if node!.view is MenuGlass then
+        MenuGlass.mark(node!, node!.childAt(1)!)
+        return
+      end
+      node = node!.childAt(1)
+    end
+  end
+
+  -- Away, with nothing built: built again with the screen, it would be
+  -- nothing again.
+  fn keepsBuilt(el: Element) -> boolean
+    return el.data.scratch.built == false and MenuLayer.open(self.session) == ""
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local bag = context.data().scratch
+    local open = MenuLayer.open(session)
+    local seen = motionIn(bag, "seen", Durations.surface)
+    bag.built = open != "" or seen.value > 0.0
+    if not (bag.built == true) then
+      bag.faces = nil
+      return Spacer()
+    end
+
+    -- What was on it goes as the next comes; closing, it keeps the last.
+    local shown = MenuFace.turn((bag.faces as table<MenuFace>?) ?? {}, open)
+    if open != "" then
+      MenuLayer.fill(session, shown[#shown]!)
+    end
+    bag.faces = shown
+
+    local close = fn()
+      session.closeMenus()
+    end
+    local owner = context.element()
+    local glass = MenuGlass(shown, bag, Palette.barHeight, fn()
+      owner.markNeedsBuild()
+    end)
+    return GestureArea(child: glass, onTap: close)
+  end
+
+  -- What is on the menu `face`, and where it hangs.
+  static fn fill(session: Session, face: MenuFace) -> nil
+    face.width = Palette.menuWidth
+    if face.id == "system" then
+      face.left = 6.0
+      face.kept = KeptView(SystemMenu(session))
+      return
+    end
+    -- As wide as its widest item, but no narrower than the app's own.
+    if session.appMenuIndex > 0 then
+      face.width += 20.0
+    end
+    face.left = session.appMenuLeft
+    face.kept = KeptView(AppMenu(session, session.appMenuIndex))
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local seen = motionIn(el.data.scratch, "seen", Durations.surface).value
+    if seen <= 0.0 then
+      return
+    end
+    local was = Graphics.getOpacity()
+    Graphics.setOpacity(was * seen)
+    el.paintChildren(x, y)
+    Graphics.setOpacity(was)
+  end
+end

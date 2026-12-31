@@ -196,7 +196,7 @@ export class MissionControl extends View
         local id = client.id
         local picked = client
         local face = MissionWindow(client, session.appName(client), lit)
-        local area = GestureArea(child: face, onTap: fn()
+        local area = Pressable(face, onTap: fn()
           session.missionPick(picked)
         end, onHover: fn(over: boolean)
           if over then
@@ -260,7 +260,7 @@ export class MissionControl extends View
           session.closeMission()
           session.show(number)
         end
-        Table.insert(items, GestureArea(child: VStack(alignment: StackAlignment.Center, spacing: 6.0, sizing: StackSize.Fit, children: {framed, name}), onTap: go))
+        Table.insert(items, Pressable(VStack(alignment: StackAlignment.Center, spacing: 6.0, sizing: StackSize.Fit, children: {framed, name}), onTap: go))
       elseif next == 0 then
         next = number
       end
@@ -272,7 +272,7 @@ export class MissionControl extends View
         .frame(width: 54.0, height: MissionControl.thumbH)
         .background(Palette.wash, radius: 8.0)
       local number = next
-      Table.insert(items, GestureArea(child: plus, onTap: fn()
+      Table.insert(items, Pressable(plus, radius: 8.0, onTap: fn()
         session.closeMission()
         session.show(number)
       end))

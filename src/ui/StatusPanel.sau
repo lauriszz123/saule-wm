@@ -18,6 +18,7 @@ from uikit import *
 from wm import Media, Notice, Playing, Power, SeenNetwork, Session, SoundCard, System
 from Clock import Clock
 from Palette import Palette
+from MenuGlass import MenuFace, MenuGlass
 from DrivesPanel import DrivesPanel
 from MicPanel import MicPanel
 from SoundRows import SoundRows
@@ -35,10 +36,6 @@ export class StatusPanel extends View
   -- The most networks listed at once.
   static networks: integer = 7
 
-  -- What was asked last: as the panel fades away it is closed already,
-  -- and should still show what it showed.
-  static local last: string = "sound"
-
   -- Which panel this is ("sound", "control", ...).
   asked: string
 
@@ -46,16 +43,6 @@ export class StatusPanel extends View
     self.super(key)
     self.session = session
     self.asked = asked
-  end
-
-  -- The panel open now; another opened in its place fades in over it as
-  -- it goes.
-  static fn current(session: Session) -> View
-    if session.panel != "" then
-      StatusPanel.last = session.panel
-    end
-    local asked = StatusPanel.last
-    return Appear(StatusPanel(session, asked), id: asked, rise: 0.0)
   end
 
   fn ticks() -> boolean
@@ -103,41 +90,15 @@ export class StatusPanel extends View
       children: rows
     )
     local inset = EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0)
-    local glass = Backdrop(
-      child: list.padding(insets: inset),
-      blur: Palette.launcherBlur,
-      saturation: Palette.glassSaturation,
-      tint: Palette.launcher,
-      radius: 10.0
-    )
-    local card = glass.background(nil, 10.0, border: Palette.launcherOutline)
-    local themed = Theme(data: StatusPanel.theme(), child: card)
+    return Theme(data: StatusPanel.theme(), child: list.padding(insets: inset))
+  end
 
-    -- A press on the panel's own background is the panel's, and does
-    -- nothing; anywhere else closes it.
-    local nothing = fn()
-    end
-    local wide = StatusPanel.width
+  -- How wide the panel called `asked` is.
+  static fn wide(asked: string) -> float
     if asked == "control" then
-      wide = ControlCentre.width
+      return ControlCentre.width
     end
-    local sized = themed.frame(width: wide)
-    local held = GestureArea(child: sized, onTap: nothing)
-    local placed = VStack(alignment: StackAlignment.Trailing) do
-      held.padding(insets: EdgeInsets.only(right: 6.0))
-      Spacer()
-    end
-    local close = fn()
-      session.closePanel()
-    end
-    local below = GestureArea(child: placed, onTap: close)
-
-    -- The bar itself is left to the bar: clicking another of its
-    -- pictures goes straight to that one's panel.
-    return VStack(alignment: StackAlignment.Fill) do
-      Spacer().frame(height: Palette.barHeight)
-      below.expanded()
-    end
+    return StatusPanel.width
   end
 
   -- uikit's own controls (the slider, the switch) in the bar's colours.
@@ -534,5 +495,45 @@ export class StatusPanel extends View
       end,
       key: "password-" .. name
     )
+  end
+end
+
+-- The panel open now on its glass; another opened in its place, the glass
+-- takes that one's size as what is on it changes (`MenuGlass`).
+export class StatusPanels extends View
+  session: Session
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local bag = context.data().scratch
+    -- As it fades away it is closed already, and still shows what it did.
+    local open = session.panel
+    local shown = MenuFace.turn((bag.faces as table<MenuFace>?) ?? {}, open)
+    if open != "" then
+      local face = shown[#shown]!
+      face.left = 6.0
+      face.trailing = true
+      face.width = StatusPanel.wide(open)
+      face.kept = KeptView(StatusPanel(session, open))
+    end
+    bag.faces = shown
+    local owner = context.element()
+    local glass = MenuGlass(shown, bag, 0.0, fn()
+      owner.markNeedsBuild()
+    end)
+    local below = GestureArea(child: glass, onTap: fn()
+      session.closePanel()
+    end)
+    -- The bar itself is left to the bar: clicking another of its
+    -- pictures goes straight to that one's panel.
+    return VStack(alignment: StackAlignment.Fill) do
+      Spacer().frame(height: Palette.barHeight)
+      below.expanded()
+    end
   end
 end

@@ -1,0 +1,161 @@
+-- The icon a finger carries over a tablet's home screen (`HomeGrid` has
+-- the finger), drawn over everything, the Dock too: where the finger is, a
+-- little larger, as if lifted. Let go of, it goes to its place from there,
+-- on the home screen or in the Dock, down to the size it has there; its
+-- place stays empty until it has come (`Glide.landing`).
+
+import shine
+from uikit import *
+from wm import Session
+from AppIcon import AppIcon
+from Dock import Dock
+from HomeBar import HomeBar
+from FrameStep import FrameStep
+from Glide import Glide
+from HomeChanges import HomeChanges
+
+export class Carried extends View
+  icon: float
+
+  static lift: float = 1.12
+
+  -- What the finger is doing on the home screen (`HomeGrid`'s own).
+  static finger: table<string, any> = {}
+
+  -- Over the whole screen, from its top left corner: where the finger is
+  -- on the screen (`sx`, `sy`) is where it is drawn, as `AppIcon.at` has it.
+  fn init(icon: float, key: string? = nil)
+    self.super(key)
+    self.icon = icon
+  end
+
+  -- Let go of, by the finger `finger`: on to its place, in the Dock
+  -- where it was taken there (`docked`).
+  static fn land(finger: table<string, any>, docked: boolean) -> nil
+    local title = (finger.carriedTitle as string?) ?? ""
+    if title == "" or MotionPrefs.reduced then
+      return
+    end
+    local name = String.lower(title)
+    Glide.landing = "home:" .. name
+    if docked then
+      Glide.landing = "dock:" .. name
+      -- Its place on the home screen, empty until now.
+      HomeChanges.come(finger, name)
+    end
+    finger.landed = 0.0
+  end
+
+  -- Where among the apps kept in the Dock an icon carried to (`sx`, `sy`)
+  -- on the screen would go (from 1); 0 where that is not over the Dock,
+  -- or the app is kept there already. The Dock stands centred along the
+  -- foot over the home bar, its kept apps first, then those only open
+  -- after a line.
+  static fn dockSlot(session: Session, width: float, sx: float, sy: float, name: string) -> integer
+    if not Dock.shown(session) or session.inDock(name) or not Session.dockable(name) then
+      return 0
+    end
+    local _, h = Window.getSize()
+    local high = (h as float) / Window.getScale()
+    local top = high - HomeBar.height - Dock.height
+    if sy < top - 12.0 then
+      return 0
+    end
+    local kept = 0
+    for program in session.dockPrograms() do
+      if session.inDock(String.lower(program.name)) then
+        kept += 1
+      end
+    end
+    local open = #Dock.recents(session)
+    local slot = Dock.iconNow(session) + 8.0
+    local wide = ((kept + open) as float) * slot - 8.0 + 24.0
+    if open > 0 and kept > 0 then
+      wide += 17.0
+    end
+    -- With the room already open, it is that much wider.
+    wide += slot * session.dockGap
+    local left = (width - wide) / 2.0 + 12.0
+    -- The Dock runs from the right where the language is written right to
+    -- left.
+    local along = sx
+    if Locale.rightToLeft() then
+      along = width - sx
+    end
+    local at = Math.floor((along - left) / slot + 0.5) + 1
+    return Math.clamp(at, 1, kept + 1)
+  end
+
+  fn body(context: BuildContext) -> View
+    local title = (Carried.finger.carriedTitle as string?) ?? ""
+    if Carried.held() == "" or title == "" then
+      return Spacer()
+    end
+    return ZStack(children: {
+      Spacer(),
+      Positioned(left: 0.0, top: 0.0, child: AppIcon(title).frame(width: self.icon, height: self.icon)),
+    })
+  end
+
+  -- What is drawn: the app carried, or the place one is on its way to;
+  -- "" for nothing.
+  static local fn held() -> string
+    local carried = (Carried.finger.carried as string?) ?? ""
+    if carried != "" then
+      return carried
+    end
+    return Glide.landing
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local finger = Carried.finger
+    if Glide.landing != "" then
+      local landed = ((finger.landed as float?) ?? 1.0) + FrameStep.of(dt) / Math.max(Glide.time * MotionPrefs.pace, 0.01)
+      finger.landed = landed
+      -- There, or another picked up already.
+      if landed >= 1.0 or ((finger.carried as string?) ?? "") != "" then
+        Glide.landing = ""
+      end
+    end
+    local held = Carried.held()
+    -- Picked up or come to its place: built again, with the icon or
+    -- without.
+    if held != ((el.data.scratch.built as string?) ?? "") then
+      el.data.scratch.built = held
+      el.markNeedsBuild()
+    end
+    if held != "" then
+      el.markNeedsPaint()
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    if Carried.held() == "" then
+      return
+    end
+    local fx = (Carried.finger.sx as float?) ?? 0.0
+    local fy = (Carried.finger.sy as float?) ?? 0.0
+    local k = Carried.lift
+    if Glide.landing != "" then
+      local to = AppIcon.at(Glide.landing)
+      if to != nil then
+        -- Quick at first and settling, as those that made room for it.
+        local u = 1.0 - Math.clamp((Carried.finger.landed as float?) ?? 1.0, 0.0, 1.0)
+        local t = 1.0 - u * u * u
+        fx += (to![1]! + to![3]! / 2.0 - fx) * t
+        fy += (to![2]! + to![3]! / 2.0 - fy) * t
+        k += (to![3]! / self.icon - k) * t
+      end
+    end
+    Graphics.push()
+    Graphics.translate(fx, fy)
+    Graphics.scale(k, k)
+    Graphics.translate(-x - self.icon / 2.0, -y - self.icon / 2.0)
+    el.paintChildren(x, y)
+    Graphics.pop()
+  end
+end

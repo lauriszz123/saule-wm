@@ -23,6 +23,7 @@ from LauncherView import LauncherView
 from SearchGlyph import SearchGlyph
 from AppIcon import AppIcon
 from HomeGrid import HomeGrid
+from FoundRows import FoundRows
 from Swipe import Swipe
 from TouchKeyboard import TouchKeyboard
 
@@ -182,8 +183,8 @@ export class TabletSearch extends View
         session.refresh()
       end
     )
-    local cancel = GestureArea(
-      child: Text("Cancel").font(17.0).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 12.0)),
+    local cancel = Pressable(
+      Text("Cancel").font(17.0).foregroundStyle(Palette.accent).padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 12.0)),
       onTap: fn()
         session.closeSearch()
       end
@@ -217,17 +218,20 @@ export class TabletSearch extends View
   static fn results(session: Session, hits: table<SearchHit>, typed: string) -> View
     if #hits == 0 then
       local said = "No Results for “" .. typed .. "”"
-      return Text(said).font(17.0).foregroundStyle(Palette.dimText).centered().frame(height: 80.0)
+      local none = Text(said).font(17.0).foregroundStyle(Palette.dimText).centered().frame(height: 80.0)
+      return FoundRows({none})
     end
     local rows: table<View> = {}
     for i = 1, Math.min(#hits, TabletSearch.rows) do
+      -- The line over a row is its own, for the two to move as one.
+      local line: table<View> = {}
       if i > 1 then
-        Table.insert(rows, Divider(indent: 60.0, color: Palette.rule()))
+        Table.insert(line, Divider(indent: 60.0, color: Palette.rule()))
       end
-      Table.insert(rows, TabletSearch.row(session, hits[i]))
+      Table.insert(line, TabletSearch.row(session, hits[i]))
+      Table.insert(rows, VStack(alignment: StackAlignment.Fill, children: line, key: FoundRows.key(hits[i])))
     end
-    local list = VStack(alignment: StackAlignment.Fill, children: rows)
-    return list.background(Palette.tabletField, 14.0)
+    return FoundRows(rows, card: Palette.tabletField)
   end
 
   static fn row(session: Session, hit: SearchHit) -> View
@@ -241,8 +245,9 @@ export class TabletSearch extends View
       Text(hit.detail).font(14.0).foregroundStyle(Palette.dimText)
     end
     local inset = EdgeInsets.symmetric(horizontal: 12.0)
-    return GestureArea(
-      child: line.padding(insets: inset).frame(height: TabletSearch.rowHeight),
+    return Pressable.row(
+      line.padding(insets: inset).frame(height: TabletSearch.rowHeight),
+      radius: 14.0,
       onTap: fn()
         session.openFound(hit)
       end

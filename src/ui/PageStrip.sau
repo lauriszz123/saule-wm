@@ -1,0 +1,90 @@
+-- The home screen's pages in a strip, which a finger slides across.
+
+import shine
+from uikit import *
+
+-- The pages side by side, the one shown on the screen: following a
+-- finger across (`finger.dx`), and let go, gliding on to the page it
+-- settles on (`finger.page`).
+export class PageStrip extends View
+  pages: table<View>
+  finger: table<string, any>
+
+  -- What is in it stands where the screen says, in every language: not
+  -- mirrored where the language is written right to left.
+  fn mirrors() -> boolean
+    return false
+  end
+
+  fn init(pages: table<View>, finger: table<string, any>)
+    self.super(nil)
+    self.pages = pages
+    self.finger = finger
+  end
+
+  fn childViews() -> table<View>
+    return self.pages
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local size = constraints.biggest()
+    for i = 1, el.childCount() do
+      local child: Element? = el.childAt(i)
+      if child != nil then
+        child!.layout(Constraints(size.width, size.width, size.height, size.height))
+        child!.offset = Offset(((i - 1) as float) * size.width, 0.0)
+      end
+    end
+    return size
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local finger = self.finger
+    local target = (((finger.page as integer?) ?? 1) - 1) as float
+    local pos = (finger.pos as float?) ?? target
+    local dx = (finger.dx as float?) ?? 0.0
+    if dx == 0.0 and pos != target then
+      local next = pos + (target - pos) * Math.min(dt * MotionPrefs.rate(Durations.track), 1.0)
+      if Math.abs(next - target) < 0.001 or MotionPrefs.reduced then
+        next = target
+      end
+      finger.pos = next
+    end
+    -- Slid across: drawn again where it is, the pages' pictures put down
+    -- further along over the wallpaper (nothing under them changed).
+    local shift = self.shift(el)
+    if shift != el.shiftX then
+      el.markMoved()
+    end
+  end
+
+  -- How far across the pages are drawn: whole pixels of the screen, so
+  -- that a page's picture lands on them as it would standing still.
+  fn shift(el: Element) -> float
+    local finger = self.finger
+    local target = (((finger.page as integer?) ?? 1) - 1) as float
+    local pos = (finger.pos as float?) ?? target
+    local along = -pos * el.size.width + ((finger.dx as float?) ?? 0.0)
+    return Motion.whole(along, Display.scale())
+  end
+
+  -- Only the pages in sight: the rest are not drawn, nor kept.
+  fn paint(el: Element, x: float, y: float) -> nil
+    local shift = self.shift(el)
+    local wide = el.size.width
+    el.shiftX = shift
+    for i = 1, el.childCount() do
+      local child: Element? = el.childAt(i)
+      if child != nil then
+        local left = child!.offset.dx + shift
+        if left < wide and left + child!.size.width > 0.0 then
+          child!.paint(x + shift, y)
+        end
+      end
+    end
+  end
+end

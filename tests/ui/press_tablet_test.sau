@@ -1,0 +1,134 @@
+import shine
+from uikit import *
+from wm import Session, Client, System
+from support.Tablet import Pad, app, closeApp
+
+-- A tablet's own buttons answer the finger: each is seen to change under
+-- it, before anything it does is done.
+
+describe "A finger on a tablet's own buttons" do
+  local wait = fn(seconds: float)
+    for i = 1, Math.ceil(seconds / Tester.frameTime) do
+      Fake.advance(Tester.frameTime)
+      Pad.t!.pump()
+    end
+  end
+
+  local patch = fn(x: float, y: float) -> table<integer>
+    local path = Os.tmpname() .. ".png"
+    Graphics.captureScreenshot(path)
+    local image = Graphics.loadImage(path)!
+    Os.remove(path)
+    local out: table<integer> = {}
+    local scale = Display.scale()
+    for j = -20, 20 do
+      for i = -36, 36 do
+        local px = Math.clamp(Math.floor(x * scale) + i, 0, image.getWidth() - 1)
+        local py = Math.clamp(Math.floor(y * scale) + j, 0, image.getHeight() - 1)
+        local r, g, b = Tester.rgb(image.getPixel(px, py))
+        Table.insert(out, r + g + b)
+      end
+    end
+    return out
+  end
+
+  local to = fn(x: float, y: float)
+    local backing = Graphics.getDPIScale()
+    Headless.moveMouse(Display.toPhysical(x) / backing, Display.toPhysical(y) / backing)
+  end
+
+  local answers = fn(x: float, y: float) -> boolean
+    local rest = patch(x, y)
+    to(x, y)
+    Headless.pressMouse(1)
+    wait(0.25)
+    local held = patch(x, y)
+    to(x, y + 300.0)
+    wait(0.05)
+    Headless.releaseMouse(1)
+    wait(0.8)
+    local sum = 0
+    for i = 1, #rest do
+      sum += Math.abs(rest[i]! - held[i]!)
+    end
+    return sum > 200
+  end
+
+  local over = fn(text: string) -> boolean
+    local found = Pad.t!.findAll(text)
+    if #found == 0 then
+      throw Error("nothing says " .. text .. ":\n" .. Pad.t!.describe())
+    end
+    local box = found[#found]!.frame
+    return answers(box.x + box.width / 2.0, box.y + box.height / 2.0)
+  end
+
+  before do
+    Pad.fresh()
+    Pad.session!.settingUp = false
+    Pad.session!.locked = false
+    Pad.session!.refresh()
+    wait(0.5)
+  end
+
+  after do
+    System.hasPassword = false
+    Pad.done()
+  end
+
+  test "the search's Cancel and what it finds" do
+    local session = Pad.session!
+    session.openSearch()
+    wait(1.0)
+    expect(over("Cancel")).toBeTrue()
+    session.openSearch()
+    session.searchText = "2+2"
+    session.refresh()
+    wait(1.0)
+    expect(over("Calculator")).toBeTrue()
+    session.closeSearch()
+  end
+
+  test "the notifications' Clear All, a stack, Show Less and its cross" do
+    local session = Pad.session!
+    session.notify("One", "Said first", "Files")
+    session.notify("Two", "Said second", "Files")
+    wait(8.0)
+    session.openPanel("notifications")
+    wait(1.0)
+    expect(over("Clear All")).toBeTrue()
+    -- The title's words begin at the card's left.
+    expect(answers(60.0, 410.0)).toBeTrue()
+    Pad.t!.tap("Two")
+    wait(1.0)
+    expect(over("Show Less")).toBeTrue()
+    expect(over("✕")).toBeTrue()
+    session.closePanel()
+  end
+
+  test "an app's dots over it" do
+    local session = Pad.session!
+    app(session, 1, "Files")
+    session.focus(session.clients[1])
+    session.home = false
+    session.refresh()
+    wait(1.0)
+    expect(answers(266.0, 95.0)).toBeTrue()
+    closeApp(session, session.clients[1]!)
+  end
+
+  test "the passcode's keys and words" do
+    local session = Pad.session!
+    System.hasPassword = true
+    session.locked = true
+    session.lockPage = "passcode"
+    session.password = "1"
+    session.refresh()
+    wait(1.0)
+    expect(over("Letters")).toBeTrue()
+    expect(over("OK")).toBeTrue()
+    expect(over("5")).toBeTrue()
+    -- It typed as the finger landed.
+    expect(session.password).toBe("15")
+  end
+end

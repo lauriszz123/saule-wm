@@ -14,14 +14,15 @@
 
 import shine
 from uikit import *
-from wm import Client, Program, Session, WindowSpring
+from wm import Client, Program, Session
 from Palette import Palette
 from AppIcon import AppIcon
-from Transition import Transition
 from DockKeys import DockKeys
 from Pinstripes import Pinstripes
 from DockApp import DockApp, DockRaise
-from FrameStep import FrameStep
+from DockJump import DockJump
+from DockLens import DockLens, DockPicture, DockPlace, DockRoom
+from DockSlot import DockEntry, DockGap, DockLeft, DockSlot
 
 export class Dock extends View
   session: Session
@@ -29,6 +30,8 @@ export class Dock extends View
   -- The strip the Dock stands in, and an icon's size.
   static height: float = 70.0
   static icon: float = 46.0
+  -- The room over the icons on its glass.
+  static inset: float = 7.0
 
   -- As Settings sets it: its size by name, and whether it hides until
   -- the pointer reaches the foot of the screen (`DockReveal`). A
@@ -321,12 +324,13 @@ export class Dock extends View
       session.dockOffer,
       tostring(session.dockGapAt),
       tostring(DockKeys.at),
+      tostring(DockLens.on(session)),
     }
     for program in session.dockPrograms() do
       -- With the picture a Linux app ships as its icon, which may come
       -- after the app is listed.
       Table.insert(parts, program.path .. "=" .. tostring(#session.windowsOf(program.name)) .. ":" .. (AppIcon.shippedIcon(program.name) ?? ""))
-      if DockApp.bouncing[program.name] != nil then
+      if DockJump.bouncing[program.name] != nil then
         Table.insert(parts, "bouncing")
       end
     end
@@ -372,7 +376,9 @@ export class Dock extends View
       end
       local grows = Dock.ready() and Dock.slotsSeen[name] != true
       Dock.slotsSeen[name] = true
-      return DockSlot(view, session, gap, grows, leaving: leaving, name: name, key: "slot:" .. name)
+      return DockSlot(view, session, gap, grows, leaving: leaving, closed: fn()
+        Dock.closed(name)
+      end, key: "slot:" .. name)
     end
     for entry in Dock.withLeaving(keepers, Dock.keptLeaving) do
       local program = entry.program
@@ -382,9 +388,9 @@ export class Dock extends View
         place += 1
         local app = Dock.app(session, program, place, size)
         if gapAt == place then
-          app = DockGap(session, app, true, key: "gap")
+          app = DockGap(session, app, true, Dock.icon, key: "gap")
         elseif gapAt == kept + 1 and place == kept then
-          app = DockGap(session, app, false, key: "gap")
+          app = DockGap(session, app, false, Dock.icon, key: "gap")
         end
         Table.insert(items, slot(app, program.path, false))
       end
@@ -412,7 +418,7 @@ export class Dock extends View
       spacing: 0.0,
       children: items
     ))
-    local inset = EdgeInsets.only(left: 12.0, top: 7.0, right: 12.0, bottom: 3.0)
+    local inset = EdgeInsets.only(left: 12.0, top: Dock.inset, right: 12.0, bottom: 3.0)
     -- The icons are kept as a picture over the glass: drawn again only
     -- when one of them changes, not whenever a window does.
     -- Striped in the aqua theme, square in the retro one.
@@ -424,7 +430,7 @@ export class Dock extends View
       -- With room round it for the crosses' shadows (`RemoveCross`).
       -- Not while the icons move: each is a picture of its own then
       -- (`DockApp`), and this one would be drawn again every frame.
-      Dock.kept(row.padding(insets: inset), not session.homeEditing),
+      Dock.kept(session, row.padding(insets: inset)),
     })
     local glass = Backdrop(
       child: content,
@@ -433,7 +439,8 @@ export class Dock extends View
       tint: Palette.dock,
       radius: corner
     )
-    local pill = glass.background(nil, corner, border: Palette.launcherOutline)
+    local pill = DockPlace(glass.background(nil, corner, border: Palette.launcherOutline))
+    DockLens.size = size
     return VStack(alignment: StackAlignment.Center) do
       Spacer()
       show(pill)
@@ -441,12 +448,15 @@ export class Dock extends View
     end
   end
 
-  -- `view` kept as a picture, if `keep`.
-  static fn kept(view: View, keep: boolean) -> View
-    if keep then
-      return view.lazy(bleed: 8.0)
+  -- The icons as a picture: a computer's has the lens over it.
+  static fn kept(session: Session, icons: View) -> View
+    if not session.tablet() then
+      return DockRoom(DockPicture(icons, 8.0))
     end
-    return view
+    if session.homeEditing then
+      return icons
+    end
+    return icons.lazy(bleed: 8.0)
   end
 
   -- The line between the apps kept and those only open, and before the
@@ -462,384 +472,5 @@ export class Dock extends View
   static fn app(session: Session, program: Program, place: integer, size: float) -> View
     DockKeys.note(place, program)
     return DockApp(session, program, size, place, key: "app:" .. program.path)
-  end
-end
-
--- The Dock sliding as it is set to hide or to stay (`Dock.sliding`): down
--- out of sight, or up into its strip, which is kept empty for it until
--- it is there. Built only while it slides.
-export class DockSlide extends View
-  session: Session
-
-  fn init(session: Session, key: string? = nil)
-    self.super(key)
-    self.session = session
-  end
-
-  fn ticks() -> boolean
-    return true
-  end
-
-  fn tick(el: Element, dt: float) -> nil
-    local now = Dock.sliding()
-    if now != (el.data.scratch.sliding == true) then
-      el.data.scratch.sliding = now
-      el.markNeedsBuild()
-    end
-  end
-
-  fn body(context: BuildContext) -> View
-    if not Dock.sliding() or not Dock.shown(self.session) then
-      return Spacer()
-    end
-    local moving = Motion(child: Dock(self.session), dy: fn() -> float
-      return Dock.slidDown()
-    end, opacity: fn() -> float
-      if Dock.sliding() then
-        return 1.0
-      end
-      return 0.0
-    end)
-    return VStack(alignment: StackAlignment.Fill) do
-      Spacer()
-      moving.frame(height: Dock.height)
-    end
-  end
-end
-
--- The Dock when it hides (`Dock.autohide`): over the windows along the
--- foot of the screen, coming as the pointer reaches the bottom edge and
--- going once it has left the Dock. It slides up from under the edge as
--- it fades in, and back down as it fades out, as a Mac's does. Hidden,
--- it is not there to click.
-export class DockReveal extends View
-  session: Session
-
-  -- How far it is out, 0 (hidden) to 1, and whether it is wanted.
-  static at: float = 0.0
-  static revealed: boolean = false
-  -- How fast it is moving, a second; and its spring's swing, coming.
-  static local speed: float = 0.0
-  static local swing: float = 0.42
-
-  fn init(session: Session, key: string? = nil)
-    self.super(key)
-    self.session = session
-  end
-
-  -- It has a tick to run: see `View.ticks`.
-  fn ticks() -> boolean
-    return true
-  end
-
-  -- Where the pointer is says whether it is wanted: at the very foot of
-  -- the screen to come, anywhere over it to stay, and while one of its
-  -- apps' menus is open. Then it moves towards that a step a frame, a
-  -- thirtieth of a second at most.
-  fn tick(el: Element, dt: float) -> nil
-    local rawX, rawY = Mouse.getPos()
-    local y = Display.toLogical(rawY)
-    local foot = el.size.height
-    local wanted = y >= foot - 2.0
-      or (DockReveal.revealed and y >= foot - Dock.height - 6.0)
-      or (DockReveal.at > 0.0 and self.session.dockMenu != "")
-      or DockKeys.at > 0
-      -- An app opened from it, until a second after it has appeared.
-      or (DockReveal.at > 0.0 and self.session.dockKeptFor != "")
-    DockReveal.revealed = wanted
-    local to = 0.0
-    if wanted and Dock.shown(self.session) then
-      to = 1.0
-    end
-    local at = DockReveal.at
-    if at == to then
-      return
-    end
-    -- On a spring, so that turned round on its way it slows and comes
-    -- back rather than starting off again; going, quicker than coming.
-    local step = FrameStep.of(dt)
-    local was = at
-    if MotionPrefs.reduced then
-      step = step / MotionPrefs.crossFade
-      if to > at then
-        at = Math.min(to, at + step)
-      else
-        at = Math.max(to, at - step)
-      end
-      DockReveal.speed = 0.0
-    else
-      local swing = DockReveal.swing
-      if to < at then
-        swing = Durations.away(swing)
-      end
-      local away, speed = WindowSpring.at(at - to, DockReveal.speed, step / MotionPrefs.pace, swing, 1.0)
-      at = Math.clamp(to + away, 0.0, 1.0)
-      DockReveal.speed = speed
-      if Math.abs(at - to) < 0.004 and Math.abs(speed) < 0.1 then
-        at = to
-        DockReveal.speed = 0.0
-      end
-    end
-    DockReveal.at = at
-    -- Built when it starts to come and once it has gone; in between it
-    -- only moves.
-    if was == 0.0 or at == 0.0 then
-      if was == 0.0 then
-        Dock.cameBack()
-      end
-      el.markNeedsBuild()
-    end
-    local m = Element.paintMargin
-    el.markMovedWithin(0.0, foot - Dock.height - m, el.size.width, foot + m, false)
-    Repaint.request("Dock")
-  end
-
-  static fn eased() -> float
-    return Math.clamp(DockReveal.at, 0.0, 1.0)
-  end
-
-  fn body(context: BuildContext) -> View
-    if DockReveal.at <= 0.0 then
-      return Spacer()
-    end
-    local moving = Motion(child: Dock(self.session), dy: fn() -> float
-      if MotionPrefs.reduced then
-        return 0.0
-      end
-      return (1.0 - DockReveal.eased()) * Dock.height
-    end, opacity: fn() -> float
-      return DockReveal.eased()
-    end)
-    return VStack(alignment: StackAlignment.Fill) do
-      Spacer()
-      moving.frame(height: Dock.height)
-    end
-  end
-end
-
--- The room the Dock opens for an icon carried over it from the home
--- screen (`Session.dockOffer`), as an iPad's: beside an app kept in it,
--- before it (`before`) or after it, widening as the finger comes and
--- narrowing as it goes, the Dock growing with it. Its width eases each
--- frame, a thirtieth of a second at most, and it is laid out again, not
--- built.
-export class DockGap extends SingleChildView
-  session: Session
-  before: boolean
-
-  -- How long it takes to open or close (seconds).
-  static time: float = Durations.base
-
-  fn init(session: Session, child: View, before: boolean, key: string? = nil)
-    self.super(child, key)
-    self.session = session
-    self.before = before
-  end
-
-  fn ticks() -> boolean
-    return true
-  end
-
-  fn tick(el: Element, dt: float) -> nil
-    local session = self.session
-    local to = 0.0
-    if session.dockOffer != "" then
-      to = 1.0
-    end
-    local at = session.dockGap
-    if at == to then
-      -- Closed: what it was round is built again without it.
-      if to == 0.0 and session.dockGapAt != 0 then
-        session.dockGapAt = 0
-        session.refresh()
-      end
-      return
-    end
-    local step = FrameStep.of(dt) / (DockGap.time * MotionPrefs.pace)
-    if MotionPrefs.reduced then
-      step = 1.0
-    end
-    if to > at then
-      at = Math.min(at + step, to)
-    else
-      at = Math.max(at - step, to)
-    end
-    session.dockGap = at
-    el.markNeedsLayout()
-    Repaint.requestMarked()
-  end
-
-  fn layout(el: Element, constraints: Constraints) -> Size
-    local child = el.childAt(1)
-    if child == nil then
-      return constraints.constrain(Size(0.0, 0.0))
-    end
-    -- Eased in and out.
-    local g = self.session.dockGap
-    local room = (Dock.icon + 8.0) * g * g * (3.0 - 2.0 * g)
-    local inner = child!.layout(constraints.loosen())
-    local left = 0.0
-    if self.before then
-      left = room
-    end
-    child!.offset = Offset(left, 0.0)
-    return constraints.constrain(Size(inner.width + room, inner.height))
-  end
-end
-
-
--- An app gone from among those open, its slot closing where it was, the
--- `index`th of them.
-export class DockLeft
-  program: Program
-  index: integer
-
-  fn init(program: Program, index: integer)
-    self.program = program
-    self.index = index
-  end
-end
-
--- One of the apps open and not kept here, and whether its slot is
--- closing.
-export class DockEntry
-  program: Program
-  leaving: boolean
-
-  fn init(program: Program, leaving: boolean)
-    self.program = program
-    self.leaving = leaving
-  end
-end
-
--- A place in the Dock's row: an app's icon, or the line before those
--- open. Coming, it opens from nothing, `gap` and all, the icon growing
--- and showing in it; going, it closes, the icon shrinking and fading.
--- The icons after it move along as it does, and the Dock's glass with
--- them, so nothing passes over anything.
-export class DockSlot extends SingleChildView
-  session: Session
-  gap: float
-  grows: boolean
-  leaving: boolean
-  name: string
-
-  static time: float = Durations.fast
-
-  fn init(
-    child: View,
-    session: Session,
-    gap: float,
-    grows: boolean,
-    leaving: boolean = false,
-    name: string = "",
-    key: string? = nil
-  )
-    self.super(child, key)
-    self.session = session
-    self.gap = gap
-    self.grows = grows
-    self.leaving = leaving
-    self.name = name
-  end
-
-  fn ticks() -> boolean
-    return true
-  end
-
-  -- How open it is, eased.
-  static fn opened(p: float) -> float
-    local s = Math.clamp(p, 0.0, 1.0)
-    if s < 0.5 then
-      return 4.0 * s * s * s
-    end
-    local f = 2.0 - 2.0 * s
-    return 1.0 - f * f * f / 2.0
-  end
-
-  fn tick(el: Element, dt: float) -> nil
-    local state = el.data.scratch
-    if state.p == nil then
-      if self.grows and not MotionPrefs.reduced then
-        state.p = 0.0
-      else
-        state.p = 1.0
-      end
-    end
-    local p = (state.p as float?) ?? 1.0
-    local wanted = 1.0
-    if self.leaving then
-      wanted = 0.0
-    end
-    if p == wanted then
-      if self.leaving and state.closed != true then
-        state.closed = true
-        Dock.closed(self.name)
-        self.session.refresh()
-      end
-      return
-    end
-    local step = FrameStep.of(dt) / MotionPrefs.time(DockSlot.time)
-    if MotionPrefs.reduced then
-      step = 1.0
-    end
-    if wanted > p then
-      p = Math.min(wanted, p + step)
-    else
-      p = Math.max(wanted, p - step)
-    end
-    state.p = p
-    -- All along the row moves with it, and the glass round it.
-    local m = Element.paintMargin
-    el.markMovedWithin(-2000.0, -m, 2000.0, el.size.height + m, false)
-    el.markNeedsLayout()
-    Repaint.request("Dock")
-  end
-
-  fn layout(el: Element, constraints: Constraints) -> Size
-    local child: Element? = el.childAt(1)
-    if child == nil then
-      return constraints.smallest()
-    end
-    local inner = child!.layout(constraints.loosen())
-    local e = DockSlot.opened((el.data.scratch.p as float?) ?? 1.0)
-    if el.data.scratch.p == nil and self.grows and not MotionPrefs.reduced then
-      e = 0.0
-    end
-    child!.offset = Offset(self.gap * e, 0.0)
-    return Size((inner.width + self.gap) * e, inner.height)
-  end
-
-  fn paint(el: Element, x: float, y: float) -> nil
-    local p = (el.data.scratch.p as float?) ?? 1.0
-    if el.data.scratch.p == nil and self.grows and not MotionPrefs.reduced then
-      p = 0.0
-    end
-    local e = DockSlot.opened(p)
-    if e <= 0.0 then
-      return
-    end
-    if e >= 1.0 then
-      el.paintChildren(x, y)
-      return
-    end
-    local child: Element? = el.childAt(1)
-    if child == nil then
-      return
-    end
-    -- Grown about its middle, in the room the slot has so far.
-    local width = child!.size.width
-    local middle = x + self.gap * e + width / 2.0
-    local to = x + self.gap * e + width * e / 2.0
-    local cy = y + el.size.height / 2.0
-    local was = Graphics.getOpacity()
-    Graphics.push()
-    Graphics.translate(to, cy)
-    Graphics.scale(e, e)
-    Graphics.translate(-middle, -cy)
-    Graphics.setOpacity(was * e)
-    el.paintChildren(x, y)
-    Graphics.setOpacity(was)
-    Graphics.pop()
   end
 end

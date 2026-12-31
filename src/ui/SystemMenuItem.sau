@@ -58,8 +58,10 @@ export class SystemMenuItem extends View
 
   fn body(context: BuildContext) -> View
     local hovered = context.state("hovered", false)
+    -- Under a finger, which hovers over nothing, lit while pressed.
+    local pressed = context.state("pressed", false)
     local keyed = self.place > 0 and MenuKeys.at == self.place
-    local lit = self.enabled and (hovered.flag() or keyed)
+    local lit = self.enabled and (hovered.flag() or pressed.flag() or keyed)
 
     local text = Palette.text
     local hint = Palette.dimText
@@ -118,7 +120,9 @@ export class SystemMenuItem extends View
       ticked = self.checked
     end
     local said = Semantics(role: AccessRole.MenuItem, label: self.title, checked: ticked, disabled: not self.enabled)
-    local held: View = GestureArea(child: shown, onTap: pick, onHover: hover)
+    local held: View = GestureArea(child: shown, onTap: pick, onHover: hover, onPressing: fn(on: boolean)
+      pressed.set(on)
+    end)
     if self.enabled then
       held = MenuSpot(title, pick, held)
     end
@@ -199,6 +203,11 @@ export class MenuDrag
     MenuDrag.held = true
     MenuDrag.over = nil
     MenuDrag.overTitle = ""
+    MenuDrag.spots = {}
+  end
+
+  -- The items are about to be drawn somewhere else.
+  static fn moved() -> nil
     MenuDrag.spots = {}
   end
 

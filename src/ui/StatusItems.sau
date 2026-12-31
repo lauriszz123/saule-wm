@@ -128,7 +128,7 @@ export class StatusItems extends View
     local open = fn()
       session.togglePanel("microphone")
     end
-    local area = GestureArea(child: face.padding(insets: inset), onTap: open)
+    local area = Pressable.row(face.padding(insets: inset), onTap: open, radius: 5.0)
     return Tooltip(child: area, message: said, delay: 0.6)
       .accessibility(role: AccessRole.MenuItem, label: said, expanded: session.panel == "microphone")
   end
@@ -150,7 +150,7 @@ export class StatusItems extends View
     local open = fn()
       session.togglePanel("control")
     end
-    local area = GestureArea(child: row.padding(insets: inset), onTap: open)
+    local area = Pressable.row(row.padding(insets: inset), onTap: open, radius: 5.0)
     return Tooltip(child: area, message: said, delay: 0.6)
       .accessibility(role: AccessRole.MenuItem, label: said, expanded: session.panel == "control")
   end
@@ -220,9 +220,10 @@ export class StatusItems extends View
     local next = fn()
       session.nextLayout()
     end
-    local area = GestureArea(
-      child: badge.background(nil, 4.0, border: Palette.outline),
-      onTap: next
+    local area = Pressable.row(
+      badge.background(nil, 4.0, border: Palette.outline),
+      onTap: next,
+      radius: 4.0
     )
     return Tooltip(child: area, message: "Input source: click for the next", delay: 0.6)
       .accessibility(role: AccessRole.Button, label: "Input source", hint: "Changes to the next")
@@ -308,9 +309,10 @@ export class StatusItems extends View
     local open = fn()
       session.togglePanel(panel)
     end
-    local area = GestureArea(
-      child: row.padding(insets: inset).background(fill, 5.0),
-      onTap: open
+    local area = Pressable.row(
+      row.padding(insets: inset).background(fill, 5.0),
+      onTap: open,
+      radius: 5.0
     )
     return Tooltip(child: area, message: StatusItems.tip(kind, level), delay: 0.6)
       .accessibility(role: AccessRole.MenuItem, label: StatusItems.tip(kind, level), expanded: session.panel == panel)

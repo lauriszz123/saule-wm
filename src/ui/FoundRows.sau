@@ -1,0 +1,68 @@
+-- What a search has found, a row each: as more is typed, those still
+-- there slide to their new places, new ones fade in and the others fade
+-- away (uikit's `MovingRows`). A search that finds nothing of what the
+-- last one did is another list, which fades in over it as it goes; as
+-- does the word that there is nothing, a list of one row.
+--
+-- Every row is `key`ed by what it is of (`FoundRows.key`).
+
+from uikit import *
+from wm import SearchHit
+
+export class FoundRows extends View
+  rows: table<View>
+  spacing: float
+  -- What they are on, as a card; nil for nothing, as is the word that
+  -- there are none (a row with no key).
+  card: Color?
+
+  fn init(rows: table<View>, spacing: float = 0.0, card: Color? = nil, key: string? = nil)
+    self.super(key)
+    self.card = card
+    self.rows = rows
+    self.spacing = spacing
+  end
+
+  -- What `hit` is, whatever its place: the only sum and the only way on
+  -- to Files are the same rows as what they say changes.
+  static fn key(hit: SearchHit) -> string
+    if hit.kind == "sum" or hit.kind == "files" then
+      return "${hit.kind} ${hit.detail}"
+    end
+    local path = hit.value
+    if hit.file != nil then
+      path = hit.file!.path
+    elseif hit.program != nil then
+      path = hit.program!.path
+    end
+    return "${hit.kind} ${hit.title} ${path}"
+  end
+
+  fn body(context: BuildContext) -> View
+    local bag: table = context.data().scratch
+    local was: table<string, boolean> = {}
+    if bag.keys != nil then
+      was = (bag.keys as table<string, boolean>)!
+    end
+    local keys: table<string, boolean> = {}
+    local stays = false
+    for row in self.rows do
+      local key = row.key ?? "none"
+      keys[key] = true
+      if was[key] == true then
+        stays = true
+      end
+    end
+    local list = (bag.list as integer?) ?? 0
+    if not stays then
+      list += 1
+    end
+    bag.keys = keys
+    bag.list = list
+    local shown: View = MovingRows(self.rows, self.spacing)
+    if self.card != nil and keys["none"] == nil then
+      shown = shown.background(self.card, 14.0)
+    end
+    return Appear(shown, id: "list ${list}", rise: 0.0, arrives: true)
+  end
+end

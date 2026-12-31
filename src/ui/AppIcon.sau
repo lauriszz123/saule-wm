@@ -8,6 +8,7 @@ import shine
 from uikit import *
 from wm import Search, System
 from Shadow import Shadow
+from DockLens import DockLens
 
 export class AppIcon extends View
   name: string
@@ -48,12 +49,7 @@ export class AppIcon extends View
   -- now: left, top and size, in points; nil when none has been, or it is
   -- off the screen (on another page of the home screen).
   static fn at(place: string) -> table<float>?
-    local el: Element? = nil
-    for drawn in AppIcon.shown[place] ?? {} do
-      if drawn.isMounted() then
-        el = drawn
-      end
-    end
+    local el = AppIcon.element(place)
     if el == nil then
       return nil
     end
@@ -70,7 +66,22 @@ export class AppIcon extends View
     if left + s <= 0.0 or top + s <= 0.0 or left >= wide or top >= high then
       return nil
     end
+    -- In a Dock that is magnified, as large as it is there now.
+    if DockLens.at > 0.0 and String.starts(place, "dock:") then
+      return DockLens.box(left, top, s)
+    end
     return {left, top, s}
+  end
+
+  -- The icon itself, laid out.
+  static fn element(place: string) -> Element?
+    local el: Element? = nil
+    for drawn in AppIcon.shown[place] ?? {} do
+      if drawn.isMounted() then
+        el = drawn
+      end
+    end
+    return el
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size

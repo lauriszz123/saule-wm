@@ -1,6 +1,6 @@
 import shine
 from uikit import *
-from ui.DockApp import DockDots
+from ui.DockDots import DockDots
 
 -- The dots under a Dock icon: they move when the windows change and then
 -- rest, with nothing worked out at the frames after.

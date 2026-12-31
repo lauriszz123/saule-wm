@@ -1,0 +1,259 @@
+-- Cells of one size in rows, each `key`ed by what it is of, which slide
+-- to their new places as some come and go (the Apps panel's icons as a
+-- name is typed): a new one fades in, one taken out fades away. The same
+-- as uikit's `MovingRows`, in two directions.
+--
+-- Another set is built once and laid out once; on the way there only the
+-- grid is drawn again. Another number of columns has them in their places
+-- at once.
+
+import shine
+from uikit import *
+
+export class MovingGrid extends View
+  children: table<View>
+  columns: integer
+  cell: Size
+
+  -- About how long a cell takes to its new place, in seconds.
+  static response: float = 0.3
+
+  fn init(children: table<View>, columns: integer, cell: Size, key: string? = nil)
+    self.super(key)
+    self.children = children
+    self.columns = Math.max(columns, 1)
+    self.cell = cell
+  end
+
+  fn body(context: BuildContext) -> View
+    local owner = context.element()
+    local bag: table = owner.data.scratch
+    local was = (bag.cells as table<GridPlace>?) ?? {}
+    local first = bag.cells == nil
+    -- Built again only for one having gone: the rest stay as they are.
+    local own = bag.own == true and bag.by == owner.view
+    bag.own = false
+    bag.by = owner.view
+
+    local known: table<string, GridPlace> = {}
+    for place in was do
+      known[place.id] = place
+      place.leaving = true
+    end
+    local here: table<GridPlace> = {}
+    for i, child in self.children do
+      local id = child.key ?? "at ${i}"
+      local place: GridPlace? = known[id]
+      if place == nil then
+        place = GridPlace(id, child)
+        if first then
+          place!.fade.value = 1.0
+        end
+      else
+        Table.removeKey(known, id)
+        place!.kept = KeptView.of(place!.kept, child, own)
+        place!.leaving = false
+      end
+      Table.insert(here, place!)
+    end
+    -- Those going are drawn first, under the ones sliding over them.
+    local all: table<GridPlace> = {}
+    for place in was do
+      if place.leaving then
+        Table.insert(all, place)
+      end
+    end
+    for place in here do
+      Table.insert(all, place)
+    end
+    bag.cells = all
+
+    return GridCells(all, self.columns, self.cell, bag, fn()
+      local left: table<GridPlace> = {}
+      for place in (bag.cells as table<GridPlace>?) ?? {} do
+        if not place.leaving or place.fade.value > 0.0 then
+          Table.insert(left, place)
+        end
+      end
+      bag.cells = left
+      if not owner.needsBuild() then
+        bag.own = true
+      end
+      owner.markNeedsBuild()
+    end)
+  end
+end
+
+-- A cell: where it is on its way to its place, and how far it has come or
+-- gone.
+class GridPlace
+  id: string
+  kept: KeptView
+  leaving: boolean = false
+  placed: boolean = false
+  across: Spring
+  down: Spring
+  fade: AnimationController
+
+  fn init(id: string, view: View)
+    self.id = id
+    self.kept = KeptView(view)
+    self.across = Spring(0.0, MovingGrid.response)
+    self.down = Spring(0.0, MovingGrid.response)
+    self.fade = AnimationController(duration: Durations.base, easing: Easings.enter)
+  end
+
+  fn moving() -> boolean
+    return self.leaving or self.fade.value < 1.0 or not self.across.resting() or not self.down.resting()
+  end
+
+  static fn head(spring: Spring, to: float, at: boolean) -> nil
+    if at then
+      spring.snap(to)
+    elseif spring.target != to then
+      if spring.resting() then
+        spring.begin()
+      end
+      spring.target = to
+    end
+  end
+end
+
+class GridCells extends View
+  cells: table<GridPlace>
+  columns: integer
+  cell: Size
+  bag: table
+  onGone: Action
+
+  fn init(cells: table<GridPlace>, columns: integer, cell: Size, bag: table, onGone: Action)
+    self.super(nil)
+    self.cells = cells
+    self.columns = columns
+    self.cell = cell
+    self.bag = bag
+    self.onGone = onGone
+  end
+
+  fn childViews() -> table<View>
+    local views: table<View> = {}
+    for place in self.cells do
+      Table.insert(views, GridFace(place, key: place.id))
+    end
+    return views
+  end
+
+  -- It is laid out from the right itself, where the language is written
+  -- so: a cell on its way is not where it was laid out.
+  fn mirrors() -> boolean
+    return false
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local settled = MotionPrefs.reduced or self.bag.columns != self.columns
+    self.bag.columns = self.columns
+    local each = Constraints.tight(self.cell)
+    local count = 0
+    for i = 1, el.childCount() do
+      local kid = el.childAt(i)!
+      local place = self.cells[i]!
+      kid.layout(each)
+      if not place.leaving then
+        local column = count % self.columns
+        if Locale.rightToLeft() then
+          column = self.columns - 1 - column
+        end
+        local row = Math.floor((count as float) / (self.columns as float))
+        local at = settled or not place.placed
+        GridPlace.head(place.across, (column as float) * self.cell.width, at)
+        GridPlace.head(place.down, (row as float) * self.cell.height, at)
+        place.placed = true
+        count += 1
+      end
+      kid.offset = Offset(place.across.at, place.down.at)
+    end
+    if self.moving() then
+      el.wake()
+      Repaint.requestMarked()
+    end
+    local rows = Math.ceil((count as float) / (self.columns as float))
+    return constraints.constrain(Size((self.columns as float) * self.cell.width, (rows as float) * self.cell.height))
+  end
+
+  local fn moving() -> boolean
+    for place in self.cells do
+      if place.moving() then
+        return true
+      end
+    end
+    return false
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if not self.moving() then
+      el.rest()
+      return
+    end
+    local near = 0.5 / Math.max(Display.scale(), 0.5)
+    local gone = false
+    for i = 1, el.childCount() do
+      local place = self.cells[i]!
+      if place.moving() then
+        if place.leaving then
+          place.fade.duration = Durations.away(Durations.base)
+          place.fade.setEasing(Easings.exit)
+        end
+        place.fade.animate(not place.leaving)
+        place.fade.step(dt)
+        gone = gone or (place.leaving and place.fade.value <= 0.0)
+        place.across.step(dt, near)
+        place.down.step(dt, near)
+        el.childAt(i)!.offset = Offset(place.across.at, place.down.at)
+      end
+    end
+    Repaint.moving()
+    el.markNeedsPaint()
+    if gone then
+      self.onGone()
+    end
+  end
+end
+
+-- A cell as it is drawn: as strongly as it has come, and not pressed once
+-- it is going.
+class GridFace extends View
+  place: GridPlace
+
+  fn init(place: GridPlace, key: string? = nil)
+    self.super(key)
+    self.place = place
+  end
+
+  fn childViews() -> table<View>
+    return {self.place.kept, Shield(self.place.leaving)}
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local size = el.childAt(1)!.layout(constraints)
+    el.childAt(1)!.offset = Offset(0.0, 0.0)
+    el.childAt(2)!.layout(Constraints.tight(size))
+    el.childAt(2)!.offset = Offset(0.0, 0.0)
+    return size
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local shown = self.place.fade.value
+    if shown >= 1.0 then
+      el.paintChildren(x, y)
+    elseif shown > 0.0 then
+      local was = Graphics.getOpacity()
+      Graphics.setOpacity(was * shown)
+      el.paintChildren(x, y)
+      Graphics.setOpacity(was)
+    end
+  end
+end

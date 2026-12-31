@@ -41,6 +41,7 @@ export from StatusPanel import *
 export from Hud import *
 export from AppIcon import *
 export from Dock import *
+export from DockLens import *
 export from Notices import *
 export from AppMenu import *
 export from AppAbout import *

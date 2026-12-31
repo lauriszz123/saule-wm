@@ -353,7 +353,7 @@ export class ControlCentre
       show(ControlCentre.note(each.said).lineLimit(1))
     end
     if each.more != nil then
-      words = GestureArea(child: words, onTap: each.more!)
+      words = Pressable(words, onTap: each.more!)
     end
     return HStack(alignment: StackAlignment.Center, spacing: 8.0) do
       show(button)

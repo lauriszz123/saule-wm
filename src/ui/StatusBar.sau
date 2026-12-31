@@ -220,7 +220,7 @@ export class StatusBar extends View
     local open = fn()
       session.togglePanel("notifications")
     end
-    return GestureArea(child: shown, onTap: open, key: "clock")
+    return Pressable.row(shown, onTap: open, radius: 5.0, key: "clock")
       .accessibility(role: AccessRole.Button, label: "Notification Centre", value: Clock.time(), expanded: session.panel == "notifications")
   end
 
@@ -244,7 +244,14 @@ export class StatusBar extends View
     local release = fn()
       MenuDrag.released()
     end
-    return GestureArea(child: shown, onTapDown: open, onTapUp: release)
+    -- With one of the app's menus open, the pointer moved here opens this
+    -- one instead.
+    local over = fn(on: boolean)
+      if on and session.appMenuOpen then
+        session.toggleMenu()
+      end
+    end
+    return GestureArea(child: shown, onTapDown: open, onTapUp: release, onHover: over)
       .accessibility(role: AccessRole.MenuItem, label: "System", expanded: session.menuOpen)
   end
 
@@ -268,7 +275,7 @@ export class StatusBar extends View
       local go = fn()
         session.show(number)
       end
-      local face = GestureArea(child: StatusBar.workspace(number, current), onTap: go)
+      local face = Pressable(StatusBar.workspace(number, current), onTap: go)
         .accessibility(role: AccessRole.Button, label: "Workspace " .. tostring(number), selected: current)
       local room = face.padding(insets: EdgeInsets.symmetric(horizontal: StatusBarGap.each))
       Table.insert(slots, BarSlot(room, shown, key: "place" .. tostring(number)))

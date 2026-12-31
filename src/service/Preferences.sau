@@ -173,6 +173,8 @@ export class Preferences
       "menuBarTitle = " .. tostring(options.menuBarTitle),
       "dockSize = " .. options.dockSize,
       "dockAutohide = " .. tostring(options.dockAutohide),
+      "dockMagnify = " .. tostring(options.dockMagnify),
+      "dockMagnified = " .. tostring(options.dockMagnified),
       "dockInApps = " .. tostring(options.dockInApps),
       "dockApps = " .. options.dockApps,
       "dockKept = " .. options.dockKept,
@@ -362,6 +364,10 @@ export class Preferences
         options.dockSize = value
       case "dockAutohide" then
         options.dockAutohide = value == "true"
+      case "dockMagnify" then
+        options.dockMagnify = value == "true"
+      case "dockMagnified" then
+        options.dockMagnified = (value as float?) ?? options.dockMagnified
       case "dockInApps" then
         options.dockInApps = value == "true"
       case "dockApps" then

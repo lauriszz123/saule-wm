@@ -191,9 +191,10 @@ export class TabletApps extends View
       end
       return Spacer().frame(width: 5.0, height: 5.0).background(Palette.text.withAlpha(alpha), radius: 2.5)
     end
-    return GestureArea(
-      child: HStack(spacing: 4.0, children: {dot(), dot(), dot()})
+    return Pressable(
+      HStack(spacing: 4.0, children: {dot(), dot(), dot()})
         .padding(insets: EdgeInsets.symmetric(horizontal: 18.0, vertical: 8.0)),
+      shrink: 0.75,
       onTap: fn()
         session.togglePaneMenu(client)
       end
@@ -406,8 +407,8 @@ export class TabletApps extends View
     local client = session.slideOver!
     local inset = TabletApps.slideInset
     if session.slideOverHidden then
-      local tab = GestureArea(
-        child: Spacer().frame(width: 6.0, height: 70.0).background(Palette.text.withAlpha(0.6), radius: 3.0).padding(6.0),
+      local tab = Pressable(
+        Spacer().frame(width: 6.0, height: 70.0).background(Palette.text.withAlpha(0.6), radius: 3.0).padding(6.0),
         onTap: fn()
           session.hideSlideOver(false)
         end
@@ -416,12 +417,13 @@ export class TabletApps extends View
     end
 
     local track = context.data().scratch
-    local grabber = GestureArea(
-      child: Spacer()
+    local grabber = Pressable(
+      Spacer()
         .frame(width: 44.0, height: 5.0)
         .background(Palette.text.withAlpha(0.6), radius: 2.5)
         .centered()
         .frame(height: 20.0),
+      shrink: 0.85,
       -- Where the finger went down, from the press itself.
       onTapAt: fn(x: float, y: float)
         track.x = x
