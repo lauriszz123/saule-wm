@@ -165,6 +165,12 @@ export class ClientView extends View
   fn paint(el: Element, x: float, y: float) -> nil
     local w = el.size.width
     local h = el.size.height
+    -- On its way to another size (`WindowMotion`), the size its frame is
+    -- drawn at now, less the title bar over it.
+    if self.client.boxed then
+      w = self.client.boxW
+      h = Math.max(self.client.boxH - y + self.client.drawnY, 1.0)
+    end
     local r = Palette.radius
     -- Filling the screen, it is square, with nothing round it.
     -- So is a tablet's app, but for one in Slide Over, a panel with its
@@ -206,8 +212,13 @@ export class ClientView extends View
     -- Painted into a picture of the window (`ClientView.picturing`),
     -- there is nothing behind it to blur yet: the glass is put under the
     -- picture where it is shown (`WindowMotion.show`).
+    local kx = 1.0
+    local ky = 1.0
+    if image != nil then
+      kx, ky = ClientView.stretch(self.client, image!, w, h)
+    end
     if glassy and not ClientView.picturing then
-      ClientView.behind(self.client.glass, x, y, w, h, r)
+      ClientView.behind(self.client.glass, x, y, w, h, r, kx, ky)
     end
 
     if image != nil then
@@ -221,16 +232,21 @@ export class ClientView extends View
       -- Shine tints an image with the current colour: white leaves it be.
       Graphics.setColor(1.0, 1.0, 1.0)
       -- The app's pixels are the screen's own: drawn with the scaling
-      -- of everything else here undone, a pixel to a pixel.
+      -- of everything else here undone, a pixel to a pixel; or stretched
+      -- over the window while that is on its way to another size.
       local s = Display.scale()
       Graphics.push()
-      Graphics.scale(1.0 / s, 1.0 / s)
+      Graphics.translate(x, y)
+      Graphics.scale(kx / s, ky / s)
+      local pw = w * s / kx
+      local ph = h * s / ky
+      local pr = r * s / Math.max(kx, ky)
       -- Square along the top under a title bar; round where its app
       -- draws its own strip there.
       if self.decorated and Chrome.bar(self.client) > 0.0 then
-        ClientView.squareTop(image!, x * s, y * s, w * s, h * s, r * s)
+        ClientView.squareTop(image!, 0.0, 0.0, pw, ph, pr)
       else
-        Graphics.drawRounded(image!, x * s, y * s, r * s, w * s, h * s)
+        Graphics.drawRounded(image!, 0.0, 0.0, pr, pw, ph)
       end
       Graphics.pop()
       Graphics.pop()
@@ -254,6 +270,38 @@ export class ClientView extends View
     end
     Graphics.setLineWidth(1.0)
     Graphics.rectangle("line", x + 0.5, y + 0.5, w - 1.0, h - 1.0, r)
+  end
+
+  -- How much wider and higher `image`, the picture of `client`, is drawn
+  -- than it is, in a window `w` by `h` points: 1 and 1, but while the
+  -- window is on its way to another size, or there and its app has not
+  -- drawn itself at it yet (`Client.staleUntil`). It fills the window
+  -- then, and goes on doing so as the app's new picture comes.
+  static fn stretch(client: Client, image: Image, w: float, h: float) -> (float, float)
+    local iw = image.getWidth()
+    local ih = image.getHeight()
+    if iw <= 0 or ih <= 0 then
+      return 1.0, 1.0
+    end
+    if not client.boxed then
+      local stale = client.staleUntil > 0.0 and iw == client.staleW and ih == client.staleH
+      if not stale then
+        client.staleUntil = -10.0
+        return 1.0, 1.0
+      end
+    end
+    local s = Display.scale()
+    local kx = w * s / (iw as float)
+    local ky = h * s / (ih as float)
+    -- An app that keeps its own size (or steps of it, as a terminal's
+    -- columns) is not pulled about by the last few pixels.
+    if Math.abs(kx - 1.0) < 0.001 then
+      kx = 1.0
+    end
+    if Math.abs(ky - 1.0) < 0.001 then
+      ky = 1.0
+    end
+    return kx, ky
   end
 
   -- What is behind a window's `glass` (its parts, in the window's own
@@ -359,17 +407,18 @@ export class ClientView extends View
 
   -- A window's shadow of `kind` (`Client.shadowKind`) round the window at
   -- (`x`, `y`), `w` by `h`.
-  static fn windowShadow(kind: integer, x: float, y: float, w: float, h: float) -> nil
+  static fn windowShadow(kind: integer, x: float, y: float, w: float, h: float, lift: float = 0.0) -> nil
     if kind == 0 or kind == 3 then
       ClientView.shadow(x, y, w, h, kind == 3)
     elseif kind > 0 then
-      ClientView.floatShadow(x, y, w, h, kind == 2)
+      ClientView.floatShadow(x, y, w, h, kind == 2, lift)
     end
   end
 
   -- A floating window's shadow, the same on every side of it: wider and
-  -- darker round the one with the keyboard, which stands over the rest.
-  static fn floatShadow(x: float, y: float, w: float, h: float, focused: boolean) -> nil
+  -- darker round the one with the keyboard, which stands over the rest;
+  -- and darker still, as wide, the further it is lifted (`lift`, 0 to 1).
+  static fn floatShadow(x: float, y: float, w: float, h: float, focused: boolean, lift: float = 0.0) -> nil
     if not Palette.shadows or Palette.theme == "retro" then
       return
     end
@@ -379,6 +428,7 @@ export class ClientView extends View
       far = 24.0
       dark = Palette.floatShadow * 1.2
     end
+    dark = Math.min(dark * (1.0 + 0.4 * lift), 0.75)
     local reach = Math.max(Math.floor(far * Palette.shadowReach + 0.5), 1)
     Shadow.draw(dark, reach, Palette.radius, 0.0, x, y, w, h)
   end

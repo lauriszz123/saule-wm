@@ -1,0 +1,82 @@
+import shine
+from uikit import *
+from wm import Session, Client
+from support.Computer import Computer
+
+-- Another desktop shown: the two slide across together, turned round or
+-- sent on to a third on their way without a jump, and only moved.
+
+describe "Another desktop shown" do
+  before do
+    Computer.fresh()
+  end
+
+  after do
+    Computer.done()
+  end
+
+  test "slides across, its windows with it" do
+    local session = Computer.session!
+    local client = Computer.window(1, "Notes")
+    local x = client.drawnX
+    session.show(2)
+    Computer.frames(4)
+    expect(session.spaceAt > 1.0 and session.spaceAt < 2.0).toBeTrue()
+    expect(client.drawnX < x and client.drawnX > x - 700.0).toBeTrue()
+    Computer.wait(1.0)
+    expect(session.spaceAt).toBe(2.0)
+  end
+
+  test "goes back from where it is, and on to a third" do
+    local session = Computer.session!
+    Computer.window(1, "Notes")
+    session.show(2)
+    Computer.frames(8)
+    local most = 0.0
+    for number in {1, 3, 2} do
+      session.show(number)
+      for i = 1, 8 do
+        local at = session.spaceAt
+        Computer.frames(1)
+        most = Math.max(most, Math.abs(session.spaceAt - at))
+      end
+    end
+    expect(most < 0.2).toBeTrue()
+    Computer.wait(1.0)
+    expect(session.spaceAt).toBe(2.0)
+  end
+
+  test "builds them once, as it sets off" do
+    local session = Computer.session!
+    Computer.window(1, "Notes")
+    session.show(2)
+    Computer.frames(3)
+    BuildOwner.noting = true
+    local built = 0
+    for i = 1, 15 do
+      BuildOwner.rebuilt = {}
+      Computer.frames(1)
+      built += #BuildOwner.rebuilt
+    end
+    BuildOwner.noting = false
+    expect(session.spaceAt < 2.0).toBeTrue()
+    expect(built).toBe(0)
+    Computer.wait(1.0)
+    local painted = Repaint.frame
+    Computer.frames(20)
+    expect(Repaint.frame - painted).toBe(0)
+  end
+
+  test "fades over with motion reduced, nothing moving" do
+    local session = Computer.session!
+    local client = Computer.window(1, "Notes")
+    local x = client.drawnX
+    MotionPrefs.reduced = true
+    session.show(3)
+    Computer.frames(4)
+    expect(session.spaceAt > 2.0 and session.spaceAt < 3.0).toBeTrue()
+    expect(client.drawnX).toBe(x)
+    Computer.frames(10)
+    expect(session.spaceAt).toBe(3.0)
+  end
+end

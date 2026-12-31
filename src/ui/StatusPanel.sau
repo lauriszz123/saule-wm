@@ -39,9 +39,23 @@ export class StatusPanel extends View
   -- and should still show what it showed.
   static local last: string = "sound"
 
-  fn init(session: Session, key: string? = nil)
+  -- Which panel this is ("sound", "control", ...).
+  asked: string
+
+  fn init(session: Session, asked: string, key: string? = nil)
     self.super(key)
     self.session = session
+    self.asked = asked
+  end
+
+  -- The panel open now; another opened in its place fades in over it as
+  -- it goes.
+  static fn current(session: Session) -> View
+    if session.panel != "" then
+      StatusPanel.last = session.panel
+    end
+    local asked = StatusPanel.last
+    return Appear(StatusPanel(session, asked), id: asked, rise: 0.0)
   end
 
   fn ticks() -> boolean
@@ -58,11 +72,7 @@ export class StatusPanel extends View
   fn body(context: BuildContext) -> View
     local session = self.session
     context.data().scratch.generation = System.generation
-    local asked = session.panel
-    if asked == "" then
-      asked = StatusPanel.last
-    end
-    StatusPanel.last = asked
+    local asked = self.asked
 
     -- The network being given a password: its name, or "".
     local picked = context.state("picked", "")

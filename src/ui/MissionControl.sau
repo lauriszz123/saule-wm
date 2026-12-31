@@ -12,7 +12,9 @@
 --        └──────────┘   └──────────┘
 --
 -- Coming, each window flies from where it is on the screen to its place
--- in the grid, as the blur comes up; going, back again. A click on a
+-- in the grid, as the blur comes up; going, back again. Built once as it
+-- comes, and only drawn differently on the way (`MissionFlight`): the
+-- blur is the wallpaper's own frosted copy fading in. A click on a
 -- window goes to it; on a workspace, to that workspace; anywhere else,
 -- or Escape, or the shortcut again (`Keymap.missionControl`), puts it
 -- away. The pointer over a window rings it and names it under it.
@@ -24,6 +26,7 @@ from Palette import Palette
 from Chrome import Chrome
 from Dock import Dock
 from Wallpaper import Wallpaper
+from MissionFlight import MissionFlight
 from WindowPicture import WindowPicture
 
 export class MissionControl extends View
@@ -66,17 +69,27 @@ export class MissionControl extends View
     if at == target then
       return
     end
-    local step = dt / MotionPrefs.time(MissionControl.duration)
-    if MotionPrefs.reduced then
-      step = 1.0
+    -- Going, quicker than coming (`Durations.away`).
+    local time = MotionPrefs.time(MissionControl.duration)
+    if target < at then
+      time = MotionPrefs.time(Durations.away(MissionControl.duration))
     end
+    if MotionPrefs.reduced then
+      time = MotionPrefs.crossFade
+    end
+    -- A thirtieth of a second at most: the frame that builds it is slow.
+    local step = Math.min(dt, 1.0 / 30.0) / time
     if target > at then
       at = Math.min(at + step, 1.0)
     else
       at = Math.max(at - step, 0.0)
     end
+    -- Built as it starts to come, and once it has gone.
+    if session.missionReveal <= 0.0 or at <= 0.0 then
+      el.markNeedsBuild()
+    end
     session.missionReveal = at
-    el.markNeedsBuild()
+    el.markNeedsPaint()
   end
 
   -- The windows it spreads out: the workspace's on screen, not tucked
@@ -126,8 +139,6 @@ export class MissionControl extends View
     if t <= 0.0 and not session.missionControl then
       return Spacer()
     end
-    -- Quick at first and settling, both ways.
-    local e = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
     local w, h = Window.getSize()
     local sw = Display.toLogical(w as float)
     local sh = Display.toLogical(h as float)
@@ -136,29 +147,18 @@ export class MissionControl extends View
     local away = fn()
       session.closeMission()
     end
-    -- Glass where it can blur; else the wallpaper only dimmed, as glass
-    -- that cannot blur is laid on nearly solid, which over the whole
-    -- screen is black. Nothing on it is read through it.
-    local glass: View = Backdrop(
-      child: Spacer(),
-      blur: Palette.launcherBlur * e,
-      saturation: Palette.glassSaturation,
-      tint: Palette.black(0.38 * e)
-    )
-    if not Blur.ready() then
-      glass = Spacer().background(Palette.black(0.38 * e))
-    end
-    -- The wallpaper under the glass: the windows themselves are hidden
-    -- (their pictures are what fly), so it reads the same where the
-    -- glass cannot blur.
+    -- The wallpaper as frosted glass shows it, dimmed: the windows
+    -- themselves are hidden (their pictures are what fly).
     local behind = ZStack(children: {
       Spacer(),
-      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Wallpaper(child: Spacer())),
-      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: glass),
-    }).opacity(e)
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Wallpaper(child: Spacer().background(Palette.black(0.38)), frosted: true)),
+    })
+    local come = fn() -> float
+      return MissionFlight.eased(session)
+    end
     local layers: table<View> = {
       Spacer(),
-      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: GestureArea(child: behind, onTap: away)),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: GestureArea(child: Motion(child: behind, opacity: come), onTap: away)),
     }
 
     -- The windows, each from where it is to its place in the grid.
@@ -192,14 +192,10 @@ export class MissionControl extends View
         local gh = client.drawnH * k
         local gx = MissionControl.side + shift + (column as float) * cellW + (cellW - gw) / 2.0
         local gy = top + (row as float) * cellH + (cellH - 24.0 - gh) / 2.0
-        local x = client.drawnX + (gx - client.drawnX) * e
-        local y = client.drawnY + (gy - client.drawnY) * e
-        local ww = client.drawnW + (gw - client.drawnW) * e
-        local wh = client.drawnH + (gh - client.drawnH) * e
         local lit = hover == client.id and session.missionControl
         local id = client.id
         local picked = client
-        local face = MissionWindow(client, session.appName(client), lit, e)
+        local face = MissionWindow(client, session.appName(client), lit)
         local area = GestureArea(child: face, onTap: fn()
           session.missionPick(picked)
         end, onHover: fn(over: boolean)
@@ -211,7 +207,7 @@ export class MissionControl extends View
           context.markNeedsBuild()
         end)
         local named = area.accessibility(role: AccessRole.Button, label: client.title, value: session.appName(client))
-        Table.insert(layers, Positioned(left: x, top: y, width: ww, height: wh, child: named))
+        Table.insert(layers, Positioned(left: gx, top: gy, width: gw, height: gh, child: MissionFlight(named, session, client)))
       end
     end
 
@@ -219,9 +215,11 @@ export class MissionControl extends View
     Table.insert(layers, Positioned(
       left: 0.0,
       right: 0.0,
-      top: -MissionControl.strip * (1.0 - e),
+      top: 0.0,
       height: MissionControl.strip,
-      child: MissionControl.spaces(session, sw, sh).opacity(e)
+      child: Motion(child: MissionControl.spaces(session, sw, sh), dy: fn() -> float
+        return -MissionControl.strip * (1.0 - come()) * MotionPrefs.travel(1.0)
+      end, opacity: come)
     ))
     return ZStack(children: layers)
   end
@@ -292,17 +290,15 @@ class MissionWindow extends View
   client: Client
   name: string
   lit: boolean
-  shown: float
 
   -- Its picture, and its name while it is lit.
   parts: table<View>
 
-  fn init(client: Client, name: string, lit: boolean, shown: float)
+  fn init(client: Client, name: string, lit: boolean)
     self.super(nil)
     self.client = client
     self.name = name
     self.lit = lit
-    self.shown = shown
     self.parts = {
       WindowPicture(client, radius: MissionControl.radius, key: "mission" .. tostring(client.id)),
     }
@@ -351,7 +347,7 @@ class MissionWindow extends View
     local r = MissionControl.radius
     local title = self.titleIn(w)
     -- A soft shadow under it, as it lifts off the desktop.
-    Graphics.setColor(0.0, 0.0, 0.0, 0.25 * self.shown)
+    Graphics.setColor(0.0, 0.0, 0.0, 0.25)
     Graphics.rectangle("fill", x + 2.0, y + 6.0, w - 4.0, h, r)
     -- The title bar, and its three buttons' places, grey.
     Palette.titleFill(false).apply()

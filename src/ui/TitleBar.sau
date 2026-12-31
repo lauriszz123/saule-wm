@@ -48,6 +48,12 @@ export class TitleBar extends View
     end
     local size = Palette.buttonSize
     local hide = Palette.minimiseButton
+    -- Which side the buttons are on, where the window is on its way to
+    -- another width (`BoxShift`).
+    local start = 0.0
+    if Locale.rightToLeft() then
+      start = 1.0
+    end
     -- Pressed anywhere in a target wider than the circle, the targets
     -- touching, so the circles stand where a Mac's do.
     local row = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
@@ -61,7 +67,7 @@ export class TitleBar extends View
       end
     end
     -- The pointer over any of them shows what each does, on all three.
-    local buttons = WindowButtons(row)
+    local buttons = BoxShift(client, start, WindowButtons(row))
 
     local colour = Palette.titleText
     if not lit then
@@ -75,7 +81,7 @@ export class TitleBar extends View
       clear = 92.0
     end
     local inset = EdgeInsets.symmetric(horizontal: clear)
-    local middle = title.lineLimit(1).padding(insets: inset)
+    local middle: View = BoxShift(client, 0.5, title.lineLimit(1).padding(insets: inset))
     -- Retro: the title stands in a gap in the title bar's lines.
     -- Retro: bold, and standing in a gap in the title bar's lines, a
     -- block as high as they are.
@@ -85,7 +91,7 @@ export class TitleBar extends View
       if lit then
         named = named.frame(height: Palette.retroBand + 2.0).background(Palette.titleFill(true))
       end
-      middle = named.centered().padding(insets: inset)
+      middle = BoxShift(client, 0.5, named.centered().padding(insets: inset))
     end
 
     local top = (Palette.titleHeight - size) / 2.0
@@ -123,8 +129,8 @@ export class TitleBar extends View
       local named = Text(client.title).font(13.0).foregroundStyle(colour).lineLimit(1)
       return ZStack(alignment: Alignment.center()) do
         show(self.mover)
-        show(named.padding(insets: EdgeInsets.symmetric(horizontal: reserve)))
-        Positioned(left: 4.0, top: 0.0, bottom: 0.0, child: captions)
+        show(BoxShift(client, 0.5, named.padding(insets: EdgeInsets.symmetric(horizontal: reserve))))
+        Positioned(left: 4.0, top: 0.0, bottom: 0.0, child: BoxShift(client, start, captions))
       end
     end
     -- Retro: the close box alone at the left, as those windows had it,
@@ -138,12 +144,12 @@ export class TitleBar extends View
       end
       local shut = TitleBar.button(Palette.closeButton, "close", lit, true, close)
       local boxes = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
-        show(shut)
+        show(BoxShift(client, start, shut))
         if client.onTop then
           PinMark().frame(width: size, height: size)
         end
         Spacer()
-        show(right)
+        show(BoxShift(client, 1.0 - start, right))
       end
       return ZStack(alignment: Alignment.center()) do
         show(self.mover)
@@ -185,6 +191,29 @@ export class TitleBar extends View
     local reach = Palette.buttonTarget
     local roomy = WindowButton(colour, mark, lit, enabled, press, dot: size)
     return Tooltip(child: roomy.frame(width: reach, height: reach), message: said, delay: 0.6)
+  end
+end
+
+-- What stands on a title bar, drawn where it belongs while the window is
+-- on its way to another width: along by `share` of how much wider or
+-- narrower it is drawn than it is laid out (0 at its start, 0.5 in its
+-- middle, 1 at its end).
+class BoxShift extends SingleChildView
+  client: Client
+  share: float
+
+  fn init(client: Client, share: float, child: View, key: string? = nil)
+    self.super(child, key)
+    self.client = client
+    self.share = share
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local by = 0.0
+    if self.client.boxed then
+      by = (self.client.boxW - self.client.goalW) * self.share
+    end
+    el.paintChildren(x + by, y)
   end
 end
 

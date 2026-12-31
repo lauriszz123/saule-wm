@@ -1,0 +1,266 @@
+import shine
+from uikit import *
+from wm import Session, Client, Direction, Ghost
+from support.Computer import Computer
+from ui.WindowMotion import WindowMotion
+
+-- Every way a window changes, looked at a frame at a time: none may jump,
+-- each can be turned round on its way, and its app is told a new size
+-- once, not on every frame.
+
+fn box(client: Client) -> table<float>
+  return {client.drawnX, client.drawnY, client.drawnW, client.drawnH}
+end
+
+fn apart(a: table<float>, b: table<float>) -> float
+  local most = 0.0
+  for i = 1, 4 do
+    most = Math.max(most, Math.abs(a[i]! - b[i]!))
+  end
+  return most
+end
+
+-- The most any side of `client` moved in one of the next `count` frames.
+fn furthest(client: Client, count: integer) -> float
+  local most = 0.0
+  for i = 1, count do
+    local was = box(client)
+    Computer.frames(1)
+    most = Math.max(most, apart(was, box(client)))
+  end
+  return most
+end
+
+-- How many sizes its app was given in the next `count` frames.
+fn sizes(client: Client, count: integer) -> integer
+  local seen: table<string, boolean> = {}
+  for i = 1, count do
+    Computer.frames(1)
+    seen[tostring(client.goalW) .. "x" .. tostring(client.goalH)] = true
+  end
+  return #Table.keys(seen)
+end
+
+fn ghostOf(session: Session, client: Client) -> Ghost?
+  for ghost in session.ghosts do
+    if ghost.client == client.id then
+      return ghost
+    end
+  end
+  return nil
+end
+
+describe "A floating window" do
+  before do
+    Computer.fresh()
+  end
+
+  after do
+    Computer.letGo()
+    Computer.done()
+  end
+
+  test "snapped with the keys glides there and is told its size once" do
+    local client = Computer.window(1, "Notes")
+    local session = Computer.session!
+    session.snap(client, "left")
+    local was = box(client)
+    Computer.frames(1)
+    expect(apart(was, box(client)) < 60.0).toBeTrue()
+    expect(sizes(client, 40)).toBe(1)
+    expect(client.drawnW).toBe(client.goalW)
+    expect(client.glide.going).toBeFalse()
+  end
+
+  test "sent the other way on its way turns round without a jump" do
+    local client = Computer.window(1, "Notes")
+    local session = Computer.session!
+    session.snap(client, "left")
+    Computer.frames(6)
+    session.snap(client, "right")
+    expect(furthest(client, 40) < 150.0).toBeTrue()
+    expect(client.drawnX > 600.0).toBeTrue()
+    -- And a step back at once is no step at all.
+    session.snap(client, "left")
+    Computer.frames(5)
+    local was = box(client)
+    session.snap(client, "right")
+    Computer.frames(1)
+    expect(apart(was, box(client)) < 110.0).toBeTrue()
+  end
+
+  test "filling the screen and back glides both ways" do
+    local client = Computer.window(1, "Notes")
+    local session = Computer.session!
+    session.toggleZoom(client)
+    expect(furthest(client, 40) < 120.0).toBeTrue()
+    expect(client.drawnW).toBe(WindowMotion.areaW)
+    session.toggleZoom(client)
+    expect(furthest(client, 40) < 120.0).toBeTrue()
+    expect(client.drawnW).toBe(600.0)
+  end
+
+  test "dragged loose comes back to its size under the pointer" do
+    local client = Computer.window(1, "Notes")
+    local session = Computer.session!
+    session.snap(client, "full")
+    Computer.wait(1.0)
+    expect(client.drawnW).toBe(WindowMotion.areaW)
+    -- Held at a quarter of its width.
+    local x = 320.0
+    Headless.moveMouse(x, client.drawnY + 14.0)
+    Computer.frames(1)
+    Headless.pressMouse(1)
+    Computer.frames(1)
+    Computer.at = {x, client.drawnY + 14.0}
+    local wide = client.drawnW
+    local seen: table<float> = {}
+    for i = 1, 20 do
+      local px = x + (i as float) * 8.0
+      Computer.carry(px, 60.0 + (i as float) * 6.0, 1)
+      Table.insert(seen, client.drawnW)
+      -- The point held is under the pointer on every frame.
+      local held = (px - client.drawnX) / client.drawnW
+      expect(Math.abs(held - 0.25) < 0.02).toBeTrue()
+      expect(client.drawnY <= Computer.at[2]! and client.drawnY > Computer.at[2]! - 30.0).toBeTrue()
+    end
+    expect(seen[1]! > wide * 0.85).toBeTrue()
+    expect(seen[4]! < wide and seen[4]! > 620.0).toBeTrue()
+    Computer.wait(0.4)
+    expect(client.drawnW).toBe(600.0)
+  end
+
+  test "let go of over a place goes on from the speed of the hand" do
+    local client = Computer.window(1, "Notes")
+    Computer.take(client, 500.0, 300.0)
+    Computer.carry(0.0, 300.0, 20)
+    local x = client.drawnX
+    Computer.letGo()
+    Computer.frames(1)
+    expect(client.snapped).toBe("left")
+    expect(Math.abs(client.drawnX - x) < 60.0).toBeTrue()
+  end
+
+  test "closed while it opens fades from as much of it as there was" do
+    local session = Computer.session!
+    local client = Computer.window(1, "Notes")
+    client.shownAt = Os.clock()
+    Computer.frames(5)
+    client.leaving = true
+    client.leftAt = Os.clock()
+    Computer.frames(2)
+    local ghost = ghostOf(session, client)
+    expect(ghost != nil).toBeTrue()
+    expect(ghost!.gone > 0.1 and ghost!.gone < 0.9).toBeTrue()
+    Computer.wait(0.4)
+    expect(#session.ghosts).toBe(0)
+  end
+
+  test "brought back on its way down into the Dock goes up from where it was" do
+    local session = Computer.session!
+    local client = Computer.window(1, "Notes")
+    session.minimise(client)
+    Computer.frames(6)
+    local ghost = ghostOf(session, client)
+    expect(ghost != nil).toBeTrue()
+    local gone = ghost!.drawnGone
+    expect(gone > 0.1 and gone < 1.0).toBeTrue()
+    session.restore(client)
+    expect(#session.ghosts).toBe(0)
+    expect(client.backFrom).toBe(1.0 - gone)
+    -- And minimised again on its way up, down from there.
+    Computer.frames(3)
+    session.minimise(client)
+    Computer.frames(2)
+    ghost = ghostOf(session, client)
+    expect(ghost!.gone > 0.0 and ghost!.gone < gone).toBeTrue()
+  end
+
+  test "sent to another desktop goes off that way" do
+    local session = Computer.session!
+    local client = Computer.window(1, "Notes")
+    session.sendTo(2)
+    Computer.frames(3)
+    expect(client.workspace).toBe(2)
+    expect(session.current).toBe(1)
+    local ghost = ghostOf(session, client)
+    expect(ghost!.way).toBe(1.0)
+    Computer.wait(0.4)
+    expect(#session.ghosts).toBe(0)
+  end
+
+  test "with motion reduced is in its place at once, fading in" do
+    local session = Computer.session!
+    local client = Computer.window(1, "Notes")
+    MotionPrefs.reduced = true
+    session.snap(client, "left")
+    Computer.frames(1)
+    expect(client.drawnW).toBe(client.goalW)
+    expect(Os.clock() - client.shownAt! < 0.1).toBeTrue()
+    Computer.wait(0.3)
+    expect(client.glide.going).toBeFalse()
+  end
+
+  test "at rest is not drawn again" do
+    local session = Computer.session!
+    local client = Computer.window(1, "Notes")
+    session.snap(client, "left")
+    Computer.wait(1.5)
+    local painted = Repaint.frame
+    Computer.frames(20)
+    expect(Repaint.frame - painted).toBe(0)
+  end
+
+  test "gliding builds nothing after the first frame" do
+    local session = Computer.session!
+    local client = Computer.window(1, "Notes")
+    session.snap(client, "left")
+    Computer.frames(2)
+    BuildOwner.noting = true
+    BuildOwner.rebuilt = {}
+    Computer.frames(20)
+    BuildOwner.noting = false
+    expect(BuildOwner.rebuilt).toEqual({})
+  end
+end
+
+describe "Tiled windows" do
+  before do
+    Computer.fresh(windowed: false)
+  end
+
+  after do
+    Computer.done()
+  end
+
+  test "make room for another without a jump" do
+    local first = Computer.window(1, "Notes")
+    local wide = first.drawnW
+    local session = Computer.session!
+    local client = Client(2, "Letters", session.current, 600.0, 400.0, true)
+    Table.insert(session.clients, client)
+    session.workspace().add(client, session.split)
+    session.note("opened")
+    expect(furthest(first, 40) < 120.0).toBeTrue()
+    expect(first.drawnW < wide * 0.6).toBeTrue()
+  end
+
+  test "resized with the keys glide a step at a time" do
+    local first = Computer.window(1, "Notes")
+    Computer.window(2, "Letters")
+    local session = Computer.session!
+    session.resize(Direction.Left)
+    Computer.frames(1)
+    expect(first.drawnW < first.goalW).toBeTrue()
+    Computer.wait(0.7)
+    expect(first.drawnW).toBe(first.goalW)
+  end
+
+  test "floated, one glides out of its tile" do
+    local first = Computer.window(1, "Notes")
+    local session = Computer.session!
+    session.toggleFloating(first)
+    expect(furthest(first, 40) < 130.0).toBeTrue()
+    expect(first.floating).toBeTrue()
+  end
+end

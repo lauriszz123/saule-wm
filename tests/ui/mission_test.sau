@@ -1,0 +1,63 @@
+import shine
+from uikit import *
+from wm import Session
+from support.Computer import Computer
+
+-- Mission Control: built as it comes, and only drawn on its way.
+
+describe "Mission Control" do
+  after do
+    Computer.done()
+  end
+
+  test "is not built again on the frames of its coming and going" do
+    local session = Computer.fresh()
+    Computer.window(1, "One", 100.0, 100.0, 500.0, 300.0)
+    Computer.window(2, "Two", 500.0, 300.0, 500.0, 300.0)
+    local ground = Computer.light(20.0, 400.0)
+    session.toggleMission()
+    Computer.frames(3)
+    local at = session.missionReveal
+    expect(at > 0.0 and at < 0.3).toBeTrue()
+    BuildOwner.noting = true
+    BuildOwner.rebuilt = {}
+    Computer.frames(10)
+    expect(#BuildOwner.rebuilt).toBe(0)
+    BuildOwner.noting = false
+    expect(session.missionReveal > at and session.missionReveal < 1.0).toBeTrue()
+    -- Turned round on its way.
+    at = session.missionReveal
+    session.toggleMission()
+    Computer.frames(2)
+    expect(session.missionReveal < at and session.missionReveal > at - 0.25).toBeTrue()
+    Computer.wait(1.0)
+    expect(session.missionReveal).toBe(0.0)
+    expect(Math.abs(Computer.light(20.0, 400.0) - ground) <= 3).toBeTrue()
+  end
+
+  test "its windows leave from where they are" do
+    local session = Computer.fresh()
+    Computer.window(1, "One", 100.0, 100.0, 500.0, 300.0)
+    local was = Computer.light(350.0, 300.0)
+    session.toggleMission()
+    Computer.frames(2)
+    expect(Math.abs(Computer.light(350.0, 300.0) - was) <= 40).toBeTrue()
+    -- The window itself is not left under its picture.
+    Computer.frames(10)
+    local left = Computer.light(110.0, 150.0)
+    Computer.wait(1.0)
+    expect(session.missionReveal).toBe(1.0)
+    expect(Math.abs(left - Computer.light(110.0, 150.0)) < 60).toBeTrue()
+  end
+
+  test "fades with Reduce motion" do
+    local session = Computer.fresh()
+    Computer.window(1, "One", 100.0, 100.0, 500.0, 300.0)
+    MotionPrefs.reduced = true
+    session.toggleMission()
+    Computer.frames(4)
+    expect(session.missionReveal > 0.0 and session.missionReveal < 1.0).toBeTrue()
+    Computer.wait(0.4)
+    expect(session.missionReveal).toBe(1.0)
+  end
+end

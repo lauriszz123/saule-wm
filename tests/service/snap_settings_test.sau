@@ -1,0 +1,66 @@
+from "wmapi" import WmOptions
+from service.Preferences import Preferences
+from service.SettingsService import SettingsService
+from ui.Palette import Palette
+from support.Computer import Computer
+from ui.Desktop import Desktop
+
+-- The settings of window snapping are kept in the window manager's file,
+-- and a file from before they were there still reads as it did.
+
+describe "The settings of window snapping" do
+  local home = Os.getenv("XDG_CONFIG_HOME") ?? ""
+  local folder = ""
+
+  before do
+    folder = Os.tmpname()
+    Os.remove(folder)
+    Os.mkdir(folder .. "/saule", true)
+    Os.setenv("XDG_CONFIG_HOME", folder)
+  end
+
+  after do
+    Os.remove(folder .. "/saule/wm.conf")
+    Os.setenv("XDG_CONFIG_HOME", home)
+    Palette.snapPreview = true
+    Palette.snapGaps = true
+    Palette.snapWindows = true
+  end
+
+  test "are kept and read back" do
+    local options = WmOptions()
+    options.snapPreview = false
+    options.snapGaps = false
+    Preferences.save(options)
+    local read = Preferences.load()!
+    expect(read.snapPreview).toBeFalse()
+    expect(read.snapGaps).toBeFalse()
+    expect(read.snapWindows).toBeTrue()
+  end
+
+  test "are on in a file from before them, which keeps what it said" do
+    local f = Io.open(folder .. "/saule/wm.conf", IoMode.Write)!
+    f.write("snapWindows = false\nanimationSpeed = faster\ngap = 6\n")
+    f.close()
+    local read = Preferences.load()!
+    expect(read.snapWindows).toBeFalse()
+    expect(read.animationSpeed).toBe("faster")
+    expect(read.snapPreview).toBeTrue()
+    expect(read.snapGaps).toBeTrue()
+  end
+
+  test "take effect at once" do
+    local session = Computer.fresh()
+    local service = SettingsService(session)
+    local options = service.current()
+    expect(options.snapPreview).toBeTrue()
+    expect(Desktop.edgeGap(session)).toBe(Palette.gap)
+    options.snapPreview = false
+    options.snapGaps = false
+    service.use(options)
+    expect(Palette.snapPreview).toBeFalse()
+    expect(Desktop.edgeGap(session)).toBe(0.0)
+    expect(service.current().snapGaps).toBeFalse()
+    Computer.done()
+  end
+end

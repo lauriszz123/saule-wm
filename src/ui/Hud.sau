@@ -14,6 +14,7 @@
 from uikit import *
 from shine import Keyboard
 from wm import Layouts, Session, System
+from LevelBar import LevelBar
 from Palette import Palette
 from StatusGlyph import StatusGlyph
 from StatusItems import StatusItems
@@ -28,7 +29,7 @@ export class Hud extends View
   -- How far up from the bottom of the screen it stands.
   static rise: float = 90.0
 
-  -- The bar's own height; the part of it not filled is `Palette.washFirm`.
+  -- The bar's own height (`LevelBar`).
   static bar: float = 6.0
 
   fn init(session: Session, key: string? = nil)
@@ -85,7 +86,7 @@ export class Hud extends View
     end
     if what == "brightness" then
       local sun = SunLogo(Palette.text).frame(width: 20.0, height: 20.0)
-      return Hud.level(sun, System.brightness)
+      return Hud.level(sun, "brightness", System.brightness)
     end
     local kind, level = StatusItems.sound()
     local speaker = StatusGlyph(kind, level, Palette.text)
@@ -93,7 +94,7 @@ export class Hud extends View
     if System.muted then
       amount = 0
     end
-    return Hud.level(speaker.frame(width: 24.0, height: 20.0), amount)
+    return Hud.level(speaker.frame(width: 24.0, height: 20.0), "volume", amount)
   end
 
   -- Caps Lock or Num Lock: its picture, its name, and On or Off.
@@ -118,16 +119,10 @@ export class Hud extends View
   static capsLock: integer = 58136
   static numLock: integer = 57532
 
-  -- A picture, and a bar filled to `percent`.
-  static fn level(picture: View, percent: integer) -> View
-    local share = (Math.clamp(percent, 0, 100) as float) / 100.0
+  -- A picture, and a bar filled to `percent` of what is `named`.
+  static fn level(picture: View, named: string, percent: integer) -> View
     local whole = Hud.width - 32.0 - 24.0 - 12.0
-    local filled = Spacer().frame(width: whole * share, height: Hud.bar)
-    local rest = Spacer().frame(width: whole * (1.0 - share), height: Hud.bar)
-    local bar = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit) do
-      filled.background(Palette.text, Hud.bar / 2.0)
-      rest.background(Palette.washFirm, Hud.bar / 2.0)
-    end
+    local bar = LevelBar(named, (percent as float) / 100.0).frame(width: whole, height: Hud.bar)
     return HStack(alignment: StackAlignment.Center, spacing: Space.s3) do
       show(picture)
       show(bar)

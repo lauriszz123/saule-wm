@@ -20,6 +20,7 @@
 from uikit import *
 from "wmapi" import Preset, Presets
 from wm import Machine, Session, Setup, System, Zone, Zones
+from LookFade import LookFade
 from Palette import Palette
 from SunLogo import SunLogo
 from Clock import Clock
@@ -298,6 +299,7 @@ export class SetupAssistant extends View
     local dots: table<View> = {Spacer()}
     for preset in Presets.accents do
       local choose = fn()
+        LookFade.begin()
         Palette.useAccent(preset.name)
         session.lookChosen()
       end
@@ -336,6 +338,7 @@ export class SetupAssistant extends View
     for i = first, Math.min(last, #Presets.wallpapers) do
       local preset: Preset = Presets.wallpapers[i]
       local choose = fn()
+        LookFade.begin()
         Palette.useWallpaper(preset.name)
         session.lookChosen()
       end

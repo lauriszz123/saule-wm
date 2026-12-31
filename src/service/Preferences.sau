@@ -168,6 +168,8 @@ export class Preferences
       "cascadeWindows = " .. tostring(options.cascadeWindows),
       "keepOnScreen = " .. tostring(options.keepOnScreen),
       "snapWindows = " .. tostring(options.snapWindows),
+      "snapPreview = " .. tostring(options.snapPreview),
+      "snapGaps = " .. tostring(options.snapGaps),
       "menuBarTitle = " .. tostring(options.menuBarTitle),
       "dockSize = " .. options.dockSize,
       "dockAutohide = " .. tostring(options.dockAutohide),
@@ -350,6 +352,10 @@ export class Preferences
         options.keepOnScreen = value == "true"
       case "snapWindows" then
         options.snapWindows = value == "true"
+      case "snapPreview" then
+        options.snapPreview = value == "true"
+      case "snapGaps" then
+        options.snapGaps = value == "true"
       case "menuBarTitle" then
         options.menuBarTitle = value == "true"
       case "dockSize" then

@@ -138,16 +138,48 @@ export class ClientWindow extends View
   -- A key let go always reaches the app: one held back could be a key it
   -- saw pressed (while Settings recorded, or before Mod went down), and
   -- would stay down for it, repeating, for good.
-  -- The keys Mod passes to the app as Command, windowed: select all,
-  -- copy, paste, cut, undo; Shift with Z only, redo.
+  -- The keys Mod passes to the app as Command, windowed, ahead of any
+  -- shortcut of the window manager's on them: select all, copy, paste,
+  -- cut, undo; Shift with Z only, redo.
   static commandKeys: table<string, boolean> = {a: true, c: true, v: true, x: true, z: true}
+
+  -- And those it passes where the window manager has nothing on them: every
+  -- other letter, and these. To close a tab, find, make the text larger, go
+  -- to the end of the line, delete to it. Up and Down, and the digits, go
+  -- to the window and the desktop they always have.
+  static commandSigns: table<string, boolean> = {
+    left: true,
+    right: true,
+    backspace: true,
+    delete: true,
+    ["0"]: true,
+    ["="]: true,
+    ["-"]: true,
+    ["+"]: true,
+    [","]: true,
+    ["["]: true,
+    ["]"]: true,
+    ["/"]: true,
+    ["return"]: true,
+  }
 
   static fn commandKey(session: Session, e: KeyEvent) -> boolean
     if not session.windowed or session.resizing or session.recordingKeys() then
       return false
     end
-    if ClientWindow.commandKeys[e.key] != true or not Keys.modHeld(e) then
+    if not Keys.modHeld(e) then
       return false
+    end
+    local always = ClientWindow.commandKeys[e.key] == true and (not e.shift or e.key == "z")
+    if not always then
+      local letter = String.len(e.key) == 1 and e.key >= "a" and e.key <= "z"
+      if not letter and ClientWindow.commandSigns[e.key] != true then
+        return false
+      end
+      -- Shift and an arrow moves the window.
+      if Keys.isShortcut(e) or (e.shift and (e.key == "left" or e.key == "right")) then
+        return false
+      end
     end
     -- Nothing held but Mod (and Shift).
     local ctrl = false
@@ -162,7 +194,7 @@ export class ClientWindow extends View
     if (e.ctrl and not ctrl) or (e.alt and not alt) then
       return false
     end
-    return not e.shift or e.key == "z"
+    return true
   end
 
   static fn forwardKey(
@@ -177,9 +209,9 @@ export class ClientWindow extends View
     if ClientWindow.machineKeys[e.key] == true then
       return false
     end
-    -- Windowed, a Mac's keys: Mod with A, C, V, X, Z (Shift+Z) is the
-    -- app's select all, copy, paste, cut, undo and redo, as Command's, ahead of any
-    -- shortcut of the window manager's on them (tiled, Mod+V is its).
+    -- Windowed, a Mac's keys: Mod is the app's Command (`commandKey`), for
+    -- copy and paste even ahead of a shortcut of the window manager's
+    -- (tiled, Mod+V is its).
     -- The app is told the Super key is down, and has the key with it.
     if down and ClientWindow.commandKey(session, e) then
       Compositor.sendKey(id, "lgui", true, false, false, false)

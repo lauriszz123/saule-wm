@@ -13,7 +13,7 @@ import shine
 from uikit import Activity, Color, Date, Display, Element, MotionPrefs, Repaint
 from "wmapi" import PackageUpdate, AppJob, InstalledApp, BarMenu, BarMenuItem, FoundFile, SearchAgent, WmAppEvents, BluetoothDevice, MachineInfo, Presets, SoundOutput, StorageReport, SystemInfo, SystemLook, Fonts, WifiNetwork, WmOptions, WmService, WmSettings
 from wm import Alerts, AppInfo, Client, Hardware, Keymap, Launcher, Layouts, Machine, Media, Pointer, Power, Program, Rotation, Session, Split, System, Zones
-from ui import Clock, Dock, Palette
+from ui import Clock, Dock, LookFade, Palette
 from log import Logger
 from GraphicsCard import GraphicsCard
 from GraphicsDriver import GraphicsDriver
@@ -217,6 +217,8 @@ export class SettingsService implements WmSettings
     options.cascadeWindows = Palette.cascadeWindows
     options.keepOnScreen = Palette.keepOnScreen
     options.snapWindows = Palette.snapWindows
+    options.snapPreview = Palette.snapPreview
+    options.snapGaps = Palette.snapGaps
     options.menuBarTitle = Palette.menuBarTitle
     options.dockSize = Dock.size
     options.dockAutohide = Dock.autohide
@@ -279,6 +281,9 @@ export class SettingsService implements WmSettings
   -- of it is built again: the look and the settings are read
   -- everywhere, past what a `Memo` stamps.
   fn use(options: WmOptions) -> nil
+    if SettingsService.looksOf(options) != SettingsService.looksOf(self.current()) then
+      LookFade.begin()
+    end
     Element.remakes = Element.remakes + 1
     Repaint.request("SettingsService")
     Palette.gap = Math.clamp(options.gap, 0.0, 24.0)
@@ -389,6 +394,8 @@ export class SettingsService implements WmSettings
     Palette.cascadeWindows = options.cascadeWindows
     Palette.keepOnScreen = options.keepOnScreen
     Palette.snapWindows = options.snapWindows
+    Palette.snapPreview = options.snapPreview
+    Palette.snapGaps = options.snapGaps
     Palette.menuBarTitle = options.menuBarTitle
     Dock.configure(options.dockSize, options.dockAutohide)
     if options.dockInApps != Session.dockInApps then
@@ -415,6 +422,23 @@ export class SettingsService implements WmSettings
     self.session.dock = options.dock
     self.session.setScale(options.scale)
     self.session.refresh()
+  end
+
+  -- What the whole screen looks different for, in a few words: a change
+  -- of it is shown as a fade (`LookFade`). Not what a slider sets, which
+  -- is seen as it is dragged.
+  static local fn looksOf(options: WmOptions) -> string
+    return String.join(" ", {
+      options.theme,
+      options.appearance,
+      Presets.accent(options.accent).name,
+      Presets.wallpaper(options.wallpaper).name,
+      options.menuBarStyle,
+      options.dockStyle,
+      tostring(options.wallpaperTint),
+      tostring(options.reduceTransparency),
+      tostring(options.increaseContrast),
+    })
   end
 
   -- The names in a comma-separated list, trimmed, the empty ones left out.

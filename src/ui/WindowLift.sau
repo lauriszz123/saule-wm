@@ -1,0 +1,28 @@
+-- A window's shadow while it is carried by its title bar: deeper than at
+-- rest, as wide, coming as it is picked up and easing back as it lands
+-- (`Client.lift`, which `ClientView.floatShadow` draws).
+
+import shine
+from uikit import *
+from wm import Client
+
+export class WindowLift
+  -- `client`'s shadow a step on toward how deep it is to be; whether it
+  -- changed.
+  static fn step(client: Client, dt: float, sized: boolean) -> boolean
+    local to = 0.0
+    if client.carried and sized then
+      to = 1.0
+    end
+    if client.lift == to then
+      return false
+    end
+    local step = Math.min(dt, 1.0 / 30.0) / MotionPrefs.time(Durations.surface)
+    if to > client.lift then
+      client.lift = Math.min(client.lift + step, to)
+    else
+      client.lift = Math.max(client.lift - step, to)
+    end
+    return true
+  end
+end

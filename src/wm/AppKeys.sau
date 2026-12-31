@@ -1,0 +1,36 @@
+-- A shortcut pressed for an app by the window manager, as from a menu.
+
+from shine import Compositor
+
+-- One key going down or up.
+export class KeyStroke
+  key: string
+  down: boolean
+  ctrl: boolean
+
+  fn init(key: string, down: boolean, ctrl: boolean)
+    self.key = key
+    self.down = down
+    self.ctrl = ctrl
+  end
+end
+
+export class AppKeys
+  -- Ctrl and `key`, as a keyboard has them: Ctrl goes down before the key
+  -- and comes up after it. An app goes by the keys that are held, so one
+  -- told only that Ctrl was with the key sees the key alone, and types it.
+  static fn withCtrl(key: string) -> table<KeyStroke>
+    return {
+      KeyStroke("lctrl", true, true),
+      KeyStroke(key, true, true),
+      KeyStroke(key, false, true),
+      KeyStroke("lctrl", false, false),
+    }
+  end
+
+  static fn send(id: integer, strokes: table<KeyStroke>) -> nil
+    for stroke in strokes do
+      Compositor.sendKey(id, stroke.key, stroke.down, false, stroke.ctrl, false)
+    end
+  end
+end

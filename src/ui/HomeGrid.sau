@@ -28,6 +28,7 @@ import shine
 from uikit import *
 from wm import Program, Session
 from Palette import Palette
+from PressSeen import PressSeen
 from HomeTile import HomeTile
 from AppIcon import AppIcon
 from Fling import Fling
@@ -316,10 +317,13 @@ export class HomeGrid extends View
     if session.homeEditing and not session.onHomeScreen() then
       session.editHome(false)
     end
+    local name = (finger.name as string?) ?? ""
+    if name != "" then
+      PressSeen.tick(finger, "lit:" .. name)
+    end
     if not ((finger.down as boolean?) ?? false) then
       return
     end
-    local name = (finger.name as string?) ?? ""
     local carried = (finger.carried as string?) ?? ""
 
     -- Held still on an icon: its menu, or, the icons moving, it is
@@ -465,7 +469,7 @@ export class HomeGrid extends View
           local name = String.lower(app!.name)
           finger.name = name
           if not session.homeEditing then
-            finger["lit:" .. name] = true
+            PressSeen.down(finger, "lit:" .. name)
           end
           -- Where its menu stands: under its icon, on the screen.
           local columns = self.columns()
@@ -537,7 +541,7 @@ export class HomeGrid extends View
         data.dragging = false
         local name = (finger.name as string?) ?? ""
         if name != "" then
-          finger["lit:" .. name] = false
+          PressSeen.up(finger, "lit:" .. name)
         end
         if ((finger.carried as string?) ?? "") != "" then
           finger.carried = ""

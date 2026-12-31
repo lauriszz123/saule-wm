@@ -16,6 +16,7 @@ from Palette import Palette
 from Chrome import Chrome
 from FloatingWindow import FloatingWindow
 from WindowMotion import WindowMotion
+from SnapPreview import SnapPreview
 
 export class FloatingLayer extends View
   -- How much of a window's title bar always stays on screen.
@@ -28,6 +29,9 @@ export class FloatingLayer extends View
 
   clients: table<Client>
   children: table<View>
+  -- Where in them the place a dragged window will snap to is drawn: under
+  -- the window with the keyboard, which is the one dragged; 0 for none.
+  preview: integer = 0
   session: Session
 
   -- `number`: the workspace whose windows it has (0: the one on screen).
@@ -46,8 +50,20 @@ export class FloatingLayer extends View
     if number != 0 then
       workspace = session.workspaces[number]
     end
+    -- On the workspace on screen, only: one sliding away has none.
+    local here = number == 0 or number == session.current
+    local last = #workspace.floating
+    for i = 1, #workspace.floating do
+      if workspace.floating[i] == session.focused then
+        last = i
+      end
+    end
     for client in workspace.floating do
       Table.insert(self.clients, client)
+      if here and #self.clients == last then
+        self.preview = last
+        Table.insert(windows, SnapPreview(session, key: "snapPreview"))
+      end
       local id = tostring(client.id)
       local window = fn() -> View
         return FloatingWindow(client, session)
@@ -76,7 +92,11 @@ export class FloatingLayer extends View
       FloatingLayer.follow(client, Size(wasWidth, wasHeight), size)
       FloatingLayer.fit(client, size, self.clients)
 
-      local child = el.childAt(i)
+      local at = i
+      if self.preview > 0 and i >= self.preview then
+        at = i + 1
+      end
+      local child = el.childAt(at)
       if child != nil then
         -- Zoomed, it fills the room, and snapped, half of it; its own
         -- place and size are kept.
@@ -110,30 +130,12 @@ export class FloatingLayer extends View
         end
       end
     end
+    if self.preview > 0 and el.childAt(self.preview) != nil then
+      local pane = el.childAt(self.preview)!
+      pane.layout(Constraints.tight(size))
+      pane.offset = Offset(0.0, 0.0)
+    end
     return size
-  end
-
-  -- The windows, and over them where the one being dragged by its title
-  -- bar goes if it is let go now (`Session.snapHint`).
-  fn paint(el: Element, x: float, y: float) -> nil
-    el.paintChildren(x, y)
-    local hint = self.session.snapHint
-    if hint == "" then
-      return
-    end
-    local room = Size(el.size.width, el.size.height)
-    local box = Rect(0.0, 0.0, room.width, room.height)
-    if hint != "full" then
-      box = FloatingWindow.half(hint, room)
-    end
-    local inset = 6.0
-    local r = Palette.radius
-    local accent = Palette.accent
-    Graphics.setColor(accent.r, accent.g, accent.b, 0.18)
-    Graphics.rectangle("fill", x + box.x + inset, y + box.y + inset, box.width - 2.0 * inset, box.height - 2.0 * inset, r)
-    Graphics.setColor(accent.r, accent.g, accent.b, 0.7)
-    Graphics.setLineWidth(2.0)
-    Graphics.rectangle("line", x + box.x + inset + 1.0, y + box.y + inset + 1.0, box.width - 2.0 * inset - 2.0, box.height - 2.0 * inset - 2.0, r)
   end
 
   -- The room went from `was` to `room`: a window that was all inside it

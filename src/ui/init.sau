@@ -32,6 +32,8 @@ export from GhostLayer import *
 export from Switcher import *
 export from FloatingWindow import *
 export from FloatingLayer import *
+export from SnapPreview import *
+export from LookFade import *
 export from SearchGlyph import *
 export from LauncherRow import *
 export from LauncherView import *

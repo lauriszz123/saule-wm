@@ -1,0 +1,52 @@
+import shine
+from uikit import *
+from wm import Session
+from support.Computer import Computer
+from service.SettingsService import SettingsService
+from ui.LookFade import LookFade
+from ui.Palette import Palette
+
+-- Light to dark, or another wallpaper: the screen fades from the one to
+-- the other, where it was the other on the next frame.
+
+describe "The look changed" do
+  after do
+    Computer.done()
+  end
+
+  test "fades over from the screen as it was" do
+    local session = Computer.fresh()
+    local service = SettingsService(session)
+    local options = service.current()
+    options.wallpaper = "dusk"
+    service.use(options)
+    Computer.wait(1.0)
+    local was = Computer.light(200.0, 400.0)
+    options = service.current()
+    options.wallpaper = "forest"
+    service.use(options)
+    Computer.frames(2)
+    expect(Palette.wallpaperName != "dusk").toBeTrue()
+    expect(LookFade.shown).toBe(1.0)
+    expect(Math.abs(Computer.light(200.0, 400.0) - was) <= 6).toBeTrue()
+    Computer.wait(0.25)
+    local half = Computer.light(200.0, 400.0)
+    Computer.wait(0.6)
+    local now = Computer.light(200.0, 400.0)
+    expect(LookFade.shown).toBe(0.0)
+    expect(half != was and half != now).toBeTrue()
+    local painted = Repaint.frame
+    Computer.frames(20)
+    expect(Repaint.frame - painted).toBe(0)
+  end
+
+  test "is not begun for a change that looks the same" do
+    local session = Computer.fresh()
+    local service = SettingsService(session)
+    local options = service.current()
+    options.scrollSpeed = options.scrollSpeed + 1.0
+    service.use(options)
+    Computer.frames(2)
+    expect(LookFade.shown).toBe(0.0)
+  end
+end

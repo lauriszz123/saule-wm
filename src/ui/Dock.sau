@@ -14,7 +14,7 @@
 
 import shine
 from uikit import *
-from wm import Client, Program, Session
+from wm import Client, Program, Session, WindowSpring
 from Palette import Palette
 from AppIcon import AppIcon
 from Transition import Transition
@@ -66,39 +66,71 @@ export class Dock extends View
     for program in open do
       now[program.path] = true
     end
+    local said = fn(program: Program) -> boolean
+      return now[program.path] == true or session.inDock(String.lower(program.name))
+    end
+    Dock.leaving = Dock.gone(Dock.leaving, Dock.lastOpen, now, said)
+    Dock.lastOpen = open
+  end
+
+  -- The same for the apps kept here, one taken off the Dock: unless it
+  -- is open, and only goes over to those (`noteLeaving`).
+  static local lastKept: table<Program> = {}
+  static keptLeaving: table<DockLeft> = {}
+
+  static fn noteTakenOff(kept: table<Program>, open: table<Program>) -> nil
+    local now: table<string, boolean> = {}
+    local either: table<string, boolean> = {}
+    for program in kept do
+      now[program.path] = true
+      either[program.path] = true
+    end
+    for program in open do
+      either[program.path] = true
+    end
+    Dock.keptLeaving = Dock.gone(Dock.keptLeaving, Dock.lastKept, now, fn(program: Program) -> boolean
+      return either[program.path] == true
+    end)
+    Dock.lastKept = kept
+  end
+
+  -- Those `closing` already and not back (`now`), with those of `last`
+  -- that are no longer anywhere (`there`).
+  static local fn gone(closing: table<DockLeft>, last: table<Program>, now: table<string, boolean>, there: fn(Program) -> boolean) -> table<DockLeft>
     -- Back before its slot had closed: it opens again from where it is.
     local still: table<DockLeft> = {}
-    for left in Dock.leaving do
-      if now[left.program.path] != true then
+    for left in closing do
+      if now[left.program.path] != true and not there(left.program) then
         Table.insert(still, left)
       end
     end
-    for i = 1, #Dock.lastOpen do
-      local program = Dock.lastOpen[i]
-      if now[program.path] != true and not session.inDock(String.lower(program.name)) and not Dock.ready() then
-        Table.removeKey(Dock.slotsSeen, program.path)
-      elseif now[program.path] != true and not session.inDock(String.lower(program.name)) then
-        local already = false
-        for left in still do
-          already = already or left.program.path == program.path
-        end
-        if not already then
-          Table.insert(still, DockLeft(program, i))
+    for i = 1, #last do
+      local program = last[i]
+      if not there(program) then
+        if not Dock.ready() then
+          Table.removeKey(Dock.slotsSeen, program.path)
+        else
+          local already = false
+          for left in still do
+            already = already or left.program.path == program.path
+          end
+          if not already then
+            Table.insert(still, DockLeft(program, i))
+          end
         end
       end
     end
-    Dock.leaving = still
-    Dock.lastOpen = open
+    return still
   end
 
   -- `open` with those whose slots are still closing put back where they
   -- were.
-  static fn withLeaving(open: table<Program>) -> table<DockEntry>
+  static fn withLeaving(open: table<Program>, closing: table<DockLeft>) -> table<DockEntry>
     local out: table<DockEntry> = {}
     for program in open do
       Table.insert(out, DockEntry(program, false))
     end
-    for left in Dock.leaving do
+    for left in closing do
       local at = Math.clamp(left.index, 1, #out + 1)
       local next: table<DockEntry> = {}
       for i = 1, #out do
@@ -118,13 +150,17 @@ export class Dock extends View
   -- `path`'s slot closed: gone from the Dock for good, and new again
   -- should it come back.
   static fn closed(path: string) -> nil
-    local still: table<DockLeft> = {}
-    for left in Dock.leaving do
-      if left.program.path != path then
-        Table.insert(still, left)
+    local others = fn(closing: table<DockLeft>) -> table<DockLeft>
+      local still: table<DockLeft> = {}
+      for left in closing do
+        if left.program.path != path then
+          Table.insert(still, left)
+        end
       end
+      return still
     end
-    Dock.leaving = still
+    Dock.leaving = others(Dock.leaving)
+    Dock.keptLeaving = others(Dock.keptLeaving)
     Table.removeKey(Dock.slotsSeen, path)
   end
 
@@ -296,6 +332,9 @@ export class Dock extends View
     for left in Dock.leaving do
       Table.insert(parts, "leaving:" .. left.program.path)
     end
+    for left in Dock.keptLeaving do
+      Table.insert(parts, "leaving:" .. left.program.path)
+    end
     return String.join(" ", parts)
   end
 
@@ -314,12 +353,14 @@ export class Dock extends View
     -- Room opening for an icon carried over it from the home screen
     -- (`Session.dockOffer`): before the app kept at `dockGapAt`, or after
     -- the last.
-    local kept = 0
+    local keepers: table<Program> = {}
     for program in session.dockPrograms() do
       if session.inDock(String.lower(program.name)) then
-        kept += 1
+        Table.insert(keepers, program)
       end
     end
+    local kept = #keepers
+    Dock.noteTakenOff(keepers, open)
     local gapAt = session.dockGapAt
     -- Each in a slot of its own, which opens as it comes and closes as
     -- it goes (`DockSlot`), with the room before it.
@@ -332,8 +373,11 @@ export class Dock extends View
       Dock.slotsSeen[name] = true
       return DockSlot(view, session, gap, grows, leaving: leaving, name: name, key: "slot:" .. name)
     end
-    for program in session.dockPrograms() do
-      if session.inDock(String.lower(program.name)) then
+    for entry in Dock.withLeaving(keepers, Dock.keptLeaving) do
+      local program = entry.program
+      if entry.leaving then
+        Table.insert(items, slot(Dock.app(session, program, 0, size), program.path, true))
+      else
         place += 1
         local app = Dock.app(session, program, place, size)
         if gapAt == place then
@@ -346,7 +390,7 @@ export class Dock extends View
     end
     -- Those open and not kept here, with those just gone still closing
     -- where they were.
-    local shown = Dock.withLeaving(open)
+    local shown = Dock.withLeaving(open, Dock.leaving)
     if #shown > 0 then
       if #items > 0 then
         Table.insert(items, slot(Dock.divider(size), "divider", #open == 0))
@@ -470,13 +514,12 @@ end
 export class DockReveal extends View
   session: Session
 
-  -- How long it takes to come, and to go (seconds).
-  static coming: float = Durations.slow
-  static going: float = Durations.away(Durations.slow)
-
   -- How far it is out, 0 (hidden) to 1, and whether it is wanted.
   static at: float = 0.0
   static revealed: boolean = false
+  -- How fast it is moving, a second; and its spring's swing, coming.
+  static local speed: float = 0.0
+  static local swing: float = 0.42
 
   fn init(session: Session, key: string? = nil)
     self.super(key)
@@ -511,19 +554,30 @@ export class DockReveal extends View
     if at == to then
       return
     end
-    local time = DockReveal.going
-    if to > at then
-      time = DockReveal.coming
-    end
-    local step = Math.min(dt, 1.0 / 30.0) / MotionPrefs.time(time)
-    if MotionPrefs.reduced then
-      step = 1.0
-    end
+    -- On a spring, so that turned round on its way it slows and comes
+    -- back rather than starting off again; going, quicker than coming.
+    local step = Math.min(dt, 1.0 / 30.0)
     local was = at
-    if to > at then
-      at = Math.min(to, at + step)
+    if MotionPrefs.reduced then
+      step = step / MotionPrefs.crossFade
+      if to > at then
+        at = Math.min(to, at + step)
+      else
+        at = Math.max(to, at - step)
+      end
+      DockReveal.speed = 0.0
     else
-      at = Math.max(to, at - step)
+      local swing = DockReveal.swing
+      if to < at then
+        swing = Durations.away(swing)
+      end
+      local away, speed = WindowSpring.at(at - to, DockReveal.speed, step / MotionPrefs.pace, swing, 1.0)
+      at = Math.clamp(to + away, 0.0, 1.0)
+      DockReveal.speed = speed
+      if Math.abs(at - to) < 0.004 and Math.abs(speed) < 0.1 then
+        at = to
+        DockReveal.speed = 0.0
+      end
     end
     DockReveal.at = at
     -- Built when it starts to come and once it has gone; in between it
@@ -539,10 +593,8 @@ export class DockReveal extends View
     Repaint.request("Dock")
   end
 
-  -- Eased: quick to start, slowing into place.
   static fn eased() -> float
-    local left = 1.0 - Math.clamp(DockReveal.at, 0.0, 1.0)
-    return 1.0 - left * left * left
+    return Math.clamp(DockReveal.at, 0.0, 1.0)
   end
 
   fn body(context: BuildContext) -> View

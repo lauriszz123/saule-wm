@@ -1,0 +1,91 @@
+-- The places a floating window can be snapped to, and which of them the
+-- pointer dragging it is at: the top edge of the windows' area for all of
+-- it, a side for that half, a corner for that quarter, as a Mac has them.
+--
+--   "full"  "left"  "right"
+--   "topleft"  "topright"  "bottomleft"  "bottomright"
+
+import shine
+from uikit import *
+from Client import Client
+
+export class SnapPlaces
+  -- How far along an edge from its end the corner reaches, and the most
+  -- of a small screen's edge it takes.
+  static corner: float = 72.0
+  static cornerShare: float = 0.15
+
+  static fn half(side: string) -> boolean
+    return side == "left" or side == "right"
+  end
+
+  static fn quarter(side: string) -> boolean
+    return side == "topleft" or side == "topright" or side == "bottomleft" or side == "bottomright"
+  end
+
+  -- The part of a `width` by `height` area that `side` is, in whole
+  -- points, `gap` between it and its neighbour; the right and lower ones
+  -- take the odd point.
+  static fn box(side: string, width: float, height: float, gap: float) -> Rect
+    if not SnapPlaces.half(side) and not SnapPlaces.quarter(side) then
+      return Rect(0.0, 0.0, width, height)
+    end
+    local x = 0.0
+    local y = 0.0
+    local w = Math.floor((width - gap) / 2.0) as float
+    local h = height
+    if String.ends(side, "right") then
+      x = w + gap
+      w = width - x
+    end
+    if SnapPlaces.quarter(side) then
+      h = Math.floor((height - gap) / 2.0) as float
+      if String.starts(side, "bottom") then
+        y = h + gap
+        h = height - y
+      end
+    end
+    return Rect(x, y, w, h)
+  end
+
+  -- Where `client` goes if it is let go with the pointer at (`x`, `y`) of
+  -- a `width` by `height` area: "" for where it is put. A quarter too
+  -- small for the window is the half (or the whole) beside it instead.
+  static fn at(client: Client, x: float, y: float, width: float, height: float) -> string
+    local top = y <= 1.0
+    local foot = y >= height - 2.0
+    local left = x <= 1.0
+    local right = x >= width - 2.0
+    if not top and not left and not right then
+      return ""
+    end
+    local side = ""
+    if left then
+      side = "left"
+    elseif right then
+      side = "right"
+    end
+    local across = Math.min(SnapPlaces.corner, width * SnapPlaces.cornerShare)
+    local down = Math.min(SnapPlaces.corner, height * SnapPlaces.cornerShare)
+    local fits = width / 2.0 >= client.leastWidth and height / 2.0 >= client.leastHeight
+    if fits then
+      local end_ = ""
+      if top and x <= across then
+        end_ = "topleft"
+      elseif top and x >= width - across then
+        end_ = "topright"
+      elseif side != "" and y <= down then
+        end_ = "top" .. side
+      elseif side != "" and (foot or y >= height - down) then
+        end_ = "bottom" .. side
+      end
+      if end_ != "" then
+        return end_
+      end
+    end
+    if top then
+      return "full"
+    end
+    return side
+  end
+end

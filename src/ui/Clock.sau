@@ -77,7 +77,20 @@ export class Clock extends View
       end
     end
     local time = (context.data().scratch.time as string?) ?? Clock.now()
-    return Text(time).font(13.0).foregroundStyle(ink)
+    -- The minutes change by the new ones rising into the old ones' place.
+    local found, _last = String.find(time, ":")
+    local cut = found ?? 0
+    if cut <= 0 then
+      return Text(time).font(13.0).foregroundStyle(ink)
+    end
+    local minutes = String.sub(time, cut + 1, cut + 2)
+    return HStack(alignment: StackAlignment.Center, spacing: 0.0, sizing: StackSize.Fit) do
+      Text(String.sub(time, 1, cut)).font(13.0).foregroundStyle(ink)
+      Appear(Text(minutes).font(13.0).foregroundStyle(ink), id: minutes, rise: 4.0)
+      if String.len(time) > cut + 2 then
+        Text(String.sub(time, cut + 3)).font(13.0).foregroundStyle(ink)
+      end
+    end
   end
 
   -- "Tue 4 Nov  14:05".

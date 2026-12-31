@@ -3,6 +3,7 @@
 import shine
 from Direction import Direction
 from Split import Split
+from WindowSpring import WindowGlide
 
 export class Client
   -- How far one Super+Shift+arrow moves a floating window, in pixels.
@@ -104,6 +105,10 @@ export class Client
   pip: boolean = false
   pipCorner: string = "br"
   held: boolean = false
+  -- Being carried by its title bar: held, and moved. How far its shadow
+  -- has deepened for that, 0 to 1 (the ui's `WindowMotion`).
+  carried: boolean = false
+  lift: float = 0.0
   pipX: float = 0.0
   pipY: float = 0.0
   pipW: float = 0.0
@@ -199,10 +204,9 @@ export class Client
 
   -- Where it was last put on screen, from the top left of the area the
   -- windows share (`seen`, no width until it has been); and, from the
-  -- top left of the screen, where the layout wants it (`goal`), where it
-  -- was drawn last (`drawn`) and where it set off from at `glideAt` when
-  -- the layout last moved it (`from`): a tiled window glides to a new
-  -- place.
+  -- top left of the screen, where the layout wants it (`goal`) and where
+  -- it was drawn last (`drawn`): moved or resized other than by hand, it
+  -- glides from the one to the other (`glide`).
   seenX: float
   seenY: float
   seenW: float
@@ -215,16 +219,48 @@ export class Client
   drawnY: float
   drawnW: float
   drawnH: float
-  fromX: float
-  fromY: float
-  fromW: float
-  fromH: float
-  glideAt: float
+  glide: WindowGlide = WindowGlide()
 
-  -- When a floating window was last snapped to a half, made to fill the
-  -- screen, or put back from either (`Os.clock`): it glides there, as a
-  -- tiled window does when the layout moves it. Dragged, it does not.
+  -- When a floating window was last snapped to a part of the screen, made
+  -- to fill it, or put back from either (`Os.clock`): it glides there, as
+  -- a tiled window does when the layout moves it. Dragged, it does not.
+  -- `reshapedSeen` is the last of these its glide was begun for.
   reshapedAt: float
+  reshapedSeen: float = -10.0
+
+  -- On its way, the box it is drawn as (`boxW` by `boxH`), its frame as
+  -- it is and its app's picture stretched to fit (the ui's
+  -- `FloatingWindow`, `ClientView`); nothing is laid out again for it.
+  boxed: boolean = false
+  boxW: float = 0.0
+  boxH: float = 0.0
+
+  -- The size its app's picture had (pixels) as it was last given another:
+  -- until the app has drawn itself anew, or `staleUntil` (`Os.clock`),
+  -- that picture is stretched over the new size, rather than lying in a
+  -- corner of it.
+  staleW: integer = 0
+  staleH: integer = 0
+  staleUntil: float = -10.0
+
+  -- How fast the hand dragging it last moved it, in points a second: a
+  -- window let go of over a place goes on from that speed.
+  handX: float = 0.0
+  handY: float = 0.0
+  handAt: float = -10.0
+
+  -- Closed or minimised while still on its way in, how much of the way
+  -- it had left (0 none): its going starts from there (`Ghost.gone`).
+  -- And brought back while still going down into the Dock, how much of
+  -- the way up it is already.
+  goneFrom: float = 0.0
+  backFrom: float = 0.0
+  -- That way in was up out of the Dock.
+  risingStill: boolean = false
+
+  -- The workspace it is being sent to, one more frame on this one for a
+  -- picture of it to go that way (`Session.leavingDue`); 0 for none.
+  sending: integer = 0
 
   fn init(
     id: integer,
@@ -269,11 +305,6 @@ export class Client
     self.drawnY = 0.0
     self.drawnW = 0.0
     self.drawnH = 0.0
-    self.fromX = 0.0
-    self.fromY = 0.0
-    self.fromW = 0.0
-    self.fromH = 0.0
-    self.glideAt = -10.0
     self.reshapedAt = -10.0
   end
 
@@ -365,6 +396,22 @@ export class Ghost
   square: boolean = false
   shadow: integer = -1
 
+  -- The size of the window in the picture, where it was drawn at another
+  -- (`width`, `height`), on its way somewhere.
+  ownW: float
+  ownH: float
+
+  -- How much of the way it had gone as it began (a window closed while it
+  -- was opening is half gone), and how much it has as last drawn: what a
+  -- window brought back meanwhile goes on from.
+  gone: float = 0.0
+  drawnGone: float = 0.0
+
+  -- The window it is of, and the way it goes when that was sent to
+  -- another workspace: 1 to the right, -1 to the left, 0 for neither.
+  client: integer = 0
+  way: float = 0.0
+
   fn init(image: Canvas, x: float, y: float, width: float, height: float, at: float, toDock: boolean = false, app: string = "")
     self.image = image
     self.x = x
@@ -374,5 +421,32 @@ export class Ghost
     self.at = at
     self.toDock = toDock
     self.app = app
+    self.ownW = width
+    self.ownH = height
+  end
+
+  -- The ghost of `client` as it was last drawn, its picture `image`.
+  static fn of(client: Client, image: Canvas, now: float, toDock: boolean) -> Ghost
+    local ghost = Ghost(
+      image,
+      client.seenX + client.glide.x,
+      client.seenY + client.glide.y,
+      Math.max(client.seenW + client.glide.w, 1.0),
+      Math.max(client.seenH + client.glide.h, 1.0),
+      now,
+      toDock: toDock,
+      app: client.dockApp
+    )
+    ghost.ownW = client.seenW
+    ghost.ownH = client.seenH
+    ghost.glass = client.glass
+    ghost.square = client.fullscreen
+    ghost.shadow = client.shadowKind
+    ghost.client = client.id
+    ghost.gone = client.goneFrom
+    ghost.drawnGone = client.goneFrom
+    client.goneFrom = 0.0
+    client.glide.stop()
+    return ghost
   end
 end

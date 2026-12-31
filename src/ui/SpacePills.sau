@@ -1,0 +1,82 @@
+-- The workspaces' numbers on the bar, with the light pill under the one
+-- on screen: as the screen slides from one workspace to another
+-- (`SpaceSlide`), the pill slides with it, wherever that has got to.
+--
+-- `numbers` are the workspaces its children stand for, in order.
+
+import shine
+from uikit import *
+from wm import Session
+from Palette import Palette
+
+export class SpacePills extends SingleChildView
+  session: Session
+  numbers: table<integer>
+
+  fn init(row: View, session: Session, numbers: table<integer>, key: string? = nil)
+    self.super(row, key)
+    self.session = session
+    self.numbers = numbers
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local at = self.session.spaceAt
+    if at != ((el.data.scratch.at as float?) ?? -1.0) then
+      el.data.scratch.at = at
+      el.markNeedsPaint()
+    end
+  end
+
+  -- Where the pill stands along the row, and how wide it is: between the
+  -- two workspaces the screen is between.
+  fn pill(el: Element) -> (float, float)
+    local row = el.childAt(1)
+    if row == nil then
+      return 0.0, 0.0
+    end
+    local at = self.session.spaceAt
+    local fromAt = -1.0
+    local fromX = 0.0
+    local fromW = 0.0
+    for i = 1, Math.min(#self.numbers, row!.childCount()) do
+      local each = row!.childAt(i)!
+      local number = self.numbers[i]! as float
+      local x = each.offset.dx
+      local w = each.size.width
+      if w > 0.0 then
+        if number >= at then
+          if number == at or fromAt < 0.0 then
+            return x, w
+          end
+          local part = (at - fromAt) / (number - fromAt)
+          return fromX + (x - fromX) * part, fromW + (w - fromW) * part
+        end
+        fromAt = number
+        fromX = x
+        fromW = w
+      end
+    end
+    return fromX, fromW
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local along, wide = self.pill(el)
+    -- Inside the room each number has round it.
+    if wide > 2.0 * StatusBarGap.each then
+      local fill = Palette.workspace
+      Graphics.setColor(fill.r, fill.g, fill.b, fill.a)
+      Graphics.rectangle("fill", x + along + StatusBarGap.each, y, wide - 2.0 * StatusBarGap.each, el.size.height, 5.0)
+      Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    end
+    el.paintChildren(x, y)
+  end
+end
+
+-- The room at each side of a workspace's number.
+export class StatusBarGap
+  static each: float = 1.0
+end

@@ -1,0 +1,162 @@
+import shine
+from uikit import *
+from wm import Session, Search, System
+from support.Computer import Computer
+from ui.Dock import Dock
+from ui.DockApp import DockApp
+from ui.DockMenu import DockMenu
+from ui.LevelBar import LevelBar
+from ui.PressSeen import PressSeen
+from ui.WindowMotion import WindowMotion
+
+-- The shell's own surfaces: none is there, or gone, or somewhere else,
+-- from one frame to the next.
+
+describe "The shell's surfaces" do
+  local list = ""
+  local kept = Search.linuxList
+
+  -- A session with three apps in its Dock.
+  local start = fn() -> Session
+    local session = Computer.fresh()
+    list = Os.tmpname()
+    local f = Io.open(list, IoMode.Write)!
+    f.write("a.desktop\tFiles\nb.desktop\tTerminal\nc.desktop\tMusic\n")
+    f.close()
+    Search.linuxList = list
+    session.dockKept = {"files", "terminal", "music"}
+    session.forgetPrograms()
+    session.refresh()
+    Computer.wait(2.0)
+    return session
+  end
+
+  after do
+    Search.linuxList = kept
+    DockApp.risesAnyway = false
+    if list != "" then
+      Os.remove(list)
+      list = ""
+    end
+    Computer.done()
+  end
+
+  test "one panel under the bar fades into another" do
+    local session = start()
+    session.togglePanel("control")
+    Computer.wait(0.6)
+    expect(Computer.jump(fn() session.togglePanel("notifications") end) < 0.4).toBeTrue()
+    expect(Computer.jump(fn() session.dismissPanel() end) < 0.5).toBeTrue()
+  end
+
+  test "an app's Dock menu fades away as the menu it was" do
+    local session = start()
+    session.openDockMenu("files", 600.0)
+    Computer.wait(0.6)
+    expect(Computer.jump(fn() session.closeDockMenu() end) < 0.5).toBeTrue()
+  end
+
+  test "resize mode's words open on the bar and close" do
+    local session = start()
+    Computer.window(1, "Files")
+    expect(Computer.jump(fn() session.toggleResizing() end) < 0.75).toBeTrue()
+    expect(Computer.jump(fn() session.toggleResizing() end) < 0.75).toBeTrue()
+  end
+
+  test "a notification makes room for another, and closes up after it" do
+    local session = start()
+    session.notify("One", "Said first", "Files")
+    Computer.wait(1.0)
+    local quiet = Repaint.frame
+    Computer.frames(10)
+    expect(Repaint.frame - quiet).toBe(0)
+    -- The first goes down a step a frame.
+    local top = Computer.t!.find("Said first").frame.y
+    local last = top
+    local most = 0.0
+    session.notify("Two", "Said second", "Files")
+    for i = 1, 45 do
+      Computer.frames(1)
+      local now = Computer.t!.find("Said first").frame.y
+      most = Math.max(most, now - last)
+      last = now
+    end
+    expect(last - top > 40.0).toBeTrue()
+    expect(most < (last - top) * 0.3).toBeTrue()
+    session.dismiss(session.notices[2]!)
+    Computer.wait(1.0)
+    expect(Computer.t!.has("Said second")).toBeFalse()
+    expect(Computer.t!.has("Said first")).toBeTrue()
+    session.dismissAll()
+    Computer.wait(1.0)
+    expect(Computer.t!.has("Said first")).toBeFalse()
+  end
+
+  test "an app taken off the Dock closes its place" do
+    local session = start()
+    expect(Computer.jump(fn() session.keepInDock("music", false) end) < 0.7).toBeTrue()
+    expect(#Dock.keptLeaving).toBe(0)
+    -- And opens one, put back.
+    expect(Computer.jump(fn() session.keepInDock("music", true) end) < 0.7).toBeTrue()
+  end
+
+  test "an icon in the Dock stands higher under the pointer" do
+    start()
+    DockApp.risesAnyway = true
+    local place = Computer.t!.find("Files").frame
+    local top = Computer.light(place.x + place.width / 2.0, place.y - 1.0)
+    Headless.moveMouse(place.x + place.width / 2.0, place.y + place.height / 2.0)
+    Computer.wait(0.4)
+    expect(Computer.light(place.x + place.width / 2.0, place.y - 1.0) != top).toBeTrue()
+    local quiet = Repaint.frame
+    Computer.frames(10)
+    expect(Repaint.frame - quiet).toBe(0)
+    Headless.moveMouse(600.0, 200.0)
+    Computer.wait(0.6)
+    expect(Computer.light(place.x + place.width / 2.0, place.y - 1.0)).toBe(top)
+  end
+
+  test "the volume's sign slides to its new end" do
+    local session = start()
+    local was = System.brightness
+    System.brightness = 40
+    session.showLock("caps")
+    session.hud = "brightness"
+    Computer.wait(0.4)
+    expect(LevelBar.drawn("brightness")).toBe(0.4)
+    System.brightness = 60
+    session.showLock("caps")
+    session.hud = "brightness"
+    Computer.frames(3)
+    local at = LevelBar.drawn("brightness")
+    expect(at > 0.4 and at < 0.6).toBeTrue()
+    Computer.wait(0.8)
+    expect(LevelBar.drawn("brightness")).toBe(0.6)
+    System.brightness = was
+  end
+
+  test "a window's shadow deepens while it is carried, and eases back" do
+    start()
+    local client = Computer.window(1, "Files", 300.0, 200.0, 500.0, 300.0)
+    Computer.take(client, 600.0, 260.0)
+    Computer.wait(0.4)
+    expect(client.lift).toBe(1.0)
+    Computer.letGo()
+    Computer.frames(3)
+    expect(client.lift > 0.0 and client.lift < 1.0).toBeTrue()
+    Computer.wait(0.5)
+    expect(client.lift).toBe(0.0)
+  end
+
+  test "a tap too short to see is shown all the same" do
+    local held: table = {}
+    PressSeen.down(held, "down")
+    PressSeen.up(held, "down")
+    expect(held.down == true).toBeTrue()
+    for i = 1, 20 do
+      Headless.advance(Tester.frameTime)
+      PressSeen.tick(held, "down")
+    end
+    expect(held.down == true).toBeFalse()
+  end
+end

@@ -1,0 +1,70 @@
+-- How far up something is (the volume, the screen's brightness), as the
+-- sign a key shows has it (`Hud`): a bar filled to `share` of it, 0 to 1.
+-- Changed, the filling slides to its new end; come up anew, it starts
+-- from where it was last seen, so that a key's one step is seen as one.
+--
+-- `name` is what it is of, which the last share is kept by.
+
+import shine
+from uikit import *
+from Palette import Palette
+
+export class LevelBar extends View
+  name: string
+  share: float
+
+  static local last: table<string, float> = {}
+
+  fn init(name: string, share: float, key: string? = nil)
+    self.super(key)
+    self.name = name
+    self.share = Math.clamp(share, 0.0, 1.0)
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local at = LevelBar.last[self.name] ?? self.share
+    if at != self.share then
+      local step = Math.min(1.0, Math.min(dt, 1.0 / 30.0) * MotionPrefs.rate(Durations.track))
+      if MotionPrefs.reduced or Math.abs(self.share - at) < 0.002 then
+        step = 1.0
+      end
+      at = at + (self.share - at) * step
+      if step >= 1.0 then
+        at = self.share
+      end
+      el.markNeedsPaint()
+    end
+    LevelBar.last[self.name] = at
+  end
+
+  -- How far it is filled as drawn now.
+  static fn drawn(name: string) -> float
+    return LevelBar.last[name] ?? 0.0
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local w = el.size.width
+    local h = el.size.height
+    local at = LevelBar.last[self.name] ?? self.share
+    Palette.washFirm.apply()
+    Graphics.rectangle("fill", x, y, w, h, h / 2.0)
+    local filled = w * at
+    if filled > 0.0 then
+      Palette.text.apply()
+      local left = x
+      if Locale.rightToLeft() then
+        left = x + w - filled
+      end
+      Graphics.rectangle("fill", left, y, filled, h, Math.min(h, filled) / 2.0)
+    end
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+  end
+end

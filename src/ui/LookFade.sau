@@ -1,0 +1,92 @@
+-- The look changed (light to dark, the theme, the accent, the wallpaper),
+-- shown as a fade: the screen as it was is kept as a picture, everything
+-- is drawn anew under it at once, and the picture fades. The apps follow
+-- the new look in their own time, a few frames later, under it: it stays
+-- whole that long (`holds`). Changed again meanwhile, what is on the
+-- screen then is what fades.
+--
+-- Presses go through it: nothing waits for the fade.
+
+import shine
+from uikit import *
+
+export class LookFade extends View
+  static time: float = Durations.slow
+  static holds: float = 0.08
+
+  -- The picture, and how much of it there is still to see; and how long
+  -- it has been up.
+  static local picture: Canvas? = nil
+  static shown: float = 0.0
+  static local waited: float = 0.0
+  -- Whether it is on a screen at all: before the first frame there is
+  -- nothing to fade from.
+  static local there: boolean = false
+
+  fn init(key: string? = nil)
+    self.super(key)
+  end
+
+  -- About to change the look: the screen kept as it is.
+  static fn begin() -> nil
+    if not LookFade.there or not Window.isOpen() then
+      return
+    end
+    local w = Graphics.getPixelWidth()
+    local h = Graphics.getPixelHeight()
+    if w <= 0 or h <= 0 then
+      return
+    end
+    local kept = LookFade.picture
+    if kept == nil or kept!.getWidth() != w or kept!.getHeight() != h then
+      kept = Graphics.newCanvas(w, h)
+      LookFade.picture = kept
+    end
+    Graphics.push("all")
+    Graphics.origin()
+    Graphics.setScissor()
+    Graphics.capture(kept!, 0.0, 0.0, w as float, h as float)
+    Graphics.pop()
+    LookFade.shown = 1.0
+    LookFade.waited = 0.0
+    Repaint.request("LookFade")
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    LookFade.there = true
+    if LookFade.shown <= 0.0 then
+      return
+    end
+    local step = Math.min(dt, 1.0 / 30.0)
+    LookFade.waited += step
+    if LookFade.waited > LookFade.holds then
+      LookFade.shown = Math.max(LookFade.shown - step / MotionPrefs.time(LookFade.time), 0.0)
+    end
+    if LookFade.shown <= 0.0 then
+      -- A screen's worth of memory, let go of.
+      LookFade.picture = nil
+    end
+    Repaint.request("LookFade")
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local picture = LookFade.picture
+    if picture == nil or LookFade.shown <= 0.0 then
+      return
+    end
+    -- Slow to begin and to end.
+    local t = LookFade.shown
+    local alpha = t * t * (3.0 - 2.0 * t)
+    Graphics.setColor(1.0, 1.0, 1.0, alpha)
+    Graphics.draw(picture!, x, y, 0.0, el.size.width / (picture!.getWidth() as float), el.size.height / (picture!.getHeight() as float))
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+  end
+end

@@ -1,0 +1,23 @@
+import shine
+from uikit import *
+from wm import AppKeys, KeyStroke
+
+describe "A shortcut sent to an app" do
+  -- What an app knows of Ctrl is whether its key is down: Settings… in the
+  -- app's menu was a comma to it, and opened nothing.
+  test "has Ctrl down before the key, and up after it" do
+    local held = false
+    local pressed = 0
+    for stroke in AppKeys.withCtrl(",") do
+      if stroke.key == "lctrl" then
+        held = stroke.down
+      else
+        expect(stroke.key).toBe(",")
+        expect(held).toBe(true)
+        pressed = pressed + 1
+      end
+    end
+    expect(pressed).toBe(2)
+    expect(held).toBe(false)
+  end
+end

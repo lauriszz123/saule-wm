@@ -1,0 +1,264 @@
+-- Where the window being dragged by its title bar goes if it is let go
+-- now (`Session.snapHint`): a pane of glass that comes out from behind
+-- the window and grows to the place on a spring, slides and changes shape
+-- as the pointer goes on to another place, and fades back toward the
+-- window when the pointer leaves. Let go, the window goes to the place
+-- and the pane fades under it.
+--
+-- It stands under the window dragged and over the others, clear of the
+-- edges by `inset`. It is drawn, never built or laid out again, and only
+-- where it was and is; away, it is not ticked. No blur in it: one whose
+-- size changes every frame is the dearest thing a small graphics chip can
+-- be asked for. Where nothing changes size (`WindowMotion.sizes`) it fades
+-- in where it goes.
+
+import shine
+from uikit import *
+from wm import Client, Session, SnapPlaces, WindowSpring
+from Palette import Palette
+from Frost import Frost
+from WindowMotion import WindowMotion
+
+export class SnapPreview extends View
+  session: Session
+
+  -- How far inside the place it stands.
+  static inset: float = 6.0
+
+  -- How long it takes to be all there, and to go.
+  static fadeIn: float = Durations.surface
+  static fadeOut: float = Durations.away(Durations.base)
+
+  -- Where it is drawn (from the top left of the windows' area), how fast
+  -- each side moves, and how much of it there is to see.
+  static x: float = 0.0
+  static y: float = 0.0
+  static w: float = 0.0
+  static h: float = 0.0
+  static local speeds: table<float> = {0.0, 0.0, 0.0, 0.0}
+  static shown: float = 0.0
+
+  -- The place it is at or going to ("" for none, going), the window it
+  -- is for, and whether that window was let go of over it.
+  static at: string = ""
+  static local client: Client? = nil
+  static local dropped: boolean = false
+
+  -- Where nothing changes size, the place it was at before, fading while
+  -- the new one comes.
+  static local last: Rect? = nil
+  static local lastShown: float = 0.0
+
+  static local element: Element? = nil
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn mirrors() -> boolean
+    return false
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- The place changed: it moves from the next frame on.
+  static fn wake() -> nil
+    if SnapPreview.element != nil then
+      SnapPreview.element!.wake()
+    end
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    SnapPreview.element = el
+    return constraints.biggest()
+  end
+
+  -- The box of `side` in the area, `inset` in from its edges.
+  static fn place(side: string, room: Size) -> Rect
+    local gap = 0.0
+    if Palette.snapGaps then
+      gap = Palette.gap
+    end
+    local box = SnapPlaces.box(side, room.width, room.height, gap)
+    local m = SnapPreview.inset
+    return Rect(box.x + m, box.y + m, Math.max(box.width - 2.0 * m, 1.0), Math.max(box.height - 2.0 * m, 1.0))
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    local hint = session.snapHint
+    if not Palette.snapPreview then
+      hint = ""
+    end
+    if hint == "" and SnapPreview.shown <= 0.0 and SnapPreview.lastShown <= 0.0 then
+      SnapPreview.at = ""
+      SnapPreview.client = nil
+      el.rest()
+      return
+    end
+    local step = Math.min(dt, 1.0 / 30.0)
+    local sized = WindowMotion.sizes()
+    local lx = SnapPreview.x
+    local ly = SnapPreview.y
+    local lr = lx + SnapPreview.w
+    local lb = ly + SnapPreview.h
+    local was = SnapPreview.shown
+
+    if hint != "" then
+      for client in session.workspace().floating do
+        if client.held then
+          SnapPreview.client = client
+        end
+      end
+      if hint != SnapPreview.at then
+        SnapPreview.begin(hint, el.size, sized)
+      end
+      SnapPreview.dropped = false
+      SnapPreview.shown = Math.min(SnapPreview.shown + step / MotionPrefs.time(SnapPreview.fadeIn), 1.0)
+    else
+      if SnapPreview.at != "" then
+        SnapPreview.at = ""
+        local client = SnapPreview.client
+        SnapPreview.dropped = client == nil or not client!.held
+      end
+      SnapPreview.shown = Math.max(SnapPreview.shown - step / MotionPrefs.time(SnapPreview.fadeOut), 0.0)
+    end
+
+    -- Left, it goes back toward the window, wherever that is by now.
+    if sized then
+      if hint != "" then
+        SnapPreview.toward(SnapPreview.place(hint, el.size), step)
+      elseif not SnapPreview.dropped and SnapPreview.client != nil then
+        SnapPreview.toward(SnapPreview.behind(SnapPreview.client!), step)
+      end
+    end
+
+    if SnapPreview.lastShown > 0.0 then
+      local gone = SnapPreview.last!
+      SnapPreview.lastShown = Math.max(SnapPreview.lastShown - step / MotionPrefs.time(SnapPreview.fadeOut), 0.0)
+      SnapPreview.mark(el, gone.x, gone.y, gone.x + gone.width, gone.y + gone.height)
+    end
+    -- There, and all of it: nothing is drawn again while it waits.
+    local still = lx == SnapPreview.x and ly == SnapPreview.y and lr == lx + SnapPreview.w and lb == ly + SnapPreview.h
+    if still and was == SnapPreview.shown then
+      return
+    end
+    SnapPreview.mark(
+      el,
+      Math.min(lx, SnapPreview.x),
+      Math.min(ly, SnapPreview.y),
+      Math.max(lr, SnapPreview.x + SnapPreview.w),
+      Math.max(lb, SnapPreview.y + SnapPreview.h)
+    )
+  end
+
+  static local fn mark(el: Element, left: float, top: float, right: float, bottom: float) -> nil
+    el.markMovedWithin(left - 2.0, top - 2.0, right + 2.0, bottom + 2.0, false)
+  end
+
+  -- It is to be at `hint`: out from behind the window where there is
+  -- nothing of it yet, else on from where it is.
+  static local fn begin(hint: string, room: Size, sized: boolean) -> nil
+    local place = SnapPreview.place(hint, room)
+    if not sized then
+      if SnapPreview.shown > 0.0 then
+        SnapPreview.last = Rect(SnapPreview.x, SnapPreview.y, SnapPreview.w, SnapPreview.h)
+        SnapPreview.lastShown = SnapPreview.shown
+        SnapPreview.shown = 0.0
+      end
+      SnapPreview.put(place)
+    elseif SnapPreview.shown <= 0.0 then
+      if SnapPreview.client != nil then
+        SnapPreview.put(SnapPreview.behind(SnapPreview.client!))
+      else
+        SnapPreview.put(place)
+      end
+    end
+    SnapPreview.at = hint
+  end
+
+  static local fn put(box: Rect) -> nil
+    SnapPreview.x = box.x
+    SnapPreview.y = box.y
+    SnapPreview.w = box.width
+    SnapPreview.h = box.height
+    SnapPreview.speeds = {0.0, 0.0, 0.0, 0.0}
+  end
+
+  -- Just inside the window's outline, as it is drawn now.
+  static local fn behind(client: Client) -> Rect
+    local m = SnapPreview.inset
+    return Rect(
+      client.drawnX - WindowMotion.originX + m,
+      client.drawnY - WindowMotion.originY + m,
+      Math.max(client.drawnW - 2.0 * m, 1.0),
+      Math.max(client.drawnH - 2.0 * m, 1.0)
+    )
+  end
+
+  -- `dt` seconds on the spring toward `box`, which may move meanwhile.
+  static local fn toward(box: Rect, dt: float) -> nil
+    local t = dt / MotionPrefs.pace
+    local v = SnapPreview.speeds
+    local x, vx = WindowSpring.at(SnapPreview.x - box.x, v[1]!, t)
+    local y, vy = WindowSpring.at(SnapPreview.y - box.y, v[2]!, t)
+    local w, vw = WindowSpring.at(SnapPreview.w - box.width, v[3]!, t)
+    local h, vh = WindowSpring.at(SnapPreview.h - box.height, v[4]!, t)
+    -- There, as near as can be seen: it is still.
+    if Math.abs(x) + Math.abs(y) + Math.abs(w) + Math.abs(h) < 0.2 and Math.abs(vx) + Math.abs(vy) + Math.abs(vw) + Math.abs(vh) < 4.0 then
+      SnapPreview.put(box)
+      return
+    end
+    v[1] = vx
+    v[2] = vy
+    v[3] = vw
+    v[4] = vh
+    SnapPreview.x = box.x + x
+    SnapPreview.y = box.y + y
+    SnapPreview.w = Math.max(box.width + w, 1.0)
+    SnapPreview.h = Math.max(box.height + h, 1.0)
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    if SnapPreview.lastShown > 0.0 then
+      local was = SnapPreview.last!
+      SnapPreview.pane(x + was.x, y + was.y, was.width, was.height, SnapPreview.lastShown)
+    end
+    if SnapPreview.shown > 0.0 then
+      SnapPreview.pane(x + SnapPreview.x, y + SnapPreview.y, SnapPreview.w, SnapPreview.h, SnapPreview.shown)
+    end
+  end
+
+  -- The pane: the panels' glass without its blur, a light edge round it.
+  static local fn pane(x: float, y: float, w: float, h: float, alpha: float) -> nil
+    local r = Math.min(Palette.radius, Math.min(w, h) / 2.0)
+    local fill = Palette.white(0.16)
+    local edge = Palette.white(0.42)
+    if not Palette.dark then
+      fill = Palette.white(0.42)
+      edge = Palette.white(0.85)
+    end
+    if Palette.reduceTransparency then
+      fill = Palette.launcher.withAlpha(0.85)
+      edge = Palette.outline
+    elseif Palette.theme == "retro" then
+      edge = Palette.outline
+    end
+    fill.withAlpha(fill.a * alpha).apply()
+    Graphics.rectangle("fill", x, y, w, h, r)
+    if Palette.windowGlass() then
+      Frost.draw(x, y, w, h, r, alpha)
+    end
+    -- A thin dark line outside the light one: seen over a white window.
+    Graphics.setLineWidth(1.0)
+    Palette.black(0.14 * alpha).apply()
+    Graphics.rectangle("line", x - 0.5, y - 0.5, w + 1.0, h + 1.0, r)
+    edge.withAlpha(edge.a * alpha).apply()
+    Graphics.setLineWidth(1.5)
+    Graphics.rectangle("line", x + 0.75, y + 0.75, w - 1.5, h - 1.5, r)
+    Graphics.setLineWidth(1.0)
+  end
+end

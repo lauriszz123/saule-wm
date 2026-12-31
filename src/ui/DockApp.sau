@@ -15,6 +15,7 @@ import shine
 from uikit import *
 from wm import Program, Session
 from Palette import Palette
+from PressSeen import PressSeen
 from SystemMenuItem import MenuDrag
 from AppIcon import AppIcon
 from Glide import Glide
@@ -112,6 +113,21 @@ export class DockApp extends View
       .accessibility(role: AccessRole.Button, label: self.program.name, value: state)
   end
 
+  -- How far up it rises under the pointer, in points.
+  static rise: float = 3.0
+
+  -- Whether it does: under a pointer (a finger rests on nothing), not
+  -- while one is carried, nor with motion reduced; and not where the
+  -- processor draws the screen, which has enough to do.
+  fn risesNow() -> boolean
+    if self.session.tablet() or self.session.dockDragging != "" or MotionPrefs.reduced then
+      return false
+    end
+    return Graphics.getRenderer() != "" or DockApp.risesAnyway
+  end
+  -- A test's, whose screen the processor draws.
+  static risesAnyway: boolean = false
+
   -- Where its icon's top left corner is, in it: the cross's (`RemoveCross`).
   fn iconLeft(width: float) -> float
     return (width - self.size) / 2.0
@@ -131,6 +147,11 @@ export class DockApp extends View
     if self.place > 0 then
       local a, _ = Glide.at(self.glides, 0, self.place as float, 0.0, true)
       x += (a - (self.place as float)) * (self.size + 8.0)
+    end
+    -- Raised under the pointer.
+    local over = el.data.scratch.risen as AnimationController?
+    if over != nil then
+      y -= DockApp.rise * over!.value
     end
     -- Where its middle is, for its menu opened from the keyboard; and
     -- lit from it, the focus ring round the icon.
@@ -278,6 +299,12 @@ export class DockApp extends View
 
   fn tick(el: Element, dt: float) -> nil
     local scratch = el.data.scratch
+    PressSeen.tick(scratch, "down")
+    -- Under the pointer it stands a little higher.
+    local over = motionOn(scratch, "risen", scratch.over == true and self.risesNow(), Durations.hover)
+    if over.step(Math.min(dt, 1.0 / 30.0)) then
+      el.markNeedsPaint()
+    end
     -- Jiggling, it is drawn every frame.
     local editing = self.editing()
     if editing or ((scratch.jiggling as boolean?) ?? false) then
@@ -404,6 +431,10 @@ export class DockApp extends View
     local name = String.lower(self.program.name)
     local data = el.data
     local scratch = data.scratch
+    if event.kind == PointerKind.Move and (scratch.over == true) != inside then
+      scratch.over = inside
+      el.markNeedsPaint()
+    end
     match event.kind
       case PointerKind.Down then
         if not inside then
@@ -425,7 +456,7 @@ export class DockApp extends View
         session.closeDockMenu()
         scratch.lowering = false
         data.dragging = true
-        scratch.down = true
+        PressSeen.down(scratch, "down")
         scratch.pressX = event.x
         scratch.pressY = event.y
         scratch.moved = false
@@ -496,7 +527,7 @@ export class DockApp extends View
           return false
         end
         data.dragging = false
-        scratch.down = false
+        PressSeen.up(scratch, "down")
         if (scratch.lowering as boolean?) ?? false then
           scratch.lowering = false
           session.letGoDock((scratch.lowered as float?) ?? 0.0, 0.0, 400.0)

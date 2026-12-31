@@ -1,0 +1,127 @@
+-- The spring windows move on: from where one is drawn to where it is to
+-- be, starting at the speed it has, slowing into place with next to no
+-- overshoot. Worked out from the time gone rather than step by step, so a
+-- slow frame moves it as far as the quick ones it stands for.
+
+import shine
+from uikit import *
+
+export class WindowSpring
+  -- How long one swing takes (seconds), and how much of it is damped (1:
+  -- it never passes its place). About a hundredth past it, once.
+  static response: float = 0.34
+  static damping: float = 0.82
+
+  -- `away` from its place and moving at `speed` (a second), where it is
+  -- `t` seconds later: how far away still, and how fast. `swing` and
+  -- `damped`, a spring other than the windows' (0: theirs).
+  static fn at(away: float, speed: float, t: float, swing: float = 0.0, damped: float = 0.0) -> (float, float)
+    if t <= 0.0 then
+      return away, speed
+    end
+    local response = WindowSpring.response
+    if swing > 0.0 then
+      response = swing
+    end
+    local z = WindowSpring.damping
+    if damped > 0.0 then
+      z = damped
+    end
+    z = Math.min(z, 0.99)
+    local turn = 2.0 * Math.pi / response
+    local decay = z * turn
+    local wave = turn * Math.sqrt(1.0 - z * z)
+    local b = (speed + decay * away) / wave
+    local left = Math.exp(-decay * t)
+    local c = Math.cos(wave * t)
+    local s = Math.sin(wave * t)
+    local now = left * (away * c + b * s)
+    local fast = left * (b * wave * c - away * wave * s) - decay * now
+    return now, fast
+  end
+
+  -- How long a spring takes to come to rest, near enough.
+  static fn rests() -> float
+    return WindowSpring.response * 1.6
+  end
+end
+
+-- A window's way to its place, kept as how far from it the window is
+-- drawn (its left, top, width and height): the place itself can go on
+-- moving, under the pointer, and the window goes with it. Begun again on
+-- its way, it goes on from where it is at the speed it has.
+export class WindowGlide
+  local since: float = -10.0
+  local awayX: float = 0.0
+  local awayY: float = 0.0
+  local awayW: float = 0.0
+  local awayH: float = 0.0
+  local speedX: float = 0.0
+  local speedY: float = 0.0
+  local speedW: float = 0.0
+  local speedH: float = 0.0
+
+  -- On its way; and how far off it is drawn, as `step` last had it.
+  going: boolean = false
+  x: float = 0.0
+  y: float = 0.0
+  w: float = 0.0
+  h: float = 0.0
+
+  -- Begin at `now` (`Os.clock`) from so far off, at the speed it has, or
+  -- (`vx`, `vy`) where it was not on its way (thrown by the pointer).
+  fn begin(now: float, x: float, y: float, w: float, h: float, vx: float = 0.0, vy: float = 0.0) -> nil
+    local sx = vx
+    local sy = vy
+    local sw = 0.0
+    local sh = 0.0
+    if self.going then
+      local t = (now - self.since) / MotionPrefs.pace
+      local _ = 0.0
+      _, sx = WindowSpring.at(self.awayX, self.speedX, t)
+      _, sy = WindowSpring.at(self.awayY, self.speedY, t)
+      _, sw = WindowSpring.at(self.awayW, self.speedW, t)
+      _, sh = WindowSpring.at(self.awayH, self.speedH, t)
+    end
+    self.speedX = sx
+    self.speedY = sy
+    self.speedW = sw
+    self.speedH = sh
+    self.awayX = x
+    self.awayY = y
+    self.awayW = w
+    self.awayH = h
+    self.since = now
+    self.going = true
+    self.step(now)
+  end
+
+  fn stop() -> nil
+    self.going = false
+    self.x = 0.0
+    self.y = 0.0
+    self.w = 0.0
+    self.h = 0.0
+  end
+
+  -- How far off it is at `now`; false once it is there.
+  fn step(now: float) -> boolean
+    if not self.going then
+      return false
+    end
+    local t = (now - self.since) / MotionPrefs.pace
+    if t >= WindowSpring.rests() then
+      self.stop()
+      return false
+    end
+    local nx, _vx = WindowSpring.at(self.awayX, self.speedX, t)
+    self.x = nx
+    local ny, _vy = WindowSpring.at(self.awayY, self.speedY, t)
+    self.y = ny
+    local nw, _vw = WindowSpring.at(self.awayW, self.speedW, t)
+    self.w = nw
+    local nh, _vh = WindowSpring.at(self.awayH, self.speedH, t)
+    self.h = nh
+    return true
+  end
+end

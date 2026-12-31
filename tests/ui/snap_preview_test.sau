@@ -1,0 +1,181 @@
+import shine
+from uikit import *
+from wm import Session, Client
+from support.Computer import Computer
+from ui.SnapPreview import SnapPreview
+from ui.WindowMotion import WindowMotion
+from ui.Palette import Palette
+
+-- Where a window dragged to an edge of the screen will go (`SnapPreview`):
+-- it lit the whole screen up on the first frame at the edge, and was gone
+-- on the first frame after. It grows out of the window, goes from place
+-- to place, and fades.
+
+-- The window dragged by its title bar to the top edge, held there.
+fn atTop(client: Client) -> nil
+  Computer.take(client, 640.0, 100.0)
+  Computer.carry(640.0, 0.0, 2)
+  Computer.frames(1)
+end
+
+fn preview() -> table<float>
+  return {SnapPreview.x, SnapPreview.y, SnapPreview.w, SnapPreview.h}
+end
+
+-- The most any side of it moved in a frame of `count`.
+fn furthest(count: integer) -> float
+  local most = 0.0
+  for i = 1, count do
+    local was = preview()
+    Computer.frames(1)
+    local now = preview()
+    most = Math.max(most, Math.abs(now[1]! - was[1]!))
+    most = Math.max(most, Math.abs(now[1]! + now[3]! - was[1]! - was[3]!))
+    most = Math.max(most, Math.abs(now[2]! + now[4]! - was[2]! - was[4]!))
+  end
+  return most
+end
+
+describe "The place a dragged window will snap to" do
+  before do
+    Computer.fresh()
+  end
+
+  after do
+    Computer.letGo()
+    Computer.done()
+  end
+
+  test "comes out from behind the window, faint, not all of the screen at once" do
+    local client = Computer.window(1, "Notes")
+    local dark = Computer.light(60.0, 700.0)
+    atTop(client)
+    expect(Computer.session!.snapHint).toBe("full")
+    expect(SnapPreview.shown > 0.0 and SnapPreview.shown < 0.4).toBeTrue()
+    expect(SnapPreview.w < WindowMotion.areaW * 0.75).toBeTrue()
+    expect(Computer.light(60.0, 700.0)).toBe(dark)
+    Computer.wait(0.6)
+    expect(SnapPreview.shown).toBe(1.0)
+    expect(SnapPreview.w).toBe(WindowMotion.areaW - 2.0 * SnapPreview.inset)
+    expect(SnapPreview.h).toBe(WindowMotion.areaH - 2.0 * SnapPreview.inset)
+    expect(Computer.light(60.0, 700.0) > dark).toBeTrue()
+  end
+
+  test "keeps clear of the screen's edges" do
+    local client = Computer.window(1, "Notes")
+    local edge = Computer.light(6.0, 500.0)
+    atTop(client)
+    Computer.wait(0.6)
+    expect(Computer.light(6.0, 500.0)).toBe(edge)
+  end
+
+  test "slides to another place without going out" do
+    local client = Computer.window(1, "Notes")
+    atTop(client)
+    Computer.wait(0.6)
+    local wide = SnapPreview.w
+    Computer.carry(0.0, 400.0, 1)
+    Computer.frames(1)
+    expect(Computer.session!.snapHint).toBe("left")
+    expect(SnapPreview.shown).toBe(1.0)
+    expect(SnapPreview.w > wide * 0.7 and SnapPreview.w < wide).toBeTrue()
+    expect(furthest(20) < 140.0).toBeTrue()
+    Computer.wait(0.5)
+    expect(SnapPreview.shown).toBe(1.0)
+    expect(SnapPreview.w < WindowMotion.areaW / 2.0).toBeTrue()
+  end
+
+  test "fades back toward the window when the pointer leaves" do
+    local client = Computer.window(1, "Notes")
+    atTop(client)
+    Computer.wait(0.6)
+    local wide = SnapPreview.w
+    Computer.carry(640.0, 60.0, 1)
+    expect(SnapPreview.shown > 0.7).toBeTrue()
+    Computer.frames(4)
+    expect(SnapPreview.shown > 0.0 and SnapPreview.shown < 1.0).toBeTrue()
+    expect(SnapPreview.w < wide).toBeTrue()
+    Computer.wait(0.3)
+    expect(SnapPreview.shown).toBe(0.0)
+  end
+
+  test "turns round on its way" do
+    local client = Computer.window(1, "Notes")
+    atTop(client)
+    Computer.frames(5)
+    local shown = SnapPreview.shown
+    Computer.carry(640.0, 60.0, 1)
+    expect(Math.abs(SnapPreview.shown - shown) < 0.2).toBeTrue()
+    Computer.frames(2)
+    shown = SnapPreview.shown
+    Computer.carry(640.0, 0.0, 1)
+    expect(Math.abs(SnapPreview.shown - shown) < 0.2).toBeTrue()
+    expect(SnapPreview.shown > 0.0).toBeTrue()
+  end
+
+  test "stays and fades under the window as that goes there from the hand" do
+    local client = Computer.window(1, "Notes")
+    atTop(client)
+    Computer.wait(0.6)
+    local x = client.drawnX
+    local w = client.drawnW
+    Computer.letGo()
+    expect(client.zoomed).toBeTrue()
+    expect(client.drawnW < w + 150.0).toBeTrue()
+    expect(Math.abs(client.drawnX - x) < 90.0).toBeTrue()
+    expect(SnapPreview.shown > 0.7).toBeTrue()
+    expect(SnapPreview.w).toBe(WindowMotion.areaW - 2.0 * SnapPreview.inset)
+    Computer.wait(0.7)
+    expect(SnapPreview.shown).toBe(0.0)
+    expect(client.drawnX).toBe(WindowMotion.originX)
+    expect(client.drawnW).toBe(WindowMotion.areaW)
+  end
+
+  test "is a quarter of the screen in a corner" do
+    local client = Computer.window(1, "Notes")
+    Computer.take(client, 640.0, 100.0)
+    Computer.carry(1279.0, 2.0, 3)
+    expect(Computer.session!.snapHint).toBe("topright")
+    Computer.letGo()
+    Computer.wait(0.7)
+    expect(client.snapped).toBe("topright")
+    expect(client.drawnW < WindowMotion.areaW / 2.0).toBeTrue()
+    expect(client.drawnH < WindowMotion.areaH / 2.0).toBeTrue()
+    expect(client.drawnX + client.drawnW).toBe(WindowMotion.originX + WindowMotion.areaW)
+  end
+
+  test "is not shown where Settings has it off, and the window snaps all the same" do
+    local client = Computer.window(1, "Notes")
+    Palette.snapPreview = false
+    atTop(client)
+    Computer.frames(6)
+    expect(SnapPreview.shown).toBe(0.0)
+    Computer.letGo()
+    Palette.snapPreview = true
+    expect(client.zoomed).toBeTrue()
+  end
+
+  test "only fades with motion reduced, in its place from the first" do
+    local client = Computer.window(1, "Notes")
+    MotionPrefs.reduced = true
+    atTop(client)
+    expect(SnapPreview.w).toBe(WindowMotion.areaW - 2.0 * SnapPreview.inset)
+    expect(SnapPreview.shown < 0.4).toBeTrue()
+    Computer.wait(0.2)
+    expect(SnapPreview.shown).toBe(1.0)
+  end
+
+  test "builds nothing, and draws nothing once it is there" do
+    local client = Computer.window(1, "Notes")
+    Computer.take(client, 640.0, 100.0)
+    BuildOwner.noting = true
+    BuildOwner.rebuilt = {}
+    Computer.carry(640.0, 0.0, 2)
+    Computer.wait(0.6)
+    expect(BuildOwner.rebuilt).toEqual({})
+    local painted = Repaint.frame
+    Computer.frames(20)
+    BuildOwner.noting = false
+    expect(Repaint.frame - painted).toBe(0)
+  end
+end

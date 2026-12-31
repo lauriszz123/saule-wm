@@ -3,9 +3,12 @@
 
 export from Split import *
 export from Keymap import *
+export from AppKeys import *
 export from Pointer import *
 export from Direction import *
+export from WindowSpring import *
 export from Client import *
+export from SnapPlaces import *
 export from Node import *
 export from Workspace import *
 export from Program import *

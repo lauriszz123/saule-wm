@@ -1,0 +1,54 @@
+-- A press's look kept until it has been seen, for what follows the finger
+-- itself (the Dock's icons, the home screen's) and shows the press with
+-- uikit's `PressFace`: a tap of a touchpad is over in a twentieth of a
+-- second, before the icon has begun to sink. The same length as uikit's
+-- own buttons' (`GestureArea.shown`).
+--
+-- `held` is the table the face looks at, `flag` its field in it.
+
+import shine
+from uikit import *
+
+export class PressSeen
+  -- Pressed.
+  static fn down(held: table, flag: string) -> nil
+    held[flag] = true
+    held[flag .. ":at"] = Timer.getTime()
+    held[flag .. ":due"] = nil
+    held[flag .. ":ticks"] = 0
+  end
+
+  -- Moved off, or become something else (a drag, a menu): at once.
+  static fn off(held: table, flag: string) -> nil
+    held[flag] = false
+    held[flag .. ":due"] = nil
+  end
+
+  -- Let go: once it has been seen.
+  static fn up(held: table, flag: string) -> nil
+    if held[flag] != true then
+      return
+    end
+    held[flag .. ":due"] = ((held[flag .. ":at"] as float?) ?? 0.0) + GestureArea.shown()
+    PressSeen.tick(held, flag)
+    Repaint.requestMarked()
+  end
+
+  -- A frame on.
+  static fn tick(held: table, flag: string) -> nil
+    if held[flag] != true then
+      return
+    end
+    local ticks = ((held[flag .. ":ticks"] as integer?) ?? 0) + 1
+    held[flag .. ":ticks"] = ticks
+    local due = held[flag .. ":due"] as float?
+    if due == nil then
+      return
+    end
+    if GestureArea.seen(due!, ticks) then
+      PressSeen.off(held, flag)
+    else
+      Repaint.requestMarked()
+    end
+  end
+end

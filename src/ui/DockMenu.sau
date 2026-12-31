@@ -29,9 +29,13 @@ export class DockMenu extends View
   session: Session
   width: float = 220.0
 
-  fn init(session: Session, key: string? = nil)
+  -- The app it is of, in lower case.
+  name: string
+
+  fn init(session: Session, name: string, key: string? = nil)
     self.super(key)
     self.session = session
+    self.name = name
   end
 
   -- The app an icon in the Dock is: one of the apps, or, for a Linux app
@@ -54,7 +58,7 @@ export class DockMenu extends View
 
   fn body(context: BuildContext) -> View
     local session = self.session
-    local name = session.dockMenu
+    local name = self.name
     MenuKeys.begin("dock " .. name)
     local program = DockMenu.programNamed(session, name)
     local items: table<View> = {}

@@ -1,0 +1,80 @@
+-- A place on the bar for what is there only some of the time (a
+-- workspace's number, resize mode's pill): it opens as that comes and
+-- closes as it goes, fading, and what stands after it moves along rather
+-- than jumping. Laid out for each step of that, nothing built.
+
+import shine
+from uikit import *
+
+export class BarSlot extends SingleChildView
+  shown: boolean
+
+  fn init(child: View, shown: boolean, key: string? = nil)
+    self.super(child, key)
+    self.shown = shown
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- How open it is, 0 to 1. There from the first, it does not open.
+  local fn motion(el: Element) -> AnimationController
+    local time = Durations.base
+    if not self.shown then
+      time = Durations.away(Durations.base)
+    end
+    local motion = motionOn(el.data.scratch, "shown", self.shown, time)
+    motion.duration = time
+    return motion
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local motion = self.motion(el)
+    if motion.step(Math.min(dt, 1.0 / 30.0)) then
+      el.unseen = motion.value <= 0.0
+      el.markNeedsLayout()
+      Repaint.requestMarked()
+      Repaint.moving()
+    end
+  end
+
+  -- With Reduce motion the room is there from the first to the last.
+  local fn open(el: Element) -> float
+    local at = self.motion(el).value
+    if MotionPrefs.reduced and at > 0.0 then
+      return 1.0
+    end
+    return Math.clamp(at, 0.0, 1.0)
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local child = el.childAt(1)
+    if child == nil then
+      return constraints.smallest()
+    end
+    local inner = child!.layout(constraints.loosen())
+    child!.offset = Offset.zero()
+    local open = self.open(el)
+    el.unseen = open <= 0.0
+    return constraints.constrain(Size(inner.width * open, inner.height))
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local at = Math.clamp(self.motion(el).value, 0.0, 1.0)
+    if at <= 0.0 then
+      return
+    end
+    if at >= 1.0 then
+      el.paintChildren(x, y)
+      return
+    end
+    local sx, sy, sw, sh = Graphics.getScissor()
+    local was = Graphics.getOpacity()
+    Graphics.intersectScissor(x, y, el.size.width, el.size.height)
+    Graphics.setOpacity(was * at)
+    el.paintChildren(x, y)
+    Graphics.setOpacity(was)
+    Graphics.setScissor(sx, sy, sw, sh)
+  end
+end

@@ -189,8 +189,13 @@ export class WmOptions
   keepOnScreen: boolean = true
 
   -- Windowed: whether a window dragged by its title bar to the left or
-  -- right edge of the screen fills that half, and to the top, all of it.
+  -- right edge of the screen fills that half, to a corner that quarter,
+  -- and to the top, all of it; whether the place is shown before the
+  -- window is let go of; and whether there is a gap round a window put
+  -- there (`gap`), at the screen's edges and beside its neighbour.
   snapWindows: boolean = true
+  snapPreview: boolean = true
+  snapGaps: boolean = true
 
   -- Either way: the menu bar names the window with the keyboard.
   menuBarTitle: boolean = true

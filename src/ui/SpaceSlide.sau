@@ -1,19 +1,26 @@
 -- The workspace on screen's windows, and, for a moment after another is
--- shown, the two sliding across together as a Mac's Spaces do: the one
--- left going off one side as the one shown comes in from the other
--- (`Session.slideFrom`, `slideWay`). `build` makes a workspace's windows
--- (`Desktop.space`).
+-- shown, all of those from the one to the other sliding across as a Mac's
+-- Spaces do, side by side in their order. `build` makes a workspace's
+-- windows (`Desktop.space`).
+--
+-- Where the row stands is one number (`Session.spaceAt`: 1 with the first
+-- workspace on screen, 1.5 halfway to the second), on a spring toward the
+-- one to be shown: gone back or on to a third on its way, it goes on from
+-- where it is, at the speed it has. The workspaces it passes are built
+-- once, as it sets off; each frame only moves them (uikit's `Motion`).
 
 import shine
 from uikit import *
-from wm import Session
+from wm import Session, WindowSpring
+from WindowMotion import WindowMotion
 
 export class SpaceSlide extends View
   session: Session
   build: fn(integer) -> View
 
-  -- How long a slide takes, in seconds.
-  static takes: float = Durations.slow
+  -- How long the spring's swing takes, in seconds: a slide is over in a
+  -- little more than half of it, without passing the end.
+  static response: float = 0.52
 
   fn init(session: Session, build: fn(integer) -> View, key: string? = nil)
     self.super(key)
@@ -25,53 +32,102 @@ export class SpaceSlide extends View
     return true
   end
 
+  -- What is in it stands where the screen says, in every language: not
+  -- mirrored where the language is written right to left.
+  fn mirrors() -> boolean
+    return false
+  end
+
   fn tick(el: Element, dt: float) -> nil
     local session = self.session
-    if session.slideFrom == 0 then
+    local target = session.current as float
+    if session.spaceAt == target or session.tablet() then
+      session.spaceAt = target
+      session.spaceSpeed = 0.0
+      WindowMotion.carried = false
+      if el.data.scratch.many == true then
+        el.markNeedsBuild()
+      end
       return
     end
-    session.slideAt = session.slideAt + dt / MotionPrefs.time(SpaceSlide.takes)
-    if session.slideAt >= 1.0 then
-      session.slid()
+    WindowMotion.carried = true
+    -- A slow frame (the one that builds them) slows the slide down rather
+    -- than using it up.
+    local t = Math.min(dt, 1.0 / 30.0) / MotionPrefs.pace
+    local away, speed = WindowSpring.at(session.spaceAt - target, session.spaceSpeed, t, SpaceSlide.response, 1.0)
+    if Math.abs(away) < 0.0008 and Math.abs(speed) < 0.02 then
+      away = 0.0
+      speed = 0.0
     end
-    el.markNeedsBuild()
+    if MotionPrefs.reduced then
+      -- One fades into the other, neither moving.
+      local step = Math.min(dt, 1.0 / 30.0) / MotionPrefs.crossFade
+      away = session.spaceAt - target
+      speed = 0.0
+      if Math.abs(away) <= step then
+        away = 0.0
+      elseif away > 0.0 then
+        away = Math.min(away, 1.0) - step
+      else
+        away = Math.max(away, -1.0) + step
+      end
+    end
+    session.spaceAt = target + away
+    session.spaceSpeed = speed
+    local low, high = SpaceSlide.passing(session)
+    if low < ((el.data.scratch.low as integer?) ?? 99) or high > ((el.data.scratch.high as integer?) ?? 0) then
+      el.markNeedsBuild()
+    end
+  end
+
+  -- The first and last workspace there is any of to see from here to
+  -- where it is going.
+  static local fn passing(session: Session) -> (integer, integer)
+    local at = session.spaceAt
+    local low = Math.min(Math.floor(at), session.current)
+    local high = Math.max(Math.ceil(at), session.current)
+    return Math.max(low, 1), Math.min(high, Session.count)
   end
 
   fn body(context: BuildContext) -> View
     local session = self.session
-    local shown = Positioned(
-      left: 0.0, top: 0.0, right: 0.0, bottom: 0.0,
-      child: self.build(session.current),
-      key: "space" .. tostring(session.current)
-    )
-    if session.slideFrom == 0 then
-      return ZStack(mirrored: false, children: {shown})
+    local scratch = context.data().scratch
+    local low, high = SpaceSlide.passing(session)
+    scratch.low = low
+    scratch.high = high
+    scratch.many = high > low
+    local layers: table<View> = {}
+    for number = low, high do
+      local place = number as float
+      local along = fn() -> float
+        if session.spaceAt == place or MotionPrefs.reduced then
+          return 0.0
+        end
+        local w, _h = Window.getSize()
+        return (place - session.spaceAt) * (w as float) / Window.getScale()
+      end
+      -- One off the screen is not drawn.
+      local seen = fn() -> float
+        -- Nor are the windows Mission Control has: its pictures of them
+        -- set off from where they are.
+        if session.missionReveal > 0.0 and not MotionPrefs.reduced then
+          return 0.0
+        end
+        local off = Math.abs(place - session.spaceAt)
+        if off >= 1.0 then
+          return 0.0
+        end
+        if MotionPrefs.reduced then
+          return 1.0 - off
+        end
+        return 1.0
+      end
+      Table.insert(layers, Positioned(
+        left: 0.0, top: 0.0, right: 0.0, bottom: 0.0,
+        child: Motion(child: self.build(number), dx: along, opacity: seen),
+        key: "space" .. tostring(number)
+      ))
     end
-    -- Eased in and out, as a Mac's slide is: slow to start and to stop.
-    local p = Math.clamp(session.slideAt, 0.0, 1.0)
-    local e = 4.0 * p * p * p
-    if p >= 0.5 then
-      local q = 2.0 - 2.0 * p
-      e = 1.0 - q * q * q / 2.0
-    end
-    local w, _h = Window.getSize()
-    local wide = (w as float) / Window.getScale()
-    local way = session.slideWay
-    local gone = -way * wide * e
-    local coming = way * wide * (1.0 - e)
-    -- Slid by the screen's own sides, whatever the language: the windows
-    -- in each are mirrored as they are, not their places.
-    return ZStack(mirrored: false, children: {
-      Positioned(
-        left: gone, top: 0.0, right: -gone, bottom: 0.0,
-        child: self.build(session.slideFrom),
-        key: "space" .. tostring(session.slideFrom)
-      ),
-      Positioned(
-        left: coming, top: 0.0, right: -coming, bottom: 0.0,
-        child: self.build(session.current),
-        key: "space" .. tostring(session.current)
-      ),
-    })
+    return ZStack(mirrored: false, children: layers)
   end
 end

@@ -10,7 +10,7 @@
 
 import shine
 from uikit import *
-from wm import Client, Session
+from wm import Client, Session, SnapPlaces
 from Palette import Palette
 from ClientWindow import ClientWindow
 from ClientView import ClientView
@@ -18,6 +18,7 @@ from DragArea import DragArea
 from TitleBar import TitleBar
 from WindowDrag import WindowDrag
 from Shadow import Shadow
+from SnapPreview import SnapPreview
 from Pinstripes import Pinstripes
 from WindowMotion import WindowMotion
 from Chrome import Chrome
@@ -118,8 +119,13 @@ export class FloatingWindow extends View
   -- outline over the edge of it all: the accent on the window with the
   -- keyboard.
   fn paint(el: Element, x: float, y: float) -> nil
+    -- On its way to another size, the size it is drawn at now.
     local w = el.size.width
     local h = el.size.height
+    if self.client.boxed then
+      w = self.client.boxW
+      h = self.client.boxH
+    end
     local r = Palette.radius
 
     -- Down past the bar by a corner's height, under the app's square top.
@@ -136,7 +142,7 @@ export class FloatingWindow extends View
     -- instead (`WindowMotion.show`): drawn in it, it would lie over the
     -- glass's blur.
     if not (ClientView.picturing and #self.client.glass > 0) then
-      ClientView.windowShadow(kind, x, y, w, h)
+      ClientView.windowShadow(kind, x, y, w, h, self.client.lift)
     end
 
     if Chrome.bar(self.client) > 0.0 then
@@ -263,8 +269,11 @@ export class FloatingWindow extends View
             return
           end
           el.data.scratch.moved = true
+          client.carried = true
           if client.zoomed or client.snapped != "" then
             FloatingWindow.release(client, drag!.startX, drag!.startY)
+            -- Back to its own size on its way after the pointer.
+            WindowMotion.loosen(client)
             drag!.x = client.x
             drag!.y = client.y
           end
@@ -283,16 +292,18 @@ export class FloatingWindow extends View
     -- picture, into the corner nearest.
     local finish = fn(el: Element, x: float, y: float)
       client.held = false
+      client.carried = false
       if client.pip then
         FloatingWindow.nearestCorner(client)
+        client.reshapedAt = Os.clock()
         session.refresh()
         return
       end
       local hint = session.snapHint
       if hint != "" then
         session.snapHint = ""
+        SnapPreview.wake()
         session.snap(client, hint)
-        Repaint.request("FloatingWindow")
       end
     end
 
@@ -325,25 +336,18 @@ export class FloatingWindow extends View
   end
 
   -- Where `client`, dragged by its title bar with the pointer at (`x`,
-  -- `y`), goes if it is let go now: the pointer at the left or right edge
-  -- of the windows' area snaps it to that half, at the top it fills the
-  -- screen (Settings can turn this off).
+  -- `y`), goes if it is let go now (`SnapPlaces.at`; Settings can turn
+  -- this off). `SnapPreview` shows it.
   static fn hintAt(client: Client, session: Session, x: float, y: float) -> nil
     local hint = ""
-    local left = WindowMotion.originX
-    local top = WindowMotion.originY
     if Palette.snapWindows and client.resizable and not client.pip and WindowMotion.areaW > 0.0 then
-      if y <= top + 1.0 then
-        hint = "full"
-      elseif x <= left + 1.0 then
-        hint = "left"
-      elseif x >= left + WindowMotion.areaW - 2.0 then
-        hint = "right"
-      end
+      local px = x - WindowMotion.originX
+      local py = y - WindowMotion.originY
+      hint = SnapPlaces.at(client, px, py, WindowMotion.areaW, WindowMotion.areaH)
     end
     if hint != session.snapHint then
       session.snapHint = hint
-      Repaint.request("FloatingWindow")
+      SnapPreview.wake()
     end
   end
 
@@ -393,16 +397,16 @@ export class FloatingWindow extends View
     client.snapped = ""
   end
 
-  -- The half of `room` a window snapped to `side` ("left" or "right")
-  -- fills, in whole pixels; the right half takes the odd one.
+  -- The part of `room` a window snapped to `side` fills
+  -- (`SnapPlaces.box`), with the gap between windows beside it where
+  -- Settings has gaps round snapped windows.
   static fn half(side: string, room: Size) -> Rect
-    local left = Math.floor(room.width / 2.0) as float
-    if side == "left" then
-      return Rect(0.0, 0.0, left, room.height)
+    local gap = 0.0
+    if Palette.snapGaps then
+      gap = Palette.gap
     end
-    return Rect(left, 0.0, room.width - left, room.height)
+    return SnapPlaces.box(side, room.width, room.height, gap)
   end
-
 
   -- What the theme draws across a title bar: aqua's fine stripes; on the
   -- window with the keyboard, retro's ruled lines, which the title and

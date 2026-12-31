@@ -1,0 +1,37 @@
+-- The way between a window's place and its app's icon in the Dock, which
+-- one minimised goes and one brought back comes (`WindowMotion`,
+-- `GhostLayer`).
+
+import shine
+from uikit import *
+from AppIcon import AppIcon
+
+export class DockWay
+  -- The middle of the Dock icon of `app` (lower case), and how small a
+  -- `w` × `h` window is drawn to be the icon's size: what a window
+  -- minimised goes into and comes back out of. Nil where the Dock does
+  -- not show it (hidden, or the app not in it).
+  static fn icon(app: string, w: float, h: float) -> table<float>?
+    if app == "" or w <= 0.0 or h <= 0.0 then
+      return nil
+    end
+    local place = AppIcon.at("dock:" .. app)
+    if place == nil then
+      return nil
+    end
+    local s = place![3]
+    return {place![1] + s / 2.0, place![2] + s / 2.0, Math.min(1.0, s / Math.max(w, h))}
+  end
+
+  -- Gathering speed and slowing into place: 0 to 1 for a share of the
+  -- time gone, 0 to 1. A window opened out of its icon leaves it gently
+  -- rather than leaping out.
+  static fn smoothed(share: float) -> float
+    local s = Math.clamp(share, 0.0, 1.0)
+    if s < 0.5 then
+      return 4.0 * s * s * s
+    end
+    local f = 2.0 - 2.0 * s
+    return 1.0 - f * f * f / 2.0
+  end
+end

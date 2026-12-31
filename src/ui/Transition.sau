@@ -26,7 +26,8 @@
 -- It can come out of a blur as well (`blur`, as the lock screen does):
 -- blurred that far at the start of coming, sharpening as it fades in, and
 -- going, blurring again as it fades out. The image is copied and the copy
--- blurred each frame of the motion. Where the processor draws
+-- blurred once a motion; each frame has the sharp one come up over it,
+-- which looks as the blur lessening does. Where the processor draws
 -- (`Graphics.getRenderer()` is empty) neither is done: it only fades.
 
 import shine
@@ -186,6 +187,7 @@ export class Transition extends View
     -- The content into the image, at the image's origin: once a motion.
     if el.data.scratch.drawn != true then
       el.data.scratch.drawn = true
+      el.data.scratch.softened = false
       local sx, sy, sw, sh = Graphics.getScissor()
       Graphics.setCanvas(image)
       Graphics.push()
@@ -202,16 +204,23 @@ export class Transition extends View
       Graphics.setScissor(sx, sy, sw, sh)
     end
 
-    -- Blurred as far as the motion is from its end: a copy of the image,
-    -- so the content is drawn only once a motion.
+    -- Under it, a blurred copy: all there is at the start, the sharp one
+    -- coming up over it until there is no more of it to see.
+    local soft: Canvas? = nil
     if blur > 0.0 then
-      image = Transition.blurred(
-        el,
-        image,
-        pw,
-        ph,
-        blur * density * (1.0 - t)
-      )
+      if el.data.scratch.softened != true then
+        el.data.scratch.softened = true
+        el.data.scratch.soft = Transition.blurred(el, image, pw, ph, blur * density)
+      end
+      soft = el.data.scratch.soft as Canvas?
+    end
+    -- How strongly the sharp one is drawn, and the blurred one under it,
+    -- for the two to be `t` of what is there together.
+    local sharp = t
+    local under = 0.0
+    if soft != nil then
+      sharp = t * t
+      under = (t - sharp) / Math.max(1.0 - sharp, 0.001)
     end
 
     -- A motion with no change of size is a fade: the image as it is, at
@@ -224,7 +233,11 @@ export class Transition extends View
         area.draw(t)
       end
       Graphics.setBlendMode("premultiplied")
-      Graphics.setColor(1.0, 1.0, 1.0, t)
+      if soft != nil then
+        Graphics.setColor(1.0, 1.0, 1.0, under)
+        Graphics.draw(soft!, x, y)
+      end
+      Graphics.setColor(1.0, 1.0, 1.0, sharp)
       Graphics.draw(image, x, y)
       Graphics.setColor(1.0, 1.0, 1.0, 1.0)
       Graphics.setBlendMode("alpha")
@@ -243,7 +256,11 @@ export class Transition extends View
       area.draw(t, x + cx, y + cy, scale * density)
     end
     Graphics.setBlendMode("premultiplied")
-    Graphics.setColor(1.0, 1.0, 1.0, t)
+    if soft != nil then
+      Graphics.setColor(1.0, 1.0, 1.0, under)
+      Graphics.draw(soft!, x + cx, y + cy, 0.0, scale, scale, ox, oy)
+    end
+    Graphics.setColor(1.0, 1.0, 1.0, sharp)
     Graphics.draw(image, x + cx, y + cy, 0.0, scale, scale, ox, oy)
     Graphics.setColor(1.0, 1.0, 1.0, 1.0)
     Graphics.setBlendMode("alpha")

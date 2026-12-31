@@ -29,6 +29,8 @@ from SunLogo import SunLogo
 from StatusItems import StatusItems
 from AppButton import AppButton
 from BarMenus import BarMenus
+from BarSlot import BarSlot
+from SpacePills import SpacePills, StatusBarGap
 from Pull import Pull
 from TabletApps import TabletApps
 
@@ -73,10 +75,7 @@ export class StatusBar extends View
 
     local row: View = HStack(spacing: 10.0) do
       StatusBar.sun(session)
-      StatusBar.workspaces(session)
-      if session.resizing then
-        StatusBar.resizing()
-      end
+      StatusBar.places(session)
       AppButton(session)
       BarMenus(session)
       -- The title has the room the menus left and no more, cut short
@@ -251,31 +250,33 @@ export class StatusBar extends View
 
   -- The workspaces in use (the one on screen, and those with windows),
   -- only where there are two or more: one alone needs no number, as a
-  -- Mac's bar shows none.
-  static fn workspaces(session: Session) -> View
+  -- Mac's bar shows none. Then resize mode's pill. Each opens and closes
+  -- as it comes and goes (`BarSlot`).
+  static fn places(session: Session) -> View
     local used = 0
     for workspace in session.workspaces do
       if workspace.number == session.current or not workspace.isEmpty() then
         used += 1
       end
     end
-    if used < 2 then
-      return Spacer().frame(width: 0.0, height: 0.0)
-    end
-    return HStack(spacing: 2.0, sizing: StackSize.Fit) do
-      for workspace in session.workspaces do
-        local number = workspace.number
-        local shown = number == session.current
-
-        if shown or not workspace.isEmpty() then
-          local go = fn()
-            session.show(number)
-          end
-          GestureArea(child: StatusBar.workspace(number, shown), onTap: go)
-            .accessibility(role: AccessRole.Button, label: "Workspace " .. tostring(number), selected: shown)
-        end
+    local slots: table<View> = {}
+    local numbers: table<integer> = {}
+    for workspace in session.workspaces do
+      local number = workspace.number
+      local current = number == session.current
+      local shown = used > 1 and (current or not workspace.isEmpty())
+      local go = fn()
+        session.show(number)
       end
+      local face = GestureArea(child: StatusBar.workspace(number, current), onTap: go)
+        .accessibility(role: AccessRole.Button, label: "Workspace " .. tostring(number), selected: current)
+      local room = face.padding(insets: EdgeInsets.symmetric(horizontal: StatusBarGap.each))
+      Table.insert(slots, BarSlot(room, shown, key: "place" .. tostring(number)))
+      Table.insert(numbers, number)
     end
+    local row = SpacePills(HStack(spacing: 0.0, sizing: StackSize.Fit, children: slots), session, numbers)
+    local pill = StatusBar.resizing().padding(insets: EdgeInsets.only(left: 10.0))
+    return HStack(spacing: 0.0, sizing: StackSize.Fit, children: {row, BarSlot(pill, session.resizing, key: "resizing")})
   end
 
   -- Resize mode's pill, and how to get out of it.
@@ -284,24 +285,23 @@ export class StatusBar extends View
     local inset = EdgeInsets.symmetric(horizontal: 7.0, vertical: 1.0)
     local pill = label.padding(insets: inset)
     local hint = Text("Use the arrow keys to resize. Press Esc when done.")
-    return HStack(spacing: 6.0) do
+    return HStack(spacing: 6.0, sizing: StackSize.Fit) do
       pill.background(Palette.resizeMode, 5.0)
       hint.font(TextRole.Callout.size()).foregroundStyle(Palette.dimText)
     end
   end
 
   -- One workspace's button: its number, the one on screen on a faint
-  -- pill and the others dimmer, as quiet as the rest of the bar.
+  -- pill (`SpacePills` draws it) and the others dimmer, as quiet as the
+  -- rest of the bar.
   static fn workspace(number: integer, shown: boolean) -> View
-    local fill = Palette.clear
     local text = Palette.dimText
     if shown then
-      fill = Palette.workspace
       text = Palette.text
     end
 
     local label = Text(tostring(number), style: TextStyle(text, TextRole.Callout.size(), Palette.boldFace()))
     local inset = EdgeInsets.symmetric(horizontal: 7.0, vertical: 1.0)
-    return label.padding(insets: inset).background(fill, 5.0)
+    return label.padding(insets: inset)
   end
 end

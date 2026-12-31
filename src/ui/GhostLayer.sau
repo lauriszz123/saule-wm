@@ -6,6 +6,7 @@
 import shine
 from uikit import *
 from wm import Ghost, Session, System
+from DockWay import DockWay
 from WindowMotion import WindowMotion
 from Palette import Palette
 
@@ -47,30 +48,49 @@ export class GhostLayer extends View
     local now = Os.clock()
     local sized = WindowMotion.sizes()
     for ghost in self.session.ghosts do
-      local left = 1.0 - WindowMotion.eased((now - ghost.at) / Palette.motion(WindowMotion.leave))
       if ghost.toDock then
         GhostLayer.toDock(ghost, x, y, el.size.width, el.size.height, now, sized)
-      elseif left > 0.0 then
-        local size = 1.0
-        if sized then
-          size = WindowMotion.small + (1.0 - WindowMotion.small) * left
+      else
+        local gone = GhostLayer.goneOf(ghost, now, Palette.motion(WindowMotion.leave))
+        if gone < 1.0 then
+          local left = 1.0 - gone
+          -- Sent to another workspace, it goes off that way.
+          local aside = 0.0
+          if ghost.way != 0.0 and sized then
+            aside = ghost.way * GhostLayer.sentShare * el.size.width * gone
+          end
+          local size = 1.0
+          if ghost.way == 0.0 then
+            size = WindowMotion.sizeAt(left, sized)
+          end
+          WindowMotion.show(
+            ghost.image,
+            x + ghost.x + aside,
+            y + ghost.y,
+            ghost.width,
+            ghost.height,
+            ghost.ownW,
+            ghost.ownH,
+            left,
+            size,
+            glass: ghost.glass,
+            corner: GhostLayer.cornerOf(ghost),
+            shadow: ghost.shadow
+          )
         end
-        WindowMotion.show(
-          ghost.image,
-          x + ghost.x,
-          y + ghost.y,
-          ghost.width,
-          ghost.height,
-          ghost.width,
-          ghost.height,
-          left,
-          size,
-          glass: ghost.glass,
-          corner: GhostLayer.cornerOf(ghost),
-          shadow: ghost.shadow
-        )
       end
     end
+  end
+
+  -- How far across the windows' area one sent to another workspace is
+  -- seen to go before it has faded.
+  static sentShare: float = 0.25
+
+  -- How much of its way `ghost` has gone, 0 to 1, over `trip` seconds.
+  static fn goneOf(ghost: Ghost, now: float, trip: float) -> float
+    local gone = ghost.gone + (1.0 - ghost.gone) * WindowMotion.eased((now - ghost.at) / trip)
+    ghost.drawnGone = gone
+    return gone
   end
 
   -- A minimised window's picture on its way down into the Dock: it shrinks
@@ -78,7 +98,7 @@ export class GhostLayer extends View
   -- the icon, toward the middle of the foot of the windows' area.
   static fn toDock(ghost: Ghost, x: float, y: float, w: float, h: float, now: float, sized: boolean) -> nil
     local trip = Palette.motion(WindowMotion.leave) * Session.dockTrip
-    local p = WindowMotion.eased((now - ghost.at) / trip)
+    local p = GhostLayer.goneOf(ghost, now, trip)
     if p >= 1.0 then
       return
     end
@@ -88,7 +108,7 @@ export class GhostLayer extends View
     local toX = x + w / 2.0 - ghost.width / 2.0
     local toY = y + h - ghost.height / 2.0
     local least = 0.12
-    local icon = WindowMotion.dockIcon(ghost.app, ghost.width, ghost.height)
+    local icon = DockWay.icon(ghost.app, ghost.width, ghost.height)
     if icon != nil then
       toX = icon![1] - ghost.width / 2.0
       toY = icon![2] - ghost.height / 2.0
@@ -108,8 +128,8 @@ export class GhostLayer extends View
       fromY + (toY - fromY) * at,
       ghost.width,
       ghost.height,
-      ghost.width,
-      ghost.height,
+      ghost.ownW,
+      ghost.ownH,
       1.0 - p * p,
       size,
       glass: ghost.glass,

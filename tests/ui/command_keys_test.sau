@@ -20,9 +20,30 @@ describe "Command keys" do
     end
     -- Shift with Z only: redo.
     expect(ClientWindow.commandKey(session, withMod("z", true))).toBe(true)
-    expect(ClientWindow.commandKey(session, withMod("a", true))).toBe(false)
-    -- Not a key of the list.
-    expect(ClientWindow.commandKey(session, withMod("q"))).toBe(false)
+    Keymap.mod = mod
+  end
+
+  test "windowed, so do a Mac's other shortcuts, but for the window manager's own" do
+    local session = Session()
+    local mod = Keymap.mod
+    Keymap.useSuper()
+    session.windowed = true
+    for key in {"t", "w", "n", "f", "g", "k", "l", "0", "=", "-", ",", "[", "]", "left", "right", "backspace", "delete"} do
+      expect(ClientWindow.commandKey(session, withMod(key))).toBe(true)
+    end
+    -- With Shift: the find before, the tab before.
+    for key in {"g", "n", "[", "]", "="} do
+      expect(ClientWindow.commandKey(session, withMod(key, true))).toBe(true)
+    end
+    -- Minimise, resize, the window above, a desktop, the launcher.
+    for key in {"m", "r", "up", "down", "1", "2", "space", "tab", "escape"} do
+      expect(ClientWindow.commandKey(session, withMod(key))).toBe(false)
+    end
+    -- Between windowed and tiled, the report, a picture of the screen,
+    -- closing the window, and moving it.
+    for key in {"t", "r", "s", "3", "q", "left", "right"} do
+      expect(ClientWindow.commandKey(session, withMod(key, true))).toBe(false)
+    end
     Keymap.mod = mod
   end
 
@@ -34,6 +55,8 @@ describe "Command keys" do
     session.windowed = false
     expect(ClientWindow.commandKey(session, withMod("a"))).toBe(false)
     expect(ClientWindow.commandKey(session, withMod("v"))).toBe(false)
+    expect(ClientWindow.commandKey(session, withMod("w"))).toBe(false)
+    expect(ClientWindow.commandKey(session, withMod("left"))).toBe(false)
     Keymap.mod = mod
   end
 end

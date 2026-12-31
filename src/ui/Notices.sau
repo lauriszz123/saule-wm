@@ -1,12 +1,12 @@
 -- Notifications: cards of frosted glass at the top right of the screen,
 -- under the bar, each for a few seconds, as a Mac shows them. The newest
--- is at the top; clicking one sends it away. A card fades in as it comes
--- and out as it goes, as the panels under the bar do (`Transition`).
+-- is at the top; clicking one sends it away. A card slides in from the
+-- side as it fades in and fades out as it goes, the others making room
+-- and closing up (uikit's `MovingRows`).
 
 from uikit import *
 from wm import Notice, Session
 from Palette import Palette
-from Transition import Transition
 from AppIcon import AppIcon
 from SunLogo import SunLogo
 
@@ -25,25 +25,19 @@ export class Notices extends View
     local cards: table<View> = {}
     for i = #session.notices, 1, -1 do
       local notice = session.notices[i]
-      local shown = fn() -> boolean
-        return not notice.leaving
+      if not notice.leaving then
+        local card = Motion(child: Notices.card(session, notice), dx: fn() -> float
+          return Notices.aside(session, notice)
+        end, key: "notice" .. tostring(notice.id))
+        Table.insert(cards, card)
       end
-      local card = fn() -> View
-        return Notices.card(session, notice)
-      end
-      local name = "notice" .. tostring(notice.id)
-      Table.insert(cards, Transition(shown, card, Durations.base, 1.0, arrives: true, key: name))
     end
-    local stack = VStack(
-      alignment: StackAlignment.Fill,
-      sizing: StackSize.Fit,
-      spacing: Space.s2,
-      children: cards
-    )
+    local stack = MovingRows(cards, spacing: Space.s2)
     local column = VStack(alignment: StackAlignment.Fill) do
       Spacer().frame(height: Palette.barHeight + 8.0)
-      show(stack)
-      Spacer()
+      -- To the foot of the screen, or a card going from under another
+      -- was cut off where the stack ends by then.
+      stack.expanded()
     end
     -- At the top right, as a Mac's; a tablet's in the middle, as an
     -- iPad's.
@@ -62,6 +56,22 @@ export class Notices extends View
   end
 
   static tabletWidth: float = 400.0
+
+  -- How far to the side of its place a card just come still is, from how
+  -- far it starts: a tablet's comes in its place, in the middle.
+  static slides: float = 44.0
+
+  static fn aside(session: Session, notice: Notice) -> float
+    local left = 1.0 - Math.clamp((Os.clock() - notice.at) / MotionPrefs.time(Durations.base), 0.0, 1.0)
+    if left <= 0.0 or session.tablet() then
+      return 0.0
+    end
+    local away = MotionPrefs.travel(Notices.slides) * left * left * left
+    if Locale.rightToLeft() then
+      return -away
+    end
+    return away
+  end
 
   -- A banner, as a Mac's: the app's icon, its title in bold with "now"
   -- at the right, and what it said under it.

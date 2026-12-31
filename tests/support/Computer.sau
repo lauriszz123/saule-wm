@@ -1,0 +1,195 @@
+import shine
+from uikit import *
+from wm import Session, Client, Keymap, System, Workspace
+from ui.Desktop import Desktop
+from ui.Dock import Dock
+from ui.WindowMotion import WindowMotion
+from support.Display import startDisplay
+
+-- A computer's screen to test on, windows floating: one window for all of
+-- a file's tests (the window manager's pictures are kept for the window
+-- they were made in), a new session in it for each (`Computer.fresh`).
+--
+-- Time goes a frame at a time (`Computer.frames`), the clock the window
+-- manager reads with the frames' own: what is drawn on a frame can be
+-- told from what was on the one before.
+export class Computer
+  static session: Session? = nil
+  static t: Tester? = nil
+  static round: integer = 0
+  static ready: boolean = false
+
+  -- Windows change size and glide here as they do where a graphics chip
+  -- draws: `sized` false is a computer without one.
+  static fn fresh(windowed: boolean = true, sized: boolean = true, width: integer = 1280, height: integer = 800) -> Session
+    AppLoop.partial = true
+    System.askedForm = "laptop"
+    MotionPrefs.reduced = false
+    MotionPrefs.pace = 1.0
+    local session = Session()
+    session.settingUp = false
+    session.locked = false
+    session.windowed = windowed
+    session.arrangedWindowed = windowed
+    Keymap.useSuper()
+    Computer.session = session
+    Computer.round += 1
+    if Computer.t == nil then
+      Computer.t = Tester(FreshDesktop(), width: width, height: height)
+      Computer.t!.moving = true
+      startDisplay()
+      Computer.ready = true
+      Computer.round += 1
+    end
+    -- Only now: the display's name is by the real time, apart from
+    -- another run's.
+    Fake.clock(1765700000)
+    WindowMotion.full = sized
+    -- The last test's motions are long over by this one's clock.
+    Workspace.arrangedAt = -10.0
+    Session.modeChangedAt = -10.0
+    Computer.frames(3)
+    return session
+  end
+
+  static fn done() -> nil
+    System.askedForm = nil
+    WindowMotion.full = false
+    MotionPrefs.reduced = false
+    MotionPrefs.pace = 1.0
+  end
+
+  static fn frames(count: integer = 1) -> nil
+    for i = 1, count do
+      Fake.advance(Tester.frameTime)
+      Computer.t!.pump()
+    end
+  end
+
+  static fn wait(seconds: float) -> nil
+    Computer.frames(Math.ceil(seconds / Tester.frameTime))
+  end
+
+  -- An app's window, floating at (`x`, `y`) or tiled, open for a while.
+  static fn window(id: integer, title: string, x: float = 300.0, y: float = 200.0, width: float = 600.0, height: float = 400.0) -> Client
+    local session = Computer.session!
+    local client = Client(id, title, session.current, width, height, true)
+    client.pid = id * 10
+    Table.insert(session.clients, client)
+    session.workspace().add(client, session.split)
+    if session.windowed and not client.floating then
+      session.workspace().toggleFloating(client, session.split)
+      client.byMode = true
+      client.x = x
+      client.y = y
+      client.placed = true
+    end
+    session.focus(client)
+    session.note("opened")
+    Computer.wait(1.5)
+    return client
+  end
+
+  -- The pointer pressed on `client`'s title bar (its middle) and taken to
+  -- (`x`, `y`) in `steps` moves, a frame each; still held.
+  static fn take(client: Client, x: float, y: float, steps: integer = 6) -> nil
+    local sx = client.drawnX + client.drawnW / 2.0
+    local sy = client.drawnY + 14.0
+    Headless.moveMouse(sx, sy)
+    Computer.frames(1)
+    Headless.pressMouse(1)
+    Computer.frames(1)
+    Computer.at = {sx, sy}
+    Computer.carry(x, y, steps)
+  end
+
+  -- Where the pointer is.
+  static at: table<float> = {0.0, 0.0}
+
+  static fn carry(x: float, y: float, steps: integer = 6) -> nil
+    local sx = Computer.at[1]!
+    local sy = Computer.at[2]!
+    for i = 1, steps do
+      local part = (i as float) / (steps as float)
+      Headless.moveMouse(sx + (x - sx) * part, sy + (y - sy) * part)
+      Computer.frames(1)
+    end
+    Computer.at = {x, y}
+  end
+
+  static fn letGo() -> nil
+    Headless.releaseMouse(1)
+    Computer.frames(1)
+  end
+
+  -- How light the screen is at (`x`, `y`), 0 to 765.
+  static fn light(x: float, y: float) -> integer
+    local r, g, b = Tester.rgb(Computer.t!.pixel(x, y))
+    return r + g + b
+  end
+
+  -- The whole screen as it is now, a pixel in every 20 by 20.
+  static fn look() -> table<integer>
+    local folder = (Os.getenv("SAULE_TEST_ROOT") ?? ".") .. "/tests/snapshots"
+    Os.mkdir(folder, true)
+    local path = folder .. "/.look.png"
+    Graphics.captureScreenshot(path)
+    local image = Graphics.loadImage(path)!
+    Os.remove(path)
+    local out: table<integer> = {}
+    for j = 0, 39 do
+      for i = 0, 63 do
+        local r, g, b = Tester.rgb(image.getPixel(i * 20 + 10, j * 20 + 10))
+        Table.insert(out, r + g + b)
+      end
+    end
+    return out
+  end
+
+  static fn apart(a: table<integer>, b: table<integer>) -> integer
+    local sum = 0
+    for i = 1, #a do
+      sum += Math.abs(a[i]! - b[i]!)
+    end
+    return sum
+  end
+
+  -- What `act` changes on the screen, watched over `count` frames: the
+  -- most of it that came in one frame, as a share of all of it: 1 for
+  -- something that is there, or gone, at once.
+  static fn jump(act: Action, count: integer = 45) -> float
+    local first = Computer.look()
+    act()
+    local last = first
+    local most = 0
+    for i = 1, count do
+      Computer.frames(1)
+      local now = Computer.look()
+      most = Math.max(most, Computer.apart(last, now))
+      last = now
+    end
+    local all = Computer.apart(first, last)
+    return (most as float) / (Math.max(all, 1) as float)
+  end
+end
+
+-- The screen, built anew for each test's session.
+class FreshDesktop extends View
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if el.data.scratch.round != Computer.round then
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    context.data().scratch.round = Computer.round
+    if not Computer.ready then
+      return Spacer()
+    end
+    return Desktop(Computer.session!, {}, key: "computer${Computer.round}")
+  end
+end

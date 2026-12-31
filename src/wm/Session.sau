@@ -4,12 +4,14 @@
 import shine
 from log import Logger
 from uikit import Durations, MotionPrefs
+from AppKeys import AppKeys
 from Client import Client, Ghost
 from Direction import Direction
 from Launcher import Launcher
 from Program import Program
 from Search import Search, SearchHit
 from SessionEnd import SessionEnd
+from SnapPlaces import SnapPlaces
 from Split import Split
 from Workspace import Workspace
 from Keymap import Keymap
@@ -281,8 +283,8 @@ export class Session
   lastShotAt: float = -10.0
 
   -- Where the window being dragged by its title bar goes if it is let go
-  -- now: "left", "right", "full", or "" for where it is put (the ui's
-  -- `FloatingLayer` shows it).
+  -- now (`SnapPlaces`), or "" for where it is put (the ui's `SnapPreview`
+  -- shows it).
   snapHint: string = ""
   appMenuLeft: float
   about: AppInfo?
@@ -1768,6 +1770,7 @@ export class Session
       return
     end
     if client!.floating then
+      client!.reshapedAt = Os.clock()
       client!.nudgeToward(direction)
     else
       self.workspace().move(client!, direction)
@@ -1959,9 +1962,19 @@ export class Session
     end
     client.minimised = false
     client.workspace = self.current
-    -- It comes up out of the Dock, not gliding from where it last was.
+    -- It comes up out of the Dock, not gliding from where it last was;
+    -- on its way down still, up again from where it had got to.
     client.restoredAt = Os.clock()
+    client.backFrom = 0.0
     client.drawnW = 0.0
+    client.glide.stop()
+    for i = #self.ghosts, 1, -1 do
+      local ghost = self.ghosts[i]
+      if ghost.client == client.id and ghost.toDock then
+        client.backFrom = 1.0 - ghost.drawnGone
+        Table.remove(self.ghosts, i)
+      end
+    end
     self.workspace().add(client, self.split)
     self.sync()
   end
@@ -1988,7 +2001,6 @@ export class Session
       return
     end
     if client.workspace != self.current then
-      self.slideAway(self.current, client.workspace)
       self.current = client.workspace
     end
     self.workspace().focused = client
@@ -2498,8 +2510,7 @@ export class Session
     self.appMenuOpen = false
     local client = self.focused
     if client != nil then
-      Compositor.sendKey(client!.id, ",", true, false, true, false)
-      Compositor.sendKey(client!.id, ",", false, false, true, false)
+      AppKeys.send(client!.id, AppKeys.withCtrl(","))
     end
     self.sync()
   end
@@ -2805,27 +2816,29 @@ export class Session
       if client.minimising and (client.snapshot != nil or now - client.leftAt > 0.25) then
         local picture = client.snapshot
         if picture != nil then
-          Table.insert(
-            self.ghosts,
-            Ghost(picture!, client.seenX, client.seenY, client.seenW, client.seenH, now, toDock: true, app: client.dockApp)
-          )
-          self.ghosts[#self.ghosts].glass = client.glass
-          self.ghosts[#self.ghosts].square = client.fullscreen
-          self.ghosts[#self.ghosts].shadow = client.shadowKind
+          Table.insert(self.ghosts, Ghost.of(client, picture!, now, true))
         end
         client.snapshot = nil
         self.putAway(client)
         changed = true
+      elseif client.sending != 0 and (client.snapshot != nil or now - client.leftAt > 0.25) then
+        local picture = client.snapshot
+        if picture != nil then
+          local ghost = Ghost.of(client, picture!, now, false)
+          ghost.way = 1.0
+          if client.sending < client.workspace then
+            ghost.way = -1.0
+          end
+          Table.insert(self.ghosts, ghost)
+        end
+        client.snapshot = nil
+        self.sent(client)
+        changed = true
       elseif client.leaving and (client.snapshot != nil or now - client.leftAt > 0.25) then
         local picture = client.snapshot
         if picture != nil then
-          Table.insert(
-            self.ghosts,
-            Ghost(picture!, client.seenX, client.seenY, client.seenW, client.seenH, now)
-          )
-          self.ghosts[#self.ghosts].glass = client.glass
-          self.ghosts[#self.ghosts].square = client.fullscreen
-          self.ghosts[#self.ghosts].shadow = client.shadowKind
+          -- Closed on its way up out of the Dock, it goes back down.
+          Table.insert(self.ghosts, Ghost.of(client, picture!, now, client.risingStill))
         end
         client.snapshot = nil
         client.picture = nil
@@ -3135,6 +3148,7 @@ export class Session
     end
     local c = window!
     if not c.floating then
+      c.reshapedAt = Os.clock()
       self.workspaces[c.workspace].toggleFloating(c, self.split)
     end
     c.onTop = not c.onTop
@@ -3152,6 +3166,7 @@ export class Session
     end
     local c = window!
     self.appMenuOpen = false
+    c.reshapedAt = Os.clock()
     if c.pip then
       c.pip = false
       c.onTop = false
@@ -3182,17 +3197,17 @@ export class Session
     self.sync()
   end
 
-  -- Put a floating window `side`: "left" or "right" to fill that half of
-  -- the screen, "full" to fill it, "" back to its own place and size.
+  -- Put a floating window `side`: a half or a quarter of the screen
+  -- (`SnapPlaces`), "full" to fill it, "" back to its own place and size.
   fn snap(client: Client, side: string) -> nil
     if not client.floating then
       return
     end
     local full = side == "full" and client.resizable
-    local half = (side == "left" or side == "right") and client.resizable
+    local part = (SnapPlaces.half(side) or SnapPlaces.quarter(side)) and client.resizable
     client.zoomed = full
     client.snapped = ""
-    if half then
+    if part then
       client.snapped = side
     end
     client.reshapedAt = Os.clock()
@@ -3221,6 +3236,7 @@ export class Session
     local window = client ?? self.focused
     -- A window of a fixed size always floats: tiled, it would be stretched.
     if window != nil and window!.resizable then
+      window!.reshapedAt = Os.clock()
       self.workspaces[window!.workspace].toggleFloating(window!, self.split)
       -- Floated or tiled on purpose now, whatever the mode did.
       window!.byMode = false
@@ -3251,9 +3267,12 @@ export class Session
     if client == nil then
       return
     end
+    -- A step at a time, each glided to.
     if client!.floating then
+      client!.reshapedAt = Os.clock()
       client!.resizeToward(direction)
     else
+      Workspace.arrangedAt = Os.clock()
       self.workspace().resize(client!, direction, Session.resizeStep)
     end
     self.sync()
@@ -4606,36 +4625,15 @@ export class Session
   -- window.
   static titleAction: (fn(Client) -> nil)? = nil
 
-  -- A computer's workspaces slide, as a Mac's Spaces do: the one left
-  -- goes off one side as the one shown comes in from the other (drawn by
-  -- `SpaceSlide`, which moves `slideAt` from 0 to 1). `slideWay` is 1
-  -- when the one shown is to the right, -1 to the left.
-  slideFrom: integer = 0
-  slideWay: float = 0.0
-  slideAt: float = 0.0
-
-  local fn slideAway(left: integer, shown: integer) -> nil
-    if self.tablet() or left == shown then
-      return
-    end
-    self.slideFrom = left
-    self.slideWay = 1.0
-    if shown < left then
-      self.slideWay = -1.0
-    end
-    self.slideAt = 0.0
-  end
-
-  fn slid() -> nil
-    self.slideFrom = 0
-    self.slideAt = 0.0
-    self.note("slid")
-  end
+  -- A computer's workspaces slide, as a Mac's Spaces do: where the row
+  -- of them stands, 1 with the first on screen, and how fast it moves
+  -- (workspaces a second). The ui's `SpaceSlide` takes it to `current`.
+  spaceAt: float = 1.0
+  spaceSpeed: float = 0.0
 
   -- Put workspace `number` on screen.
   fn show(number: integer) -> nil
     if number >= 1 and number <= Session.count then
-      self.slideAway(self.current, number)
       -- A window in picture in picture goes along: it is on every one.
       for client in self.clients do
         if client.pip and client.workspace != number and not client.minimised then
@@ -4661,10 +4659,26 @@ export class Session
       return
     end
 
-    self.workspace().remove(client!)
-    self.workspaces[number].add(client!, self.split)
-    client!.workspace = number
-    Session.log.debug("window sent", {id: client!.id, workspace: number})
+    -- On the screen, it is seen to go that way: one more frame here for
+    -- the picture of it that does (`leavingDue`).
+    if self.goes(client!) and client!.sending == 0 and not self.tablet() then
+      client!.sending = number
+      client!.leftAt = Os.clock()
+      return
+    end
+    client!.sending = number
+    self.sent(client!)
+  end
+
+  -- `client` on the workspace it was sent to.
+  local fn sent(client: Client) -> nil
+    local number = client.sending
+    client.sending = 0
+    self.workspaces[client.workspace].remove(client)
+    self.workspaces[number].add(client, self.split)
+    client.workspace = number
+    client.drawnW = 0.0
+    Session.log.debug("window sent", {id: client.id, workspace: number})
     self.sync()
   end
 

@@ -134,7 +134,7 @@ export class SwitcherRow extends View
       if Math.abs(wanted - at) < 0.5 then
         at = wanted
       end
-      Repaint.request("Switcher")
+      el.markNeedsPaint()
     end
     scratch.at = at
   end
