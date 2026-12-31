@@ -240,6 +240,9 @@ export class WmApp
     about: string,
     settings: boolean = false
   ) -> nil
+    -- An app in a window of its own: Command+W closes it, unless it has
+    -- its own use for that.
+    AppLoop.commandCloses = true
     local wm = WmApp.connected()
     if wm == nil then
       return
