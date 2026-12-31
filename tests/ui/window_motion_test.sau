@@ -130,6 +130,32 @@ describe "A floating window" do
     expect(client.drawnW).toBe(600.0)
   end
 
+  -- An app that draws its own strip says it is dragged once it has seen
+  -- the pointer move: what was moved before that was lost, the window
+  -- behind the hand by as much.
+  test "moved by its app's own strip keeps the point pressed under the pointer" do
+    local client = Computer.window(1, "Notes")
+    client.barWanted = 40.0
+    client.barTold = "on 40"
+    Computer.session!.refresh()
+    Computer.frames(3)
+    local x = client.drawnX
+    local y = client.drawnY
+    Headless.moveMouse(x + 300.0, y + 14.0)
+    Computer.frames(1)
+    Headless.pressMouse(1)
+    Computer.frames(1)
+    Headless.moveMouse(x + 380.0, y + 64.0)
+    Computer.frames(4)
+    client.moveAsked = true
+    Headless.moveMouse(x + 390.0, y + 70.0)
+    Computer.frames(2)
+    expect(client.held).toBeTrue()
+    expect(client.drawnX - x).toBe(90.0)
+    expect(client.drawnY - y).toBe(56.0)
+    Computer.letGo()
+  end
+
   test "let go of over a place goes on from the speed of the hand" do
     local client = Computer.window(1, "Notes")
     Computer.take(client, 500.0, 300.0)

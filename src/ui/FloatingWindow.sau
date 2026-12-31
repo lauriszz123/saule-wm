@@ -454,7 +454,9 @@ end
 
 -- Over a window whose app draws its own strip: when the app says its
 -- strip is being dragged (`Client.moveAsked`), the window follows the
--- pointer from there until the button is let go, as from a title bar.
+-- pointer until the button is let go, as from a title bar: from where the
+-- button went down, however far the pointer has gone by the time the app
+-- has seen it and said so (on a slow computer, most of a quick drag).
 -- Every press and move still reaches the app under it.
 class MoveArea extends View
   client: Client
@@ -482,7 +484,7 @@ class MoveArea extends View
           self.client.moveAsked = false
           if held then
             data.dragging = true
-            self.steps.start(el, event.x, event.y)
+            self.steps.start(el, (data.scratch.pressX as float?) ?? event.x, (data.scratch.pressY as float?) ?? event.y)
           end
         elseif data.dragging and not held then
           data.dragging = false
@@ -494,7 +496,15 @@ class MoveArea extends View
           Cursors.request("grab")
         end
         return false
+      case PointerKind.Down then
+        if inside then
+          data.scratch.pressX = event.x
+          data.scratch.pressY = event.y
+        end
+        return false
       case PointerKind.Up then
+        data.scratch.pressX = nil
+        data.scratch.pressY = nil
         self.client.moveAsked = false
         if data.dragging then
           data.dragging = false
