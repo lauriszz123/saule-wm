@@ -3,7 +3,7 @@
 
 import shine
 from log import Logger
-from uikit import Durations, MotionPrefs
+from uikit import Durations, MotionPrefs, Repaint
 from AppKeys import AppKeys
 from Client import Client, Ghost
 from Direction import Direction
@@ -4754,9 +4754,12 @@ export class Session
   -- new frames arrived from windows on screen.
   -- The windows with a new picture since this was last asked (see
   -- `poll`), and none from now on.
-  -- Something the screen shows changed, `reason` saying what.
+  -- Something the screen shows changed, `reason` saying what. It is taken
+  -- in on the next frame (`poll`), which is asked for: after a pointer
+  -- that only moved the loop would wait first.
   fn note(reason: string) -> nil
     self.changed = true
+    Repaint.requestMarked()
     self.because(reason)
   end
 

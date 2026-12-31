@@ -36,6 +36,19 @@ describe "The bar's menus" do
     return box.x + box.width / 2.0, box.y + box.height / 2.0
   end
 
+  -- A pointer only moving leaves the frame loop to wait, half a second
+  -- here: what it changed on its way is shown at once all the same.
+  test "follow the pointer at once, the loop not left waiting" do
+    local session = start()
+    session.appMenuLeft = 60.0
+    session.openAppMenu(0)
+    Computer.wait(1.0)
+    Repaint.take()
+    expect(Repaint.within(0.5) > 0.0).toBeTrue()
+    session.slideAppMenu(1, 160.0)
+    expect(Repaint.within(0.5)).toBe(0.0)
+  end
+
   test "slide from one to the next, without a jump" do
     local session = start()
     local bare = Computer.t!.pixel(120.0, 560.0)
