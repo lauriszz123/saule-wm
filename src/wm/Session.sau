@@ -4495,6 +4495,13 @@ export class Session
   -- asking for it: see `startApp`). False when there is none by that
   -- name.
   fn openNamed(name: string, arguments: table<string>) -> boolean
+    if #arguments == 1 then
+      local app = Launcher.opener(name, arguments[1])
+      if app != nil then
+        self.openLink(app!, name, arguments[1])
+        return true
+      end
+    end
     for program in self.programs() do
       if program.isCalled(name) then
         self.startApp(program, arguments)
@@ -4502,6 +4509,19 @@ export class Session
       end
     end
     return Launcher.startNamed(name, arguments)
+  end
+
+  -- A Linux app's own link (Claude's sign-in, from Web) opened in it, by
+  -- its desktop entry: its window comes to the front, where it has one,
+  -- as the app itself cannot ask for that.
+  local fn openLink(app: Program, entry: string, link: string) -> nil
+    Launcher.openLinux(entry, link)
+    local windows = self.windowsOf(app.name)
+    if #windows > 0 then
+      self.bringBack(windows[1])
+    else
+      self.starting[String.lower(app.name)] = Os.clock()
+    end
   end
 
   -- Whether the app called `name` is starting, and since when; an app

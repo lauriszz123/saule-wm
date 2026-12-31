@@ -65,7 +65,7 @@ export class Launcher
 
   -- Where init is asked to start apps: `SAULE_LAUNCHER`, on Saule Linux.
   -- Nil anywhere else, where they are started from here.
-  static local asking: string? = Os.getenv("SAULE_LAUNCHER")
+  static asking: string? = Os.getenv("SAULE_LAUNCHER")
 
   -- The apps init was asked for and has not said the end of, by the
   -- number each was asked under; the last number given; and each
@@ -290,10 +290,41 @@ export class Launcher
     end
   end
 
+  -- Where the Wayland bridge says which links Linux apps open
+  -- (saule-linux's `wayland/src/links.rs`): a line each, the link's
+  -- scheme, the desktop entry that opens it and its app's name, tabs
+  -- between.
+  static linkList: string = "/tmp/saule-linux-links"
+
+  -- The Linux app whose desktop entry `id` opens `link` (claude://…, for
+  -- Claude): nil where it opens none such.
+  static fn opener(id: string, link: string) -> Program?
+    local file = Io.open(Launcher.linkList, IoMode.Read)
+    if file == nil then
+      return nil
+    end
+    local said = file!.read("a") ?? ""
+    file!.close()
+    local scheme = String.lower(String.split(link, ":")[1] ?? "")
+    for line in String.split(said, "\n") do
+      local parts = String.split(line, "\t")
+      if #parts == 3 and parts[1] == scheme and parts[2] == id then
+        return Program.linux(id, parts[3])
+      end
+    end
+    return nil
+  end
+
   -- Have the Wayland bridge open the Linux app whose desktop entry is
-  -- `id` (Spotlight found it): through init, which runs it as the person.
-  static fn openLinux(id: string) -> nil
-    if Launcher.send("linux-app\t" .. Launcher.written(id)) then
+  -- `id` (Spotlight found it), with `link` where it is to open one:
+  -- through init, which runs it as the person. The link is not logged: a
+  -- sign-in's holds what signs the person in.
+  static fn openLinux(id: string, link: string = "") -> nil
+    local request = "linux-app\t" .. Launcher.written(id)
+    if link != "" then
+      request ..= "\t" .. Launcher.written(link)
+    end
+    if Launcher.send(request) then
       Launcher.log.info("linux app asked for", {id: id})
     end
   end

@@ -1,0 +1,59 @@
+import shine
+from wm import Launcher, Session
+
+-- A Linux app's own link, opened for another app (lauriszz123/saule-linux#166):
+-- Web's, at the end of a sign-in for Claude.
+
+describe "A link for a Linux app" do
+  local folder = ""
+  local asking: string? = nil
+  local list = Launcher.linkList
+
+  before do
+    folder = Os.tmpname() .. "-links"
+    Os.mkdir(folder)
+    Os.mkdir(folder .. "/requests")
+    asking = Launcher.asking
+    Launcher.asking = folder
+    Launcher.linkList = folder .. "/links"
+    local file = Io.open(Launcher.linkList, IoMode.Write)!
+    file.write("claude\tcom.anthropic.Claude\tClaude\n")
+    file.close()
+  end
+
+  after do
+    Launcher.asking = asking
+    Launcher.linkList = list
+    for name in Os.list(folder .. "/requests") do
+      Os.remove(folder .. "/requests/" .. name)
+    end
+    Os.remove(folder .. "/requests")
+    Os.remove(folder .. "/links")
+    Os.remove(folder)
+  end
+
+  local requests = fn() -> string
+    local out = ""
+    for name in Os.list(folder .. "/requests") do
+      local file = Io.open(folder .. "/requests/" .. name, IoMode.Read)!
+      out ..= file.read("a") ?? ""
+      file.close()
+    end
+    return out
+  end
+
+  test "is asked of init with the app that opens it" do
+    local session = Session()
+    expect(session.openNamed("com.anthropic.Claude", {"claude://login?code=a%20b"})).toBeTrue()
+    expect(requests()).toBe("linux-app\tcom.anthropic.Claude\tclaude://login?code=a%20b\n")
+    -- Shown as starting: it has no window yet.
+    expect(session.startedAt("Claude")).not.toBeNil()
+  end
+
+  test "goes to no app that does not open such links" do
+    local session = Session()
+    expect(session.openNamed("com.anthropic.Claude", {"mailto:ada@example.com"})).toBeFalse()
+    expect(session.openNamed("com.anthropic.Claude", {"/etc/passwd"})).toBeFalse()
+    expect(requests()).toBe("")
+  end
+end
