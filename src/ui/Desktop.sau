@@ -66,6 +66,7 @@ from ShotCard import ShotCard
 from AppAbout import AppAbout
 from Keys import Keys
 from log import Logger
+from FrameStep import FrameStep
 
 export class Desktop extends View
   -- The last app the About card showed: what it shows as it fades out,
@@ -125,6 +126,7 @@ export class Desktop extends View
   -- Each frame, take in what the apps did: rebuild when windows came or
   -- went or a setting changed, just repaint when only their pixels did.
   fn tick(el: Element, dt: float) -> nil
+    FrameStep.begin(dt)
     -- Restart, Shut Down or Log Out was confirmed: end, and the session's
     -- exit code tells init which (see `SessionEnd`).
     if self.session.exitCode != 0 then

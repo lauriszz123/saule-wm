@@ -5,6 +5,7 @@
 
 import shine
 from uikit import *
+from FrameStep import FrameStep
 
 export class BarSlot extends SingleChildView
   shown: boolean
@@ -31,7 +32,7 @@ export class BarSlot extends SingleChildView
 
   fn tick(el: Element, dt: float) -> nil
     local motion = self.motion(el)
-    if motion.step(Math.min(dt, 1.0 / 30.0)) then
+    if motion.step(FrameStep.of(dt)) then
       el.unseen = motion.value <= 0.0
       el.markNeedsLayout()
       Repaint.requestMarked()

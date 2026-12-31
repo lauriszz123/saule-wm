@@ -9,6 +9,7 @@ from uikit import *
 from wm import Session
 from Palette import Palette
 from StatusBar import StatusBar
+from FrameStep import FrameStep
 
 export class BarReveal extends View
   session: Session
@@ -55,7 +56,7 @@ export class BarReveal extends View
     if to > at then
       time = BarReveal.coming
     end
-    local step = Math.min(dt, 1.0 / 30.0) / MotionPrefs.time(time)
+    local step = FrameStep.of(dt) / MotionPrefs.time(time)
     if MotionPrefs.reduced then
       step = 1.0
     end

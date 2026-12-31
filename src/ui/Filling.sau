@@ -18,6 +18,7 @@
 import shine
 from uikit import *
 from wm import Client, Session
+from FrameStep import FrameStep
 
 export class Filling extends View
   session: Session
@@ -88,13 +89,13 @@ export class Filling extends View
       return true
     end
     if phase == "waiting" then
-      Filling.waited += Math.min(dt, 1.0 / 30.0)
+      Filling.waited += FrameStep.of(dt)
       if Filling.drawn() or Filling.waited >= Filling.patience then
         Filling.phase = "fading"
       end
       return false
     end
-    Filling.at = Math.min(1.0, Filling.at + Math.min(dt, 1.0 / 30.0) / MotionPrefs.time(Filling.fadeTime))
+    Filling.at = Math.min(1.0, Filling.at + FrameStep.of(dt) / MotionPrefs.time(Filling.fadeTime))
     if Filling.at >= 1.0 then
       Filling.phase = ""
       Filling.client = nil

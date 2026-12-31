@@ -1,0 +1,31 @@
+-- How far a motion goes on in one frame.
+--
+-- The frame that builds what is coming in is slow, and counted in full
+-- would use half the motion up before any of it was seen: one slow frame
+-- counts for a thirtieth of a second, and the motion goes on from where
+-- it was. Where every frame is slow (a netbook drawing on its processor)
+-- they count for the time they take: held to a thirtieth each, a motion
+-- of a third of a second took two.
+
+import shine
+
+export class FrameStep
+  static least: float = 1.0 / 30.0
+  static most: float = 0.15
+
+  -- The frame before took this long, and this one may count for `limit`.
+  static local last: float = 0.0
+  static local limit: float = 1.0 / 30.0
+
+  -- A frame begins, `dt` after the one before (`Desktop.tick`, once for
+  -- each).
+  static fn begin(dt: float) -> nil
+    FrameStep.limit = Math.clamp(FrameStep.last, FrameStep.least, FrameStep.most)
+    FrameStep.last = dt
+  end
+
+  -- What `dt` counts for in a motion.
+  static fn of(dt: float) -> float
+    return Math.min(dt, FrameStep.limit)
+  end
+end

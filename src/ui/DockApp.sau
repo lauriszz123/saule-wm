@@ -21,6 +21,7 @@ from AppIcon import AppIcon
 from Glide import Glide
 from RemoveCross import RemoveCross
 from DockKeys import DockKeys
+from FrameStep import FrameStep
 
 export class DockApp extends View
   session: Session
@@ -302,7 +303,7 @@ export class DockApp extends View
     PressSeen.tick(scratch, "down")
     -- Under the pointer it stands a little higher.
     local over = motionOn(scratch, "risen", scratch.over == true and self.risesNow(), Durations.hover)
-    if over.step(Math.min(dt, 1.0 / 30.0)) then
+    if over.step(FrameStep.of(dt)) then
       el.markNeedsPaint()
     end
     -- Jiggling, it is drawn every frame.
@@ -655,7 +656,7 @@ export class DockDots extends View
     local strong = (state.strong as table<float>?) ?? {}
     -- A step of a frame at most: the first after the window manager has
     -- sat still for half a second must not take the whole way at once.
-    local step = Math.min(1.0, Math.min(dt, 1.0 / 30.0) * MotionPrefs.rate(Durations.fast))
+    local step = Math.min(1.0, FrameStep.of(dt) * MotionPrefs.rate(Durations.fast))
     if MotionPrefs.reduced then
       step = 1.0
     end

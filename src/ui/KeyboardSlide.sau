@@ -23,15 +23,14 @@ from wm import Session, TouchInput
 from HomeBar import HomeBar
 from Palette import Palette
 from TouchKeyboard import TouchKeyboard
+from FrameStep import FrameStep
 
 export class KeyboardSlide extends View
   session: Session
   over: boolean
 
-  -- How long it takes up or down (seconds), and the longest a frame
-  -- counts for.
+  -- How long it takes up or down (seconds).
   static time: float = Durations.slow
-  static frame: float = 1.0 / 30.0
 
   -- Where windows and the screen's own geometry are: laid out left to
   -- right in every language, all that is in it.
@@ -82,7 +81,7 @@ export class KeyboardSlide extends View
       scratch.from = at
       scratch.along = 0.0
     end
-    local along = ((scratch.along as float?) ?? 0.0) + Math.min(dt, KeyboardSlide.frame) / (KeyboardSlide.time * MotionPrefs.pace)
+    local along = ((scratch.along as float?) ?? 0.0) + FrameStep.of(dt) / (KeyboardSlide.time * MotionPrefs.pace)
     if along >= 1.0 or MotionPrefs.reduced then
       along = 1.0
     end

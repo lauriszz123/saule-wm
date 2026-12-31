@@ -21,6 +21,7 @@ from Transition import Transition
 from DockKeys import DockKeys
 from Pinstripes import Pinstripes
 from DockApp import DockApp, DockRaise
+from FrameStep import FrameStep
 
 export class Dock extends View
   session: Session
@@ -556,7 +557,7 @@ export class DockReveal extends View
     end
     -- On a spring, so that turned round on its way it slows and comes
     -- back rather than starting off again; going, quicker than coming.
-    local step = Math.min(dt, 1.0 / 30.0)
+    local step = FrameStep.of(dt)
     local was = at
     if MotionPrefs.reduced then
       step = step / MotionPrefs.crossFade
@@ -654,7 +655,7 @@ export class DockGap extends SingleChildView
       end
       return
     end
-    local step = Math.min(dt, 1.0 / 30.0) / (DockGap.time * MotionPrefs.pace)
+    local step = FrameStep.of(dt) / (DockGap.time * MotionPrefs.pace)
     if MotionPrefs.reduced then
       step = 1.0
     end
@@ -778,7 +779,7 @@ export class DockSlot extends SingleChildView
       end
       return
     end
-    local step = Math.min(dt, 1.0 / 30.0) / MotionPrefs.time(DockSlot.time)
+    local step = FrameStep.of(dt) / MotionPrefs.time(DockSlot.time)
     if MotionPrefs.reduced then
       step = 1.0
     end

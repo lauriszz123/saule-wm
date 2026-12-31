@@ -8,6 +8,7 @@
 import shine
 from uikit import *
 from Palette import Palette
+from FrameStep import FrameStep
 
 export class LevelBar extends View
   name: string
@@ -32,7 +33,7 @@ export class LevelBar extends View
   fn tick(el: Element, dt: float) -> nil
     local at = LevelBar.last[self.name] ?? self.share
     if at != self.share then
-      local step = Math.min(1.0, Math.min(dt, 1.0 / 30.0) * MotionPrefs.rate(Durations.track))
+      local step = Math.min(1.0, FrameStep.of(dt) * MotionPrefs.rate(Durations.track))
       if MotionPrefs.reduced or Math.abs(self.share - at) < 0.002 then
         step = 1.0
       end

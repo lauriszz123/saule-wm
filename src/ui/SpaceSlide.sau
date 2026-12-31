@@ -13,6 +13,7 @@ import shine
 from uikit import *
 from wm import Session, WindowSpring
 from WindowMotion import WindowMotion
+from FrameStep import FrameStep
 
 export class SpaceSlide extends View
   session: Session
@@ -53,7 +54,7 @@ export class SpaceSlide extends View
     WindowMotion.carried = true
     -- A slow frame (the one that builds them) slows the slide down rather
     -- than using it up.
-    local t = Math.min(dt, 1.0 / 30.0) / MotionPrefs.pace
+    local t = FrameStep.of(dt) / MotionPrefs.pace
     local away, speed = WindowSpring.at(session.spaceAt - target, session.spaceSpeed, t, SpaceSlide.response, 1.0)
     if Math.abs(away) < 0.0008 and Math.abs(speed) < 0.02 then
       away = 0.0
@@ -61,7 +62,7 @@ export class SpaceSlide extends View
     end
     if MotionPrefs.reduced then
       -- One fades into the other, neither moving.
-      local step = Math.min(dt, 1.0 / 30.0) / MotionPrefs.crossFade
+      local step = FrameStep.of(dt) / MotionPrefs.crossFade
       away = session.spaceAt - target
       speed = 0.0
       if Math.abs(away) <= step then

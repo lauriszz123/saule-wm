@@ -28,6 +28,7 @@ from Dock import Dock
 from Wallpaper import Wallpaper
 from MissionFlight import MissionFlight
 from WindowPicture import WindowPicture
+from FrameStep import FrameStep
 
 export class MissionControl extends View
   session: Session
@@ -77,8 +78,7 @@ export class MissionControl extends View
     if MotionPrefs.reduced then
       time = MotionPrefs.crossFade
     end
-    -- A thirtieth of a second at most: the frame that builds it is slow.
-    local step = Math.min(dt, 1.0 / 30.0) / time
+    local step = FrameStep.of(dt) / time
     if target > at then
       at = Math.min(at + step, 1.0)
     else

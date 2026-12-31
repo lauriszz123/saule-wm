@@ -5,6 +5,7 @@
 import shine
 from uikit import *
 from wm import Client
+from FrameStep import FrameStep
 
 export class WindowLift
   -- `client`'s shadow a step on toward how deep it is to be; whether it
@@ -17,7 +18,7 @@ export class WindowLift
     if client.lift == to then
       return false
     end
-    local step = Math.min(dt, 1.0 / 30.0) / MotionPrefs.time(Durations.surface)
+    local step = FrameStep.of(dt) / MotionPrefs.time(Durations.surface)
     if to > client.lift then
       client.lift = Math.min(client.lift + step, to)
     else

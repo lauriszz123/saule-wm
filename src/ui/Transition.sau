@@ -33,6 +33,7 @@
 import shine
 from uikit import *
 from Palette import Palette
+from FrameStep import FrameStep
 
 export class Transition extends View
   -- Whether it should be on screen, asked every frame.
@@ -43,12 +44,6 @@ export class Transition extends View
 
   -- How long coming and going take, in seconds.
   duration: float
-
-  -- The most one frame moves the motion on, in seconds. A frame slower than
-  -- this (the one that builds the content, on a slow machine) would
-  -- otherwise use up the whole motion at once, and it would jump rather
-  -- than move: so a slow frame slows the motion down instead.
-  static maxStep: float = 1.0 / 30.0
 
   -- Its size at the start of coming (and the end of going), from 1: under
   -- 1 it grows into place, over 1 it shrinks into place.
@@ -101,7 +96,7 @@ export class Transition extends View
       return
     end
     local motion = self.motion(el.data.scratch)
-    if motion.step(Math.min(dt, Transition.maxStep)) then
+    if motion.step(FrameStep.of(dt)) then
       -- What it shows is inside its own box: only that is drawn again.
       el.markNeedsPaint()
     end

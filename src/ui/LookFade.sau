@@ -9,6 +9,7 @@
 
 import shine
 from uikit import *
+from FrameStep import FrameStep
 
 export class LookFade extends View
   static time: float = Durations.slow
@@ -61,7 +62,7 @@ export class LookFade extends View
     if LookFade.shown <= 0.0 then
       return
     end
-    local step = Math.min(dt, 1.0 / 30.0)
+    local step = FrameStep.of(dt)
     LookFade.waited += step
     if LookFade.waited > LookFade.holds then
       LookFade.shown = Math.max(LookFade.shown - step / MotionPrefs.time(LookFade.time), 0.0)
