@@ -22,7 +22,9 @@
 -- drags it onto another workspace (`MissionDrag`).
 --
 -- Another workspace shown meanwhile, by the keys or three fingers across,
--- its windows slide in as the workspaces themselves do (`SpaceSlide`).
+-- its windows slide in as the workspaces themselves do (`SpaceSlide`). Come
+-- while the screen was still on its way from one, that one's windows are not
+-- spread out: they go off with it, fading as the blur comes.
 
 import shine
 from uikit import *
@@ -222,6 +224,7 @@ export class MissionControl extends View
     local session = self.session
     local t = session.missionReveal
     if t <= 0.0 and not session.missionControl then
+      context.data().scratch.left = nil
       return Spacer()
     end
     local screen = Screens.box(self.display)
@@ -253,7 +256,9 @@ export class MissionControl extends View
     local scratch = context.data().scratch
     scratch.low = low
     scratch.high = high
+    local left = self.leftBehind(scratch, low, high)
     for place = low, high do
+      local leaving = left[row[place].number] == true
       local along = fn() -> float
         if not active then
           return 0.0
@@ -264,11 +269,14 @@ export class MissionControl extends View
         if not active then
           return 1.0
         end
+        if leaving then
+          return SpaceSlide.seen(session, place) * (1.0 - MissionFlight.eased(session))
+        end
         return SpaceSlide.seen(session, place)
       end
       Table.insert(layers, Positioned(
         left: 0.0, top: 0.0, right: 0.0, bottom: 0.0,
-        child: Motion(child: self.grid(context, row[place].number, screen), dx: along, opacity: seen),
+        child: Motion(child: self.grid(context, row[place].number, screen, along, leaving), dx: along, opacity: seen),
         key: "grid" .. tostring(row[place].number)
       ))
     end
@@ -303,9 +311,26 @@ export class MissionControl extends View
     return ZStack(mirrored: false, children: layers)
   end
 
+  -- The workspaces the screen was still leaving as this began to come, by
+  -- number, each until it is off the screen or gone back to.
+  local fn leftBehind(scratch: table, low: integer, high: integer) -> table<integer, boolean>
+    local session = self.session
+    local row = session.row(self.display)
+    local left = (scratch.left as table<integer, boolean>?) ?? {}
+    local now: table<integer, boolean> = {}
+    for place = low, high do
+      local number = row[place].number
+      if place != session.placeShown() and (left[number] == true or scratch.left == nil) then
+        now[number] = true
+      end
+    end
+    scratch.left = now
+    return now
+  end
+
   -- Workspace `number`'s windows, each from where it is to its place in
-  -- the grid.
-  local fn grid(context: BuildContext, number: integer, screen: Rect) -> View
+  -- the grid; `leaving`, where they are.
+  local fn grid(context: BuildContext, number: integer, screen: Rect, along: fn() -> float, leaving: boolean) -> View
     local sw = screen.width
     local sh = screen.height
     local session = self.session
@@ -348,7 +373,7 @@ export class MissionControl extends View
       local face = MissionWindow(client, box.width, session.appName(client), lit)
       local area = self.handle(context, client, face, Rect(screen.x + gx, screen.y + gy, gw, gh))
       local named = area.accessibility(role: AccessRole.Button, label: client.title, value: session.appName(client))
-      Table.insert(layers, Positioned(left: gx, top: gy, width: gw, height: gh, child: MissionFlight(named, session, client, box)))
+      Table.insert(layers, Positioned(left: gx, top: gy, width: gw, height: gh, child: MissionFlight(named, session, client, box, along, still: leaving)))
     end
     return ZStack(mirrored: false, children: layers)
   end

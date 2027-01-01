@@ -2,6 +2,7 @@ import shine
 from uikit import *
 from wm import Session, Pointer
 from ui.SpaceFingers import SpaceFingers
+from ui.SpaceSlide import SpaceSlide
 from support.Computer import Computer
 
 -- Three fingers on a touchpad: the desktops and Mission Control go with
@@ -229,6 +230,41 @@ describe "Three fingers up" do
     Headless.endSwipe(0.0, 1.5)
     Computer.wait(1.0)
     expect(session.missionControl).toBeFalse()
+  end
+
+  test "up while the desktop left is still going, its windows only go off with it" do
+    local session = Computer.session!
+    local one = Computer.window(1, "One", 100.0, 100.0, 500.0, 300.0)
+    Computer.wait(1.0)
+    local left = one.drawnX
+    Fingers.slide(-0.2, steps: 4)
+    Headless.endSwipe(-1.6, 0.0)
+    Computer.frames(1)
+    expect(session.spaceAt > 1.2 and session.spaceAt < 1.9).toBeTrue()
+    for i = 1, 30 do
+      if i <= 5 then
+        Headless.swipe(0.0, -0.05 * (i as float))
+      elseif i == 6 then
+        Headless.endSwipe(0.0, -1.5)
+      end
+      Computer.frames(1)
+      -- Right of where it stands on its desktop now, there is the other
+      -- desktop alone: as above it, where nothing of it ever is.
+      local right = left + 500.0 + SpaceSlide.along(session, 1)
+      for x = Math.max(Math.ceil(right) + 30, 10), 1270, 40 do
+        local off = Math.abs(Computer.light(x as float, 330.0) - Computer.light(x as float, 300.0))
+        expect(off < 40).toBeTrue()
+      end
+    end
+    expect(session.missionControl).toBeTrue()
+    Computer.wait(1.0)
+    -- And is spread out as ever once its desktop is back.
+    local empty = Computer.light(640.0, 440.0)
+    Fingers.slide(0.3)
+    Headless.endSwipe()
+    Computer.wait(1.0)
+    expect(session.spaceAt).toBe(1.0)
+    expect(Computer.light(640.0, 440.0) < empty - 20).toBeTrue()
   end
 
   test "across in Mission Control, its windows go with the desktops" do

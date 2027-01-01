@@ -15,12 +15,19 @@ export class MissionFlight extends SingleChildView
   client: Client
   -- Where it is on the screen.
   was: Rect
+  -- How far its workspace is from its place on the screen now, which where
+  -- it was goes along with.
+  along: fn() -> float
+  -- It stays there: its workspace is going off the screen.
+  still: boolean
 
-  fn init(child: View, session: Session, client: Client, was: Rect, key: string? = nil)
+  fn init(child: View, session: Session, client: Client, was: Rect, along: fn() -> float, still: boolean = false, key: string? = nil)
     self.super(child, key)
     self.session = session
     self.client = client
     self.was = was
+    self.along = along
+    self.still = still
   end
 
   -- How far it has come, quick at first and settling, both ways.
@@ -35,11 +42,14 @@ export class MissionFlight extends SingleChildView
       return
     end
     local e = MissionFlight.eased(self.session)
+    if self.still then
+      e = 0.0
+    end
     if e >= 1.0 then
       el.paintChildren(x, y)
       return
     end
-    if MotionPrefs.reduced then
+    if MotionPrefs.reduced and not self.still then
       local was = Graphics.getOpacity()
       Graphics.setOpacity(was * e)
       el.paintChildren(x, y)
@@ -50,7 +60,9 @@ export class MissionFlight extends SingleChildView
     local w = Math.max(el.size.width, 1.0)
     local k = (was.width + (w - was.width) * e) / w
     Graphics.push()
-    Graphics.translate(was.x + (x - was.x) * e, was.y + (y - was.y) * e)
+    local along: fn() -> float = self.along
+    local start = was.x + along()
+    Graphics.translate(start + (x - start) * e, was.y + (y - was.y) * e)
     Graphics.scale(k, k)
     Graphics.translate(-x, -y)
     el.paintChildren(x, y)
