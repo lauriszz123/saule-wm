@@ -44,9 +44,15 @@ export class Wallpaper extends SingleChildView
   -- (`made`, counting every time that is drawn), and whether the
   -- graphics could blur it (where they could not, it is the desktop's).
   static local frost: Canvas? = nil
-  static local made: integer = 0
+  static made: integer = 0
   static local frostFrom: integer = -1
   static local frostBlurred: boolean = false
+
+  -- The desktop's made small, for a picture of a desktop; which of the
+  -- desktop's it is from, and how wide the picture is, in pixels.
+  static local mini: Canvas? = nil
+  static local miniFrom: integer = -1
+  static local miniFor: integer = 0
 
   -- Both versions as last drawn, the size they were drawn at, and which.
   static local desktop: Canvas? = nil
@@ -155,8 +161,21 @@ export class Wallpaper extends SingleChildView
     -- Over several displays there is one picture, for the largest of them,
     -- and each shows as much of it as fits its shape.
     local several = Screens.several()
+    local small = 0
     if several then
       w, h = Wallpaper.largest()
+    else
+      -- A small one (a desktop's picture in Mission Control) shows the
+      -- screen's made smaller: made at its own size, the two were made
+      -- anew in turn on every frame, and the frosted one with them.
+      local ww, wh = Window.getSize()
+      if w < ww - 1 and h < wh - 1 then
+        small = Math.max(w, 1)
+        w, h = ww, wh
+        if Wallpaper.desktop != nil then
+          w, h = Wallpaper.w, Wallpaper.h
+        end
+      end
     end
     local name = Palette.wallpaperName
     local resized = w != Wallpaper.w or h != Wallpaper.h
@@ -183,6 +202,13 @@ export class Wallpaper extends SingleChildView
         Wallpaper.frostFrom = Wallpaper.made
       end
       image = Wallpaper.frost!
+    elseif small > 0 and image.getWidth() >= small * 2 then
+      if Wallpaper.mini == nil or Wallpaper.miniFrom != Wallpaper.made or Wallpaper.miniFor != small then
+        Wallpaper.renderMini(small)
+        Wallpaper.miniFrom = Wallpaper.made
+        Wallpaper.miniFor = small
+      end
+      image = Wallpaper.mini!
     end
 
     -- Shine tints an image with the current colour: white leaves it be.
@@ -312,6 +338,30 @@ export class Wallpaper extends SingleChildView
     Graphics.setCanvas(screen)
     Graphics.pop()
     Wallpaper.frost = frost
+  end
+
+  -- Draw the small version, for a picture `wide` pixels wide: the desktop's
+  -- halved until it is less than twice that, each pixel a mix of four (a
+  -- photo made small in one step is grainy).
+  static fn renderMini(wide: integer) -> nil
+    local screen = Graphics.getCanvas()
+    local image = Wallpaper.desktop!
+    Graphics.push("all")
+    Graphics.setOpacity(1.0)
+    Graphics.origin()
+    Graphics.setScissor()
+    Graphics.setColor(1.0, 1.0, 1.0)
+    while image.getWidth() >= wide * 2 and image.getHeight() >= 2 do
+      local w = image.getWidth()
+      local h = image.getHeight()
+      local half = Graphics.newCanvas(w / 2, h / 2)
+      Graphics.setCanvas(half)
+      Graphics.draw(image, 0.0, 0.0, 0.0, ((w / 2) as float) / (w as float), ((h / 2) as float) / (h as float))
+      image = half
+    end
+    Graphics.setCanvas(screen)
+    Graphics.pop()
+    Wallpaper.mini = image
   end
 
   -- Draw the lock screen's version, `w` by `h`: the desktop's as it is

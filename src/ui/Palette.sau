@@ -169,8 +169,9 @@ export class Palette
   static dock: Color = Color(0.11, 0.11, 0.14, 0.22)
   -- Blurred less than a panel's glass, so that what is behind it can be
   -- made out through it, as through an iPad's Dock: a third of
-  -- `glassBlur`.
-  static dockBlur: float = 10.0
+  -- `glassBlur`, but no less than 12 while that is as much, or with the
+  -- slider low the Dock has no blur to see.
+  static dockBlur: float = 12.0
 
   -- How blurred the lock screen is as it starts to come and as it goes.
   static lockBlur: float = 48.0
@@ -509,7 +510,7 @@ export class Palette
     Palette.launcher = Color(panel.r, panel.g, panel.b, share)
     -- The slider's 0.55: 22% dark, 20% light; thin enough to see
     -- through, with `dockBlur`.
-    Palette.dockBlur = Palette.glassBlur / 3.0
+    Palette.dockBlur = Math.min(Palette.glassBlur, Math.max(Palette.glassBlur / 3.0, 12.0))
     local thin = Palette.glassTint * 0.40
     if not Palette.dark then
       thin = 0.08 + Palette.glassTint * 0.22

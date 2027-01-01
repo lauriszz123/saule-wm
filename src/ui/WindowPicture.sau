@@ -8,6 +8,7 @@ from wm import Client
 from Palette import Palette
 from ClientView import ClientView
 from BarCover import BarCover
+from WindowGlass import WindowGlass
 
 export class WindowPicture extends View
   client: Client
@@ -62,9 +63,25 @@ export class WindowPicture extends View
     -- from below the bar, where the card shows it.
     local cut = Math.min(self.client.underBar as float, ih - 1.0)
     local k = w / iw
-    Palette.windowBlank.apply()
-    Graphics.rectangle("fill", x, y, w, Math.min(h, (ih - cut) * k), r)
+    local tall = Math.min(h, (ih - cut) * k)
+    -- Where its app made it glass, what is behind the card, blurred, as
+    -- behind the window itself (`ClientView.paint`): over the window's
+    -- blank, a sidebar was a dark strip.
+    local glassy = #self.client.glass > 0
+    if glassy then
+      local s = Display.scale()
+      Graphics.push("all")
+      Graphics.intersectScissor(x, y, w, tall)
+      WindowGlass.behind(self.client.glass, x, y - cut * k, w, tall + cut * k, r, k * s, k * s)
+      Graphics.pop()
+    else
+      Palette.windowBlank.apply()
+      Graphics.rectangle("fill", x, y, w, tall, r)
+    end
     Graphics.push("all")
+    if glassy then
+      Graphics.setBlendMode("premultiplied")
+    end
     Graphics.intersectScissor(x, y, w, h)
     Graphics.setColor(1.0, 1.0, 1.0)
     Graphics.translate(x, y)

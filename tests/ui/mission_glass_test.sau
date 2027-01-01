@@ -1,0 +1,43 @@
+-- Glass in Mission Control, and what it costs: the wallpaper is made once,
+-- not for each desktop's picture on every frame.
+
+import shine
+from uikit import *
+from ui import Palette
+from ui.ClientView import ClientView
+from ui.Wallpaper import Wallpaper
+from support.Computer import Computer
+
+describe "Mission Control's wallpaper" do
+  test "is made once, however often it is drawn" do
+    local session = Computer.fresh()
+    Computer.window(1, "Notes")
+    Computer.wait(0.5)
+    session.openMission()
+    Computer.wait(1.5)
+    local made = Wallpaper.made
+    for i = 1, 10 do
+      Repaint.changedEverywhere("test")
+      ClientView.newFrame(1)
+      Computer.frames(1)
+    end
+    expect(Wallpaper.made).toBe(made)
+    session.closeMission()
+    Computer.wait(1.5)
+    expect(Wallpaper.made).toBe(made)
+    Computer.done()
+  end
+end
+
+describe "the Dock's blur" do
+  test "is there to see wherever the other glass has any" do
+    local blur = Palette.glassBlur
+    Palette.useLook(false, 10.0, 0.55, true)
+    expect(Palette.dockBlur).toBe(10.0)
+    Palette.useLook(false, 30.0, 0.55, true)
+    expect(Palette.dockBlur).toBe(12.0)
+    Palette.useLook(false, 0.0, 0.55, true)
+    expect(Palette.dockBlur).toBe(0.0)
+    Palette.useLook(false, blur, 0.55, true)
+  end
+end
