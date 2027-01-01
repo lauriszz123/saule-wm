@@ -202,7 +202,7 @@ export class Presets
     ),
   }
 
-  -- Photographs, from files (see `WallpaperArt.photoFile`): each named as
+  -- Photographs, from files (see `WallpaperPhoto`): each named as
   -- its file is, `<name>.jpg`. The colours are the photograph's own sky,
   -- middle and ground, and stand in while it loads or if its file is
   -- missing.
@@ -246,6 +246,71 @@ export class Presets
       "sahara",
       "Sahara",
       {Rgba(0.62, 0.60, 0.60), Rgba(0.86, 0.56, 0.36), Rgba(0.55, 0.32, 0.22)}
+    ),
+    Preset(
+      "matterhorn",
+      "Matterhorn",
+      {Rgba(0.58, 0.44, 0.53), Rgba(0.77, 0.56, 0.51), Rgba(0.25, 0.25, 0.32)}
+    ),
+    Preset(
+      "dolomites",
+      "Dolomites",
+      {Rgba(0.76, 0.71, 0.75), Rgba(0.72, 0.57, 0.55), Rgba(0.12, 0.22, 0.30)}
+    ),
+    Preset(
+      "zion",
+      "Zion",
+      {Rgba(0.80, 0.82, 0.86), Rgba(0.46, 0.42, 0.44), Rgba(0.20, 0.16, 0.15)}
+    ),
+    Preset(
+      "antelope",
+      "Antelope Canyon",
+      {Rgba(0.36, 0.19, 0.14), Rgba(0.29, 0.15, 0.14), Rgba(0.18, 0.09, 0.09)}
+    ),
+    Preset(
+      "moher",
+      "Moher",
+      {Rgba(0.56, 0.69, 0.82), Rgba(0.54, 0.48, 0.44), Rgba(0.31, 0.27, 0.19)}
+    ),
+    Preset(
+      "aurland",
+      "Aurland",
+      {Rgba(0.54, 0.72, 0.88), Rgba(0.33, 0.39, 0.47), Rgba(0.20, 0.29, 0.38)}
+    ),
+    Preset(
+      "moraine",
+      "Moraine Lake",
+      {Rgba(0.51, 0.51, 0.52), Rgba(0.44, 0.45, 0.46), Rgba(0.18, 0.31, 0.34)}
+    ),
+    Preset(
+      "aurora",
+      "Aurora",
+      {Rgba(0.34, 0.28, 0.49), Rgba(0.52, 0.65, 0.65), Rgba(0.32, 0.25, 0.19)}
+    ),
+    Preset(
+      "milkyway",
+      "Milky Way",
+      {Rgba(0.10, 0.17, 0.28), Rgba(0.08, 0.15, 0.23), Rgba(0.09, 0.13, 0.18)}
+    ),
+    Preset(
+      "queensboro",
+      "Queensboro",
+      {Rgba(0.30, 0.26, 0.25), Rgba(0.33, 0.27, 0.25), Rgba(0.37, 0.31, 0.27)}
+    ),
+    Preset(
+      "woods",
+      "Woods",
+      {Rgba(0.49, 0.49, 0.42), Rgba(0.31, 0.31, 0.31), Rgba(0.22, 0.22, 0.25)}
+    ),
+    Preset(
+      "leaf",
+      "Leaf",
+      {Rgba(0.18, 0.25, 0.18), Rgba(0.20, 0.26, 0.18), Rgba(0.20, 0.27, 0.20)}
+    ),
+    Preset(
+      "carina",
+      "Carina",
+      {Rgba(0.16, 0.24, 0.42), Rgba(0.54, 0.42, 0.38), Rgba(0.41, 0.23, 0.19)}
     ),
   }
 

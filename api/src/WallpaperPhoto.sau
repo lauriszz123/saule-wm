@@ -1,0 +1,118 @@
+-- The photographs among the wallpapers (`Presets.photos`), from files, for
+-- `WallpaperArt`. In each folder looked in, `<name>.jpg` is 1920 pixels
+-- wide, `<name>-small.jpg` 660, for Settings' pictures of them, and
+-- `large/<name>.jpg` 3840, for screens of more than 1920 by 1200.
+--
+-- What is drawn is for the one drawing it to keep, at the size it is
+-- shown: the photograph itself is let go of as soon as it is drawn.
+
+import shine
+from Rgba import Rgba
+from Preset import Preset
+
+export class WallpaperPhoto
+  -- Where the photographs are, first found first: `SAULE_WALLPAPERS`,
+  -- Saule Linux's own, on the disk it runs from or in its image, then
+  -- `wallpapers` where the window manager was
+  -- started (its project, when it runs nested).
+  static folders: table<string> = {"/run/saule/wallpapers", "/usr/share/saule/wallpapers", "wallpapers"}
+
+  -- The photograph called by `preset`'s name, covering the rectangle as
+  -- `object-fit: cover` does: as small as it can be and still fill it,
+  -- centred, what is left over cut off. `w` and `h` are in pixels, and the
+  -- smallest of its sizes that fills them is used: the large one takes
+  -- over three times as long to decode as the next, and three times the
+  -- memory. With no file, its colours as a wash.
+  static fn paint(preset: Preset, x: float, y: float, w: float, h: float) -> nil
+    local image = WallpaperPhoto.load(preset.name, w, h)
+    if image == nil then
+      local c = preset.colours
+      WallpaperPhoto.wash(x, y, w, h, {c[1], c[2], c[3]})
+      return
+    end
+    local wide = image!.getWidth() as float
+    local high = image!.getHeight() as float
+    local scale = Math.max(w / wide, h / high)
+    local drawn: Drawable = image!
+    image = nil
+    -- Drawn smaller, a pixel is a mix of four of the picture's: under half
+    -- its size the rest would be skipped, and the picture grainy. So it is
+    -- halved first, as often as it takes.
+    while scale < 0.5 do
+      wide = Math.max(Math.floor(wide / 2.0), 1) as float
+      high = Math.max(Math.floor(high / 2.0), 1) as float
+      drawn = WallpaperPhoto.halved(drawn, wide, high)
+      scale = Math.max(w / wide, h / high)
+    end
+    local left = x + (w - wide * scale) / 2.0
+    local top = y + (h - high * scale) / 2.0
+    Graphics.intersectScissor(x, y, w, h)
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    Graphics.draw(drawn, left, top, 0.0, scale, scale)
+  end
+
+  -- `picture`, at half its size, in a new image of `w` by `h` pixels.
+  static local fn halved(picture: Drawable, w: float, h: float) -> Canvas
+    local made = Graphics.newCanvas(w as integer, h as integer)
+    local target = Graphics.getCanvas()
+    Graphics.push("all")
+    Graphics.setOpacity(1.0)
+    Graphics.origin()
+    Graphics.setScissor()
+    Graphics.setCanvas(made)
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    Graphics.draw(picture, 0.0, 0.0, 0.0, 0.5, 0.5)
+    Graphics.setCanvas(target)
+    Graphics.pop()
+    return made
+  end
+
+  -- The photograph called `name`, in the smallest of its sizes that fills
+  -- `w` by `h` pixels, or the next there is; nil when no folder has it.
+  static fn load(name: string, w: float, h: float) -> Image?
+    local small = name .. "-small.jpg"
+    local files = {"large/" .. name .. ".jpg", name .. ".jpg", small}
+    if w <= 660.0 and h <= 440.0 then
+      files = {small, name .. ".jpg"}
+    elseif w <= 1920.0 and h <= 1200.0 then
+      files = {name .. ".jpg", "large/" .. name .. ".jpg", small}
+    end
+    for file in files do
+      for folder in WallpaperPhoto.places() do
+        local image = Graphics.loadImage(folder .. "/" .. file)
+        if image != nil then
+          return image
+        end
+      end
+    end
+    return nil
+  end
+
+  -- The folders to look in, in order.
+  static local fn places() -> table<string>
+    local places: table<string> = {}
+    local asked = Os.getenv("SAULE_WALLPAPERS")
+    if asked != nil then
+      Table.insert(places, asked!)
+    end
+    for folder in WallpaperPhoto.folders do
+      Table.insert(places, folder)
+    end
+    return places
+  end
+
+  -- `colours` from the top of the rectangle to its bottom.
+  static local fn wash(x: float, y: float, w: float, h: float, colours: table<Rgba>) -> nil
+    local stops: table<float> = {}
+    for i = 1, #colours do
+      local c = colours[i]
+      for value in {((i - 1) as float) / ((#colours - 1) as float), c.r, c.g, c.b, c.a} do
+        Table.insert(stops, value)
+      end
+    end
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    Graphics.setLinearGradient(x, y, x, y + h, stops)
+    Graphics.rectangle("fill", x, y, w, h)
+    Graphics.clearGradient()
+  end
+end

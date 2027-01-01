@@ -1,0 +1,71 @@
+import shine
+from uikit import *
+from Preset import Preset
+from Presets import Presets
+from WallpaperPhoto import WallpaperPhoto
+
+-- Every photograph has its files, and the one drawn from is the one for the
+-- size it is drawn at.
+describe "The wallpapers' photographs" do
+  local t = Tester(Text(""), width: 64, height: 64)
+  local was = WallpaperPhoto.folders
+
+  before do
+    WallpaperPhoto.folders = {"../wallpapers", "wallpapers"}
+  end
+
+  after do
+    WallpaperPhoto.folders = was
+  end
+
+  -- How wide the file chosen for `w` by `h` pixels is.
+  local wide = fn(name: string, w: float, h: float) -> integer
+    local image = WallpaperPhoto.load(name, w, h)
+    if image == nil then
+      return 0
+    end
+    return image!.getWidth()
+  end
+
+  test "each has a small one" do
+    for preset in Presets.photos do
+      expect("${preset.name} ${wide(preset.name, 256.0, 160.0)}").toBe("${preset.name} 660")
+    end
+  end
+
+  test "the smallest that fills the screen is used" do
+    expect(wide("whitney", 1366.0, 768.0)).toBe(1920)
+    expect(wide("whitney", 1920.0, 1080.0)).toBe(1920)
+    expect(wide("whitney", 2560.0, 1440.0)).toBe(3840)
+    expect(wide("whitney", 1200.0, 1920.0)).toBe(3840)
+  end
+
+  test "one that is not there is its colours" do
+    expect(wide("nowhere", 1366.0, 768.0)).toBe(0)
+  end
+
+  -- Of fine stripes only an even grey is left, not bands of them.
+  test "shrunk far, it is smooth" do
+    local folder = Os.tmpname() .. "-wallpapers"
+    Os.mkdir(folder)
+    local stripes = Graphics.newCanvas(640, 400)
+    Graphics.setCanvas(stripes)
+    Graphics.clear(0.0, 0.0, 0.0, 1.0)
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    for i = 0, 319 do
+      Graphics.rectangle("fill", (i * 2) as float, 0.0, 1.0, 400.0)
+    end
+    stripes.save(folder .. "/stripes.jpg")
+    WallpaperPhoto.folders = {folder}
+    local drawn = Graphics.newCanvas(150, 90)
+    Graphics.setCanvas(drawn)
+    WallpaperPhoto.paint(Preset("stripes", "Stripes", Presets.photos[1].colours), 0.0, 0.0, 150.0, 90.0)
+    Graphics.setCanvas()
+    drawn.save(folder .. "/drawn.png")
+    local image = Graphics.loadImage(folder .. "/drawn.png")!
+    for x = 2, 147 do
+      local grey = image.getPixel(x, 45) % 256
+      expect(grey > 120 and grey < 136).toBeTrue()
+    end
+  end
+end

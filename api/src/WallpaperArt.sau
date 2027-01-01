@@ -4,7 +4,8 @@
 --
 --   WallpaperArt.paint("hills", 0.0, 0.0, w, h, 0.0)
 --
--- Four kinds (see `Presets`): a photograph, from a file; a gradient, a
+-- Four kinds (see `Presets`): a photograph, from a file
+-- (`WallpaperPhoto` draws it); a gradient, a
 -- soft wash with a glow; an
 -- animated gradient, the wash with glows of colour drifting across it,
 -- drawn as they are `time` seconds in; and a picture, a landscape made of
@@ -20,20 +21,12 @@ from uikit import Blur
 from Rgba import Rgba
 from Preset import Preset
 from Presets import Presets
+from WallpaperPhoto import WallpaperPhoto
 
 export class WallpaperArt
   -- The width a picture is designed at: its blurs and lines scale with
   -- the width it is drawn at.
   static designWidth: float = 1440.0
-
-  -- Where the photographs are, first found first: `SAULE_WALLPAPERS`,
-  -- Saule Linux's own, then `wallpapers` where the window manager was
-  -- started (its project, when it runs nested).
-  static folders: table<string> = {"/usr/share/saule/wallpapers", "wallpapers"}
-
-  -- Photographs loaded, by file: decoding one takes a while, and the same
-  -- one is drawn again whenever the screen changes size.
-  static local photos: table<string, Image> = {}
 
   -- Draw the wallpaper called `name` over `w` × `h` at (`x`, `y`).
   static fn paint(
@@ -47,7 +40,7 @@ export class WallpaperArt
     local preset = Presets.wallpaper(name)
     Graphics.push("all")
     match Presets.kind(preset.name)
-      case "photo" then WallpaperArt.photo(preset, x, y, w, h)
+      case "photo" then WallpaperPhoto.paint(preset, x, y, w, h)
       case "picture" then WallpaperArt.picture(preset, x, y, w, h)
       case "animated" then WallpaperArt.animated(preset, x, y, w, h, time)
       case _ then WallpaperArt.gradient(preset, x, y, w, h)
@@ -59,72 +52,6 @@ export class WallpaperArt
   -- Whether the wallpaper called `name` moves.
   static fn moves(name: string) -> boolean
     return Presets.kind(name) == "animated"
-  end
-
-  -- The photograph called by `preset`'s name, covering the rectangle as
-  -- `object-fit: cover` does: as small as it can be and still fill it,
-  -- centred, what is left over cut off. Under 400 pixels wide (Settings'
-  -- pictures of them) its small version is used: shrinking the large one
-  -- that far would leave it grainy. With no file, its colours as a wash.
-  static fn photo(preset: Preset, x: float, y: float, w: float, h: float) -> nil
-    local image = WallpaperArt.photoImage(preset.name, w < 400.0)
-    if image == nil then
-      local c = preset.colours
-      WallpaperArt.vertical(x, y, w, h, {c[1], c[2], c[3]})
-      return
-    end
-    local iw = image!.getWidth() as float
-    local ih = image!.getHeight() as float
-    local scale = Math.max(w / iw, h / ih)
-    local left = x + (w - iw * scale) / 2.0
-    local top = y + (h - ih * scale) / 2.0
-    Graphics.intersectScissor(x, y, w, h)
-    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
-    Graphics.draw(image!, left, top, 0.0, scale, scale)
-  end
-
-  -- The photograph called `name` (its small version when `small`),
-  -- loaded once and kept; nil when no folder has it.
-  static fn photoImage(name: string, small: boolean) -> Image?
-    local file = name .. ".jpg"
-    if small then
-      file = name .. "-small.jpg"
-    end
-    local kept: Image? = WallpaperArt.photos[file]
-    if kept != nil then
-      return kept
-    end
-    local folders: table<string> = {}
-    local asked = Os.getenv("SAULE_WALLPAPERS")
-    if asked != nil then
-      Table.insert(folders, asked!)
-    end
-    for folder in WallpaperArt.folders do
-      Table.insert(folders, folder)
-    end
-    for folder in folders do
-      local image = Graphics.loadImage(folder .. "/" .. file)
-      if image != nil then
-        -- The large ones are big: keep only the last one used.
-        if not small then
-          WallpaperArt.forgetLarge()
-        end
-        WallpaperArt.photos[file] = image!
-        return image
-      end
-    end
-    return nil
-  end
-
-  -- Let go of every large photograph kept, so only one is in memory.
-  static fn forgetLarge() -> nil
-    local keep: table<string, Image> = {}
-    for file, image in WallpaperArt.photos do
-      if String.contains(file, "-small") then
-        keep[file] = image
-      end
-    end
-    WallpaperArt.photos = keep
   end
 
   -- A wash from the top left to the bottom right, and a glow up on the
