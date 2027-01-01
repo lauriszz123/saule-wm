@@ -12,7 +12,7 @@
 -- copy of the desktop's with the vignette over it, made when the lock
 -- screen first needs it and kept.
 --
--- The app switcher's is frosted: the desktop's blurred as a glass pane's
+-- The app switcher's and Mission Control's is frosted: the desktop's blurred as a glass pane's
 -- background is (`Palette.launcherBlur`), made once at a quarter of the
 -- size each way (a blur has no detail to lose) and kept with the
 -- desktop's. Faded in over the wallpaper as the switcher comes, it looks
@@ -281,7 +281,8 @@ export class Wallpaper extends SingleChildView
   end
 
   -- Draw the frosted version: the desktop's as it is now, at a quarter
-  -- of the size each way, blurred.
+  -- of the size each way, blurred twice over and twice as wide as glass is:
+  -- once leaves squares and edges to see in a photo over the whole screen.
   static fn renderFrost() -> nil
     local desktop = Wallpaper.desktop!
     local dw = desktop.getWidth() as float
@@ -299,7 +300,10 @@ export class Wallpaper extends SingleChildView
     Graphics.setColor(1.0, 1.0, 1.0)
     Graphics.draw(desktop, 0.0, 0.0, 0.0, (fw as float) / dw, (fh as float) / dh)
     Wallpaper.frostBlurred = Palette.launcherBlur > 0.0
-      and Blur.draw(0.0, 0.0, fw as float, fh as float, Palette.launcherBlur / 4.0, saturation: Palette.glassSaturation)
+      and Blur.draw(0.0, 0.0, fw as float, fh as float, Palette.launcherBlur / 2.0, saturation: Palette.glassSaturation)
+    if Wallpaper.frostBlurred then
+      Blur.draw(0.0, 0.0, fw as float, fh as float, Palette.launcherBlur / 2.0)
+    end
     Graphics.setCanvas(screen)
     Graphics.pop()
     Wallpaper.frost = frost
