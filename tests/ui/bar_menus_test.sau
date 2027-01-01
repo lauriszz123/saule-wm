@@ -84,6 +84,30 @@ describe "The bar's menus" do
     expect(#Computer.t!.findAll("Close Window")).toBe(0)
   end
 
+  test "once closed, the next opens under its own title, however soon" do
+    local session = start()
+    for wait in {1.0, 0.05} do
+      session.appMenuLeft = 260.0
+      session.openAppMenu(1)
+      Computer.wait(0.6)
+      local was = left("Minimise")
+      session.closeMenus()
+      Computer.wait(wait)
+      session.appMenuLeft = 60.0
+      session.openAppMenu(0)
+      Computer.frames(2)
+      -- Neither on its way there nor in pieces: one menu, fading in.
+      expect(left("Minimise")).toBe(was - 200.0)
+      expect(#Computer.t!.findAll("Minimise", AccessRole.MenuItem)).toBe(1)
+      for i = 1, 20 do
+        Computer.frames(1)
+        expect(left("Minimise")).toBe(was - 200.0)
+      end
+      session.closeMenus()
+      Computer.wait(1.0)
+    end
+  end
+
   test "go from the sun's to the app's, and back, by the pointer and the arrows" do
     local session = start()
     local ax, ay = title("Editor")

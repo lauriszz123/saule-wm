@@ -513,6 +513,7 @@ export class StatusPanels extends View
     local bag = context.data().scratch
     -- As it fades away it is closed already, and still shows what it did.
     local open = session.panel
+    MenuFace.begin(bag, open)
     local shown = MenuFace.turn((bag.faces as table<MenuFace>?) ?? {}, open)
     if open != "" then
       local face = shown[#shown]!

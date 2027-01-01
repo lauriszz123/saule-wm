@@ -3,7 +3,8 @@
 -- Mac's; another of them opened while it is there, the glass slides
 -- under that title and takes that menu's size as the items on it change
 -- (`MenuGlass`), rather than one menu closing and another opening. Closed,
--- it fades away with what it showed.
+-- it fades away with what it showed, and the next fades in where its own
+-- title is.
 --
 -- With motion reduced it is under the other title at once, and only the
 -- items fade.
@@ -86,7 +87,11 @@ export class MenuLayer extends View
     bag.built = open != "" or seen.value > 0.0
     if not (bag.built == true) then
       bag.faces = nil
+      bag.on = nil
       return Spacer()
+    end
+    if MenuFace.begin(bag, open) then
+      seen.value = 0.0
     end
 
     -- What was on it goes as the next comes; closing, it keeps the last.

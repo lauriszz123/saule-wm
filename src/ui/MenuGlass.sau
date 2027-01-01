@@ -59,6 +59,20 @@ export class MenuFace
     return out
   end
 
+  -- `bag` ready for the one called `open` ("" for none, as it closes).
+  -- From one to another while one is open, the glass goes along; once they
+  -- are closed, the next is a menu of its own, which opens where it is:
+  -- even while the last still fades away. Whether it is such a one.
+  static fn begin(bag: table<string, any>, open: string) -> boolean
+    local anew = open != "" and bag.shut == true and bag.on != open
+    bag.shut = open == ""
+    if anew then
+      bag.faces = nil
+      bag.on = nil
+    end
+    return anew
+  end
+
   -- How far its glass is from the left of a screen `wide` across.
   fn at(wide: float) -> float
     if self.trailing != Locale.rightToLeft() then
