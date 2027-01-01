@@ -26,7 +26,7 @@ The files are baseline JPEG, which is what the decoder takes least time over.
 | `moher.jpg` | Cliffs of Moher, Ireland | Elias Ehmann | CC0 | https://commons.wikimedia.org/wiki/File:Cliffs_of_Moher,_Ireland_(Unsplash_ndyYf_qU5Zk).jpg |
 | `aurland.jpg` | Norwegian fiords on a sunny day | Rob Bye | CC0 | https://commons.wikimedia.org/wiki/File:Norwegian_fiords_on_a_sunny_day_(Unsplash).jpg |
 | `moraine.jpg` | Moraine Lake | Andreea Chidu | CC0 | https://commons.wikimedia.org/wiki/File:Moraine_Lake_(Unsplash).jpg |
-| `aurora.jpg` | Colorful aurora borealis | Alan Labisch | CC0 | https://commons.wikimedia.org/wiki/File:Colorful_aurora_borealis_(Unsplash).jpg |
+| `northernlights.jpg` | Colorful aurora borealis | Alan Labisch | CC0 | https://commons.wikimedia.org/wiki/File:Colorful_aurora_borealis_(Unsplash).jpg |
 | `milkyway.jpg` | Closeup Milky Way Silverthorne | Nathan Anderson | CC0 | https://commons.wikimedia.org/wiki/File:Closeup_Milky_Way_Silverthorne_(Unsplash).jpg |
 | `queensboro.jpg` | Bridge Nightfall City Skyline | Will Langenberg | CC0 | https://commons.wikimedia.org/wiki/File:Bridge_Nightfall_City_Skyline_(Unsplash).jpg |
 | `woods.jpg` | Forest under fog | Carmine De Fazio | CC0 | https://commons.wikimedia.org/wiki/File:Forest_under_fog_(Unsplash).jpg |

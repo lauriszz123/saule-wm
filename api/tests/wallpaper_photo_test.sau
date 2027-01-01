@@ -33,6 +33,18 @@ describe "The wallpapers' photographs" do
     end
   end
 
+  test "no two wallpapers are called the same" do
+    local seen: table<string, boolean> = {}
+    for list in {Presets.wallpapers, Presets.animated, Presets.photos, Presets.pictures} do
+      for preset in list do
+        expect("${preset.name} ${seen[preset.name] ?? false}").toBe("${preset.name} false")
+        expect("${preset.title} ${seen[preset.title] ?? false}").toBe("${preset.title} false")
+        seen[preset.name] = true
+        seen[preset.title] = true
+      end
+    end
+  end
+
   test "the smallest that fills the screen is used" do
     expect(wide("whitney", 1366.0, 768.0)).toBe(1920)
     expect(wide("whitney", 1920.0, 1080.0)).toBe(1920)

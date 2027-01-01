@@ -283,8 +283,8 @@ export class Presets
       {Rgba(0.51, 0.51, 0.52), Rgba(0.44, 0.45, 0.46), Rgba(0.18, 0.31, 0.34)}
     ),
     Preset(
-      "aurora",
-      "Aurora",
+      "northernlights",
+      "Northern Lights",
       {Rgba(0.34, 0.28, 0.49), Rgba(0.52, 0.65, 0.65), Rgba(0.32, 0.25, 0.19)}
     ),
     Preset(
