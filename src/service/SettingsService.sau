@@ -1316,7 +1316,9 @@ export class SettingsService implements WmSettings
           item.enabled,
           item.checked
         )
-        kept.within = String.sub(item.within, 1, 60)
+        -- An app built before items had it sends none.
+        local within: string? = item.within
+        kept.within = String.sub(within ?? "", 1, 60)
         Table.insert(items, kept)
       end
     end
