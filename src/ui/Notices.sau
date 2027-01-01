@@ -1,12 +1,14 @@
 -- Notifications: cards of frosted glass at the top right of the screen,
 -- under the bar, each for a few seconds, as a Mac shows them. The newest
--- is at the top; clicking one sends it away. A card slides in from the
--- side as it fades in and fades out as it goes, the others making room
--- and closing up (uikit's `MovingRows`).
+-- is at the top. A card slides in from the side as it fades in, and grows
+-- a little under the pointer (`NoticeFace`). Clicked, news slides off the
+-- side of the screen; one about something opens it, growing out of the way
+-- as it fades. The others make room and close up (uikit's `MovingRows`).
 
 from uikit import *
 from wm import Notice, Session
 from Palette import Palette
+from NoticeFace import NoticeFace
 from AppIcon import AppIcon
 from SunLogo import SunLogo
 
@@ -25,12 +27,16 @@ export class Notices extends View
     local cards: table<View> = {}
     for i = #session.notices, 1, -1 do
       local notice = session.notices[i]
-      if not notice.leaving then
-        local card = Motion(child: Notices.card(session, notice), dx: fn() -> float
-          return Notices.aside(session, notice)
-        end, key: "notice" .. tostring(notice.id))
-        Table.insert(cards, card)
-      end
+      -- One going stays in its place until it is off the screen
+      -- (`Session.noticesDue`): the others close up after it.
+      local card = Motion(child: Notices.card(session, notice), dx: fn() -> float
+        return Notices.aside(session, notice)
+      end, dy: fn() -> float
+        return Notices.above(session, notice)
+      end, opacity: fn() -> float
+        return Notices.strength(session, notice)
+      end, key: "notice" .. tostring(notice.id))
+      Table.insert(cards, card)
     end
     local stack = MovingRows(cards, spacing: Space.s2)
     local column = VStack(alignment: StackAlignment.Fill) do
@@ -61,16 +67,48 @@ export class Notices extends View
   -- far it starts: a tablet's comes in its place, in the middle.
   static slides: float = 44.0
 
-  static fn aside(session: Session, notice: Notice) -> float
-    local left = 1.0 - Math.clamp((Os.clock() - notice.at) / MotionPrefs.time(Durations.base), 0.0, 1.0)
-    if left <= 0.0 or session.tablet() then
+  -- How far a card goes to be off the screen: its width, the room beside
+  -- it and its shadow. A tablet's goes up, as an iPad's.
+  static off: float = Notices.width + 40.0
+  static up: float = 160.0
+
+  -- How far on its way one that is going is, 0 to 1: slowly at first.
+  static fn going(notice: Notice) -> float
+    if not notice.leaving then
       return 0.0
     end
+    local share = Math.clamp((Os.clock() - notice.leftAt) / MotionPrefs.time(Notice.fade), 0.0, 1.0)
+    return share * share
+  end
+
+  static fn aside(session: Session, notice: Notice) -> float
+    if session.tablet() then
+      return 0.0
+    end
+    local left = 1.0 - Math.clamp((Os.clock() - notice.cameAt) / MotionPrefs.time(Durations.base), 0.0, 1.0)
     local away = MotionPrefs.travel(Notices.slides) * left * left * left
+    if not notice.opening then
+      away += MotionPrefs.travel(Notices.off) * Notices.going(notice)
+    end
     if Locale.rightToLeft() then
       return -away
     end
     return away
+  end
+
+  static fn above(session: Session, notice: Notice) -> float
+    if not session.tablet() or notice.opening then
+      return 0.0
+    end
+    return -MotionPrefs.travel(Notices.up) * Notices.going(notice)
+  end
+
+  -- One that slides off is seen all the way; any other fades.
+  static fn strength(session: Session, notice: Notice) -> float
+    if not notice.opening and not session.tablet() and not MotionPrefs.reduced then
+      return 1.0
+    end
+    return 1.0 - Notices.going(notice)
   end
 
   -- A banner, as a Mac's: the app's icon, its title in bold with "now"
@@ -125,25 +163,21 @@ export class Notices extends View
       radius: 16.0
     )
     local shown = glass.background(nil, 16.0, border: Palette.launcherOutline)
-    -- Clicked: an app's question tells the app, which comes forward;
-    -- news only goes.
     local away = fn()
-      if notice.file != "" then
-        session.openFilm(notice.file)
-        session.dismiss(notice)
-      elseif notice.pid != 0 then
-        session.answer(notice, "", "")
-      else
-        session.dismiss(notice)
-      end
+      session.openNotice(notice)
+    end
+    local hint = "Dismisses it"
+    if session.noticeOpens(notice) then
+      hint = "Opens it"
     end
     -- It stays while the pointer is on it, as a Mac's does.
     local over = fn(on: boolean)
       notice.held = on
     end
     -- A notification: what it says, read as it arrives (`AccessRole.Status`).
-    return Pressable(shown, onTap: away, onHover: over, shrink: 0.97)
-      .accessibility(role: AccessRole.Status, hint: "Opens it")
+    local face = Pressable(shown, onTap: away, onHover: over, shrink: 0.97)
+      .accessibility(role: AccessRole.Status, hint: hint)
+    return NoticeFace(face, notice)
   end
 
   -- An app's question's buttons, at the right under its words, as a

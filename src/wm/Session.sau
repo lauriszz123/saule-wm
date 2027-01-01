@@ -3429,13 +3429,42 @@ export class Session implements WindowHost, FullHost
     self.sync()
   end
 
+  -- Whether a click on `notice` opens something, rather than only sending
+  -- it away.
+  fn noticeOpens(notice: Notice) -> boolean
+    return notice.file != "" or notice.pid != 0 or notice.about != "" or (notice.sent and #self.windowsOf(notice.app) > 0)
+  end
+
+  -- `notice` clicked: what it is about opens, and its app comes forward;
+  -- news with nothing to open only goes.
+  fn openNotice(notice: Notice) -> nil
+    if notice.leaving then
+      return
+    end
+    notice.opening = self.noticeOpens(notice)
+    if notice.file != "" then
+      self.openFilm(notice.file)
+    elseif notice.pid != 0 then
+      self.answer(notice, "", "")
+    elseif notice.about != "" then
+      local what: table<string> = {}
+      if notice.aboutWhat != "" then
+        what = {notice.aboutWhat}
+      end
+      self.startNamed(notice.about, what)
+    elseif notice.opening then
+      self.reveal(self.windowsOf(notice.app)[1]!)
+    end
+    self.dismiss(notice)
+  end
+
   -- Each frame: notifications that have been up long enough go.
   fn noticesDue() -> nil
     local now = Os.clock()
     local changed = false
     local kept: table<Notice> = {}
     for notice in self.notices do
-      -- Its time is up: it fades out, and then it is off the list.
+      -- Its time is up: it slides off, and then it is off the list.
       -- One the pointer is on, or being answered, stays; and a question
       -- stays longer than news.
       if notice.held or notice.id == self.replying then
@@ -3471,7 +3500,7 @@ export class Session implements WindowHost, FullHost
     end
   end
 
-  -- Send `notice` away: it fades out as one whose time is up does. An
+  -- Send `notice` away: it slides off as one whose time is up does. An
   -- app's question going unanswered, the app is told.
   fn dismiss(notice: Notice) -> nil
     self.unanswered(notice)
@@ -6166,7 +6195,7 @@ export class Session implements WindowHost, FullHost
           "terminal"
         )
       elseif news == "done" then
-        self.notify("Command-Line Tools Installed", "New Terminal windows open with zsh.", "terminal")
+        self.notify("Command-Line Tools Installed", "New Terminal windows open with zsh.", "terminal").about = "Terminal"
       else
         self.notify(
           "Command-Line Tools Not Installed",

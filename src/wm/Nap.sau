@@ -493,7 +493,9 @@ export class Nap
     if not tablet then
       body = "This computer will sleep soon unless it is plugged into a power outlet."
     end
-    session.notify("Low Battery", body)
+    local notice = session.notify("Low Battery", body)
+    notice.about = "Settings"
+    notice.aboutWhat = "Battery"
   end
 
   -- Who keeps the screen on, "" for nobody. Not once it is locked: what

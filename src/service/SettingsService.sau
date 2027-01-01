@@ -1109,7 +1109,7 @@ export class SettingsService implements WmSettings
         app = program!.name
       end
     end
-    self.session.notify(heading, String.sub(String.trim(body), 1, 160), app)
+    self.session.notify(heading, String.sub(String.trim(body), 1, 160), app).sent = app != ""
   end
 
   -- The app calling, by its process, and the name it was started as

@@ -21,19 +21,24 @@ end
 export class Notice
   title: string
   body: string
-  -- When it was shown, by `Os.clock`.
+  -- When it was shown, by `Os.clock`: what its time on the screen is
+  -- counted from, which starts over while the pointer is on it. And when
+  -- it came, which does not: what it slides in by.
   at: float
+  cameAt: float
 
   -- Which one it is, counted from the first: what its card is known by
   -- while others come and go round it.
   id: integer
   static local count: integer = 0
 
-  -- Going: its time is up or it was sent away, and it fades out for
+  -- Going: its time is up or it was sent away, and it slides off for
   -- `Notice.fade` seconds from `leftAt` before it is taken off the list.
+  -- `opening`, clicked to see what it is about, which opens out of it.
   leaving: boolean
   leftAt: float
-  static fade: float = Durations.away(Durations.base)
+  opening: boolean = false
+  static fade: float = 0.3
 
   -- The app that sent it ("" for the system's own), and the time of day
   -- it came, as `Machine.now` gives it: what Notification Centre shows.
@@ -57,10 +62,18 @@ export class Notice
   -- The recording it says was kept, which it opens; "" for none.
   file: string = ""
 
+  -- What the system's own news is about, opened by a click: an app's name
+  -- and what it is given to open; "" for news with nothing to open.
+  about: string = ""
+  aboutWhat: string = ""
+  -- From an app itself (`WmSettings.notify`): a click is for the app.
+  sent: boolean = false
+
   fn init(title: string, body: string, at: float, app: string = "", stamp: integer = 0)
     self.title = title
     self.body = body
     self.at = at
+    self.cameAt = at
     self.app = app
     self.stamp = stamp
     Notice.count += 1

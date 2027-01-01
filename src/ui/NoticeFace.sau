@@ -1,0 +1,76 @@
+-- What a banner looks like as it is pointed at and as it goes: a little
+-- larger under the pointer, and larger still, fading, as what it is about
+-- opens out of it (`Notice.opening`). Drawn so about its middle, never
+-- built or laid out again for it.
+
+from shine import Graphics
+from uikit import *
+from wm import Notice
+
+export class NoticeFace extends SingleChildView
+  notice: Notice
+
+  -- How much larger under the pointer and opening, as shares of its
+  -- size, and about how long it takes to grow (seconds).
+  static grown: float = 0.03
+  static opened: float = 0.08
+  static response: float = 0.28
+
+  fn init(child: View, notice: Notice, key: string? = nil)
+    self.super(child, key)
+    self.notice = notice
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local scratch = el.data.scratch
+    local size = (scratch.size as Spring?) ?? Spring(0.0, NoticeFace.response)
+    scratch.size = size
+    local target = 0.0
+    if MotionPrefs.reduced then
+      target = 0.0
+    elseif self.notice.leaving and self.notice.opening then
+      target = NoticeFace.opened
+    elseif self.notice.held then
+      target = NoticeFace.grown
+    end
+    if size.target != target then
+      if size.resting() then
+        size.begin()
+      end
+      size.target = target
+    end
+    if size.step(dt, 0.0005) then
+      Repaint.moving()
+      el.markNeedsPaint()
+    end
+  end
+
+  -- How much larger it is drawn now, as a share of its size.
+  static fn larger(el: Element) -> float
+    local size = el.data.scratch.size as Spring?
+    if size == nil then
+      return 0.0
+    end
+    return size!.at
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local larger = NoticeFace.larger(el)
+    if larger == 0.0 then
+      el.paintChildren(x, y)
+      return
+    end
+    local cx = x + el.size.width / 2.0
+    local cy = y + el.size.height / 2.0
+    Graphics.push()
+    Graphics.translate(cx, cy)
+    Graphics.scale(1.0 + larger, 1.0 + larger)
+    Graphics.translate(-cx, -cy)
+    el.paintChildren(x, y)
+    Graphics.pop()
+  end
+end

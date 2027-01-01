@@ -1,0 +1,114 @@
+import shine
+from uikit import *
+from wm import Session, Notice
+from support.Computer import Computer
+from ui.Notices import Notices
+
+-- A banner under the pointer keeps its place and grows; clicked, news
+-- slides off the screen, and one about something opens it.
+
+describe "Notifications at the top of the screen" do
+  after do
+    Computer.done()
+  end
+
+  local told = fn(session: Session, title: string, app: string) -> Notice
+    local notice = session.notify(title, "Said under it.", app)
+    Computer.wait(1.0)
+    return notice
+  end
+
+  local middle = fn(title: string) -> (float, float)
+    local frame = Computer.t!.find(title).frame
+    return frame.x + 20.0, frame.y + frame.height / 2.0
+  end
+
+  test "under the pointer it stays where it is, longer than its time, and grows" do
+    local session = Computer.fresh()
+    local notice = told(session, "Installing", "terminal")
+    expect(Notices.aside(session, notice)).toBe(0.0)
+    local edge = Computer.t!.find("Installing").frame
+    -- Just outside the card's left side, which it grows over.
+    local left = 1280.0 - 10.0 - Notices.width
+    local before = Computer.light(left - 3.0, edge.y + 14.0)
+    local x: float, y: float = middle("Installing")
+    Headless.moveMouse(x, y)
+    for i = 1, 40 do
+      Computer.frames(1)
+      expect(Notices.aside(session, notice)).toBe(0.0)
+    end
+    expect(notice.held).toBeTrue()
+    expect(Computer.light(left - 3.0, edge.y + 14.0) != before).toBeTrue()
+    Computer.wait(Session.noticeTime + 1.0)
+    expect(notice.leaving).toBeFalse()
+    -- And it is still while it is pointed at: nothing is drawn.
+    local quiet = Repaint.frame
+    Computer.frames(10)
+    expect(Repaint.frame - quiet).toBe(0)
+    -- Its time starts as the pointer leaves it.
+    Headless.moveMouse(300.0, 500.0)
+    Computer.wait(0.6)
+    expect(Computer.light(left - 3.0, edge.y + 14.0)).toBe(before)
+    Computer.wait(Session.noticeTime + 1.0)
+    expect(Computer.t!.has("Installing")).toBeFalse()
+  end
+
+  test "news clicked slides off the side of the screen" do
+    local session = Computer.fresh()
+    -- Its app is open, and is not what it is about.
+    Computer.window(1, "terminal")
+    local notice = told(session, "Installing", "terminal")
+    expect(session.noticeOpens(notice)).toBeFalse()
+    local x: float, y: float = middle("Installing")
+    Headless.moveMouse(x, y)
+    Computer.wait(0.3)
+    Computer.t!.tapAt(x, y, settles: false)
+    expect(notice.leaving).toBeTrue()
+    expect(notice.opening).toBeFalse()
+    local last = 0.0
+    for i = 1, 12 do
+      Computer.frames(1)
+      local now = Notices.aside(session, notice)
+      expect(now >= last).toBeTrue()
+      expect(Notices.strength(session, notice)).toBe(1.0)
+      last = now
+    end
+    expect(last > 60.0).toBeTrue()
+    Computer.wait(1.0)
+    expect(#session.notices).toBe(0)
+    expect(Computer.t!.has("Installing")).toBeFalse()
+  end
+
+  test "one about something opens it, fading where it is" do
+    local session = Computer.fresh()
+    local notice = told(session, "Low Battery", "")
+    notice.about = "Settings"
+    expect(session.noticeOpens(notice)).toBeTrue()
+    session.openNotice(notice)
+    Computer.frames(8)
+    expect(notice.opening).toBeTrue()
+    expect(Notices.aside(session, notice)).toBe(0.0)
+    expect(Notices.strength(session, notice) < 1.0).toBeTrue()
+    Computer.wait(1.0)
+    expect(#session.notices).toBe(0)
+  end
+
+  test "one that is changed while it is shown does not come in again" do
+    local session = Computer.fresh()
+    local id = session.noticeOf("Chat", "Ada", "1 %", {}, 0, 7)
+    Computer.wait(1.0)
+    session.noticeOf("Chat", "Ada", "2 %", {}, id, 7)
+    expect(Notices.aside(session, session.notices[1]!)).toBe(0.0)
+  end
+
+  test "the others close up once it is gone" do
+    local session = Computer.fresh()
+    told(session, "One", "")
+    local second = told(session, "Two", "")
+    local top = Computer.t!.find("Two").frame.y
+    session.dismiss(second)
+    Computer.wait(1.5)
+    expect(Computer.t!.find("One").frame.y).toBe(top)
+    expect(Computer.t!.has("Two")).toBeFalse()
+  end
+end

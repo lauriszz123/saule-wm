@@ -275,7 +275,9 @@ export class Desktop extends View
           if label == "" then
             label = "USB Drive"
           end
-          self.session.notify("Drive Connected", label .. " is available in Files.")
+          local notice = self.session.notify("Drive Connected", label .. " is available in Files.")
+          notice.about = "Files"
+          notice.aboutWhat = drive.path
         end
       end
     end
