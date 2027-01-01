@@ -87,10 +87,7 @@ export class TabletApps extends View
     else
       -- The lower app's ••• is in a strip of its own along its top: the
       -- status bar is the upper one's.
-      local lower = VStack(alignment: StackAlignment.Fill) do
-        TabletApps.strip(session, second).frame(height: TabletApps.stripHeight)
-        TabletApps.pane(session, second, false, true).expanded()
-      end
+      local lower = TabletApps.lower(session, second)
       apps = VStack(alignment: StackAlignment.Fill, children: {
         TabletApps.pane(session, first, true).frame(height: firstLength + Palette.barHeight),
         line.frame(height: TabletApps.divider),
@@ -125,19 +122,36 @@ export class TabletApps extends View
     return room
   end
 
-  -- The lower app's strip in a stacked Split View: its edge carried on,
-  -- with its ••• in the middle.
+  -- The lower app's strip in a stacked Split View: its ••• in the middle.
   static stripHeight: float = 22.0
 
   static fn strip(session: Session, client: Client) -> View
-    return ZStack(children: {
-      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: AppEdge(client, true)),
-      HStack(alignment: StackAlignment.Center, children: {
-        Spacer().expanded(),
-        TabletApps.dots(session, client),
-        Spacer().expanded(),
-      }),
+    return HStack(alignment: StackAlignment.Center, children: {
+      Spacer().expanded(),
+      TabletApps.dots(session, client),
+      Spacer().expanded(),
     })
+  end
+
+  -- The lower app with its strip: a Saule app runs on up under it, as the
+  -- upper one does under the status bar, so that what it has see-through
+  -- (Files' sidebar) is drawn there as in the rest of it.
+  static fn lower(session: Session, client: Client) -> View
+    local dots = TabletApps.strip(session, client)
+    if session.underBar(client) and not client.fullscreen then
+      return ZStack(children: {
+        TabletApps.pane(session, client, false, true, TabletApps.stripHeight),
+        Positioned(left: 0.0, top: 0.0, right: 0.0, height: TabletApps.stripHeight, child: dots),
+      })
+    end
+    local strip = ZStack(children: {
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: AppEdge(client, true)),
+      dots,
+    })
+    return VStack(alignment: StackAlignment.Fill) do
+      show(strip.frame(height: TabletApps.stripHeight))
+      TabletApps.pane(session, client, false, true).expanded()
+    end
   end
 
   -- One app: its window, with the ••• button over its top, and the
@@ -146,8 +160,9 @@ export class TabletApps extends View
   -- the bar (`Session.underBar`), a Linux app's top edge is carried on
   -- up behind it (`AppEdge`). Along the foot (`foot`), a Saule app keeps
   -- its own foot above the home bar's line, as an iPad's apps do; with
-  -- the keyboard up the line is under the keyboard, not the app.
-  static fn pane(session: Session, client: Client, top: boolean = false, foot: boolean = false) -> View
+  -- the keyboard up the line is under the keyboard, not the app. `strip`
+  -- is how much of its top is under a strip of its own (`lower`).
+  static fn pane(session: Session, client: Client, top: boolean = false, foot: boolean = false, strip: float = 0.0) -> View
     local id = tostring(client.id)
     client.sheet = false
     local below = 0.0
@@ -162,6 +177,8 @@ export class TabletApps extends View
     end
     if top and session.underBar(client) then
       window = ClientWindow(client, session, under: Palette.barHeight, below: below, key: "tablet " .. id)
+    elseif strip > 0.0 then
+      window = ClientWindow(client, session, under: strip, below: below, key: "tablet " .. id)
     elseif TabletSmall.has(session, client) then
       client.sheet = true
       window = TabletSmall(client, window, key: "small " .. id)

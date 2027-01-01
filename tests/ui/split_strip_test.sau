@@ -1,0 +1,43 @@
+import shine
+from uikit import *
+from wm import Client
+from support.Tablet import Pad, app
+from ui.TabletApps import TabletApps
+
+-- Two apps one above the other on a tablet: the lower one's strip, with
+-- its •••, is part of the app, which runs on up under it.
+describe "The lower of two apps on a tablet" do
+  local upper: Client? = nil
+  local lower: Client? = nil
+
+  before do
+    Pad.fresh()
+    local session = Pad.session!
+    session.settingUp = false
+    session.locked = false
+    upper = app(session, 7, "Letter")
+    lower = app(session, 8, "Files")
+    session.splitLeft = upper
+    session.splitRight = lower
+    session.splitStacked = true
+    session.splitShare = 0.5
+    session.focus(lower!)
+    session.note("split")
+    for i = 1, 60 do
+      Fake.advance(Tester.frameTime)
+      Pad.t!.pump()
+    end
+  end
+
+  after do
+    Pad.done()
+  end
+
+  test "draws up under its strip, and is told how tall it is" do
+    local scale = Display.scale()
+    expect(Pad.session!.splitPartner(lower!) != nil).toBeTrue()
+    expect(lower!.underBar).toBe(Math.floor(TabletApps.stripHeight * scale + 0.5))
+    -- From the line between the two on: no strip of something else.
+    expect(Math.abs(lower!.viewY - upper!.viewY - upper!.viewH - TabletApps.divider) <= 1.0).toBeTrue()
+  end
+end
