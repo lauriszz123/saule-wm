@@ -175,32 +175,31 @@ describe "Over an app that fills the screen" do
     Computer.done()
   end
 
-  test "the bar and the window's title come at the top edge, and go" do
+  test "the bar comes at the top edge, glass and without buttons, and goes" do
     local session = Computer.session!
     local t = Computer.t!
     local video = Computer.window(1, "Video")
     session.setFull(video, true)
     Computer.wait(1.5)
     expect(out()).toBe(0.0)
-    expect(t.has("Exit Full Screen")).toBeFalse()
     pointer(640.0, 12.0)
     expect(out()).toBe(0.0)
+    local under = Computer.light(400.0, Palette.barHeight + 6.0)
     pointer(640.0, 0.0)
     expect(out()).toBe(1.0)
+    expect(t.has("Exit Full Screen")).toBeFalse()
     shot("revealed")
-    local green = t.find("Exit Full Screen").frame
-    expect(green.y >= Palette.barHeight).toBeTrue()
-    -- The window is as large as it was, and where it was.
+    -- The window is as large as it was, and where it was, and seen right
+    -- under the bar.
     expect(video.drawnH).toBe(800.0)
-    -- On the title it stays; off it, it goes.
-    pointer(640.0, Palette.barHeight + 10.0)
+    expect(Computer.light(400.0, Palette.barHeight + 6.0)).toBe(under)
+    -- On the bar it stays; off it, it goes.
+    pointer(640.0, Palette.barHeight - 4.0)
     expect(out()).toBe(1.0)
     pointer(640.0, 300.0)
     expect(out()).toBe(0.0)
-    expect(t.has("Exit Full Screen")).toBeFalse()
-    -- And it leads back.
-    pointer(640.0, 0.0)
-    t.tap("Exit Full Screen")
+    -- And by the app's menu and the shortcut it is a window again.
+    session.toggleFull()
     Computer.wait(1.5)
     expect(video.fullscreen).toBeFalse()
     expect(out()).toBe(0.0)
@@ -215,21 +214,17 @@ describe "Over an app that fills the screen" do
     pointer(640.0, 0.0)
     Computer.wait(0.5)
     expect(out()).toBe(1.0)
-    local x = t.find("Exit Full Screen").frame.x
     for i = 1, 6 do
       Headless.swipe(0.05 * (i as float), 0.0)
       Computer.frames(1)
     end
     shot("bar-along")
     expect(out()).toBe(1.0)
-    local gone = t.find("Exit Full Screen").frame.x - x
-    expect(gone > 100.0).toBeTrue()
-    expect(Math.abs(gone - video.drawnX) <= 1.0).toBeTrue()
+    expect(video.drawnX > 100.0).toBeTrue()
     Headless.endSwipe()
     Computer.wait(1.5)
     expect(session.focused != video).toBeTrue()
     expect(out()).toBe(0.0)
-    expect(video.buttonsOut).toBeFalse()
     pointer(640.0, 400.0)
     session.show(session.row()[2].number)
     Computer.wait(1.5)
@@ -298,7 +293,7 @@ describe "Over an app that fills the screen" do
     expect(FullPages.covers(session, session.activeDisplay)).toBeFalse()
   end
 
-  test "an app's own strip comes down with the window, and has no room for buttons at rest" do
+  test "an app's own strip comes down with the window, without buttons" do
     local session = Computer.session!
     local t = Computer.t!
     local notes = Computer.window(1, "Notes")
@@ -313,12 +308,12 @@ describe "Over an app that fills the screen" do
     expect(notes.barTold).toBe("on 0.0")
     expect(FullReveal.strips(notes, session)).toBeTrue()
     pointer(640.0, 0.0)
-    expect(notes.barTold).toBe("on 76.0")
+    expect(notes.barTold).toBe("on 0.0")
     expect(FullReveal.down(notes, session, session.activeDisplay)).toBe(Palette.barHeight)
-    expect(t.find("Exit Full Screen").frame.y > Palette.barHeight).toBeTrue()
+    expect(t.has("Exit Full Screen")).toBeFalse()
     shot("strip")
     -- From there it goes back to its place, without a jump.
-    t.tap("Exit Full Screen")
+    session.setFull(notes, false)
     local last = notes.drawnY
     for i = 1, 40 do
       Computer.frames(1)

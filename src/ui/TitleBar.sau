@@ -1,10 +1,7 @@
 -- A floating window's title bar, as a Mac draws one: close, minimise and
 -- full screen (`GreenButton`) on the left, the title in the middle. Dragging it moves the window
 -- (see `FloatingWindow`, which gives it `mover`); pressing it gives the
--- window the keyboard.
---
--- A window that fills the screen has it too, while the pointer is at the
--- screen's top (`FullReveal`).
+-- window the keyboard. A window that fills the screen has none.
 
 import shine
 from uikit import *

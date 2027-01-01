@@ -6,9 +6,11 @@
 --   ☀  [1] 2  3   Saule Maker             ⌔  🔊  ▭ 82%   Tue 24 Nov  14:05
 --
 -- The sun is where a Mac has its apple: clicking it opens the system
--- menu (see `SystemMenu`). The workspaces are i3's: with two or more in
--- use, the one on screen lit, the others that have windows shown, the
--- empty ones left out; with one, none. Click one to go there. In resize mode a pill after them says so, and how to
+-- menu (see `SystemMenu`). Where windows are tiled the workspaces are i3's:
+-- with two or more in use, the one on screen lit, the others that have
+-- windows shown, the empty ones left out; with one, none. Click one to go
+-- there. Where windows float there are no numbers, as on a Mac: desktops are
+-- in Mission Control. In resize mode a pill after them says so, and how to
 -- get out. Before the clock, as on a Mac: the network, the sound and the
 -- battery (see `StatusItems`).
 --
@@ -43,12 +45,21 @@ export class StatusBar extends View
   -- The display it is the bar of, "" the main one: with several each has
   -- its own, which shows its own desktops.
   display: string
+  -- Out over an app that fills the screen (`FullReveal`): its glass is for
+  -- a wallpaper, and over a video or a white page has to be thicker, all
+  -- the way down, for what is on it to be read.
+  over: boolean
 
-  fn init(session: Session, front: Client? = nil, display: string? = nil, key: string? = nil)
+  -- The least of its tint there is then, and where nothing can be blurred.
+  static thick: float = 0.52
+  static solid: float = 0.96
+
+  fn init(session: Session, front: Client? = nil, display: string? = nil, over: boolean = false, key: string? = nil)
     self.super(key)
     self.session = session
     self.front = front
     self.display = display ?? session.activeDisplay
+    self.over = over
   end
 
   -- It has a tick to run: see `View.ticks`.
@@ -109,8 +120,16 @@ export class StatusBar extends View
     -- slate's ends with a fine line, as Windows' taskbar; retro's is
     -- solid, with a line under it.
     local fade = Palette.barHeight * Palette.barFade
-    if Palette.theme != "modern" then
+    if Palette.theme != "modern" or self.over then
       fade = 0.0
+    end
+    local tint = Palette.barTint
+    if self.over then
+      local least = StatusBar.solid
+      if Palette.barBlur > 0.0 and Blur.ready() then
+        least = StatusBar.thick
+      end
+      tint = tint.withAlpha(Math.max(tint.a, least))
     end
     -- Placed over all of it, the stripes take its size, not the screen's.
     local content = ZStack(children: {
@@ -121,7 +140,7 @@ export class StatusBar extends View
       child: content,
       blur: Palette.barBlur,
       saturation: Palette.glassSaturation,
-      tint: Palette.barTint,
+      tint: tint,
       fade: fade
     )
     if Palette.theme == "retro" or Palette.theme == "slate" or (Palette.theme == "aqua" and not Palette.dark) then
@@ -265,19 +284,17 @@ export class StatusBar extends View
   end
 
   -- The workspaces in use (the one on screen, and those with windows),
-  -- only where there are two or more: one alone needs no number, as a
-  -- Mac's bar shows none. Then resize mode's pill. Each opens and closes
-  -- as it comes and goes (`BarSlot`).
+  -- only where there are two or more, and none where windows float. Then
+  -- resize mode's pill. Each opens and closes as it comes and goes
+  -- (`BarSlot`).
   static fn places(session: Session, display: string) -> View
-    -- All of them where windows float, as they are there until they are
-    -- taken away; tiled, those with windows.
-    local all = session.floats()
+    local tiled = not session.floats()
     local row = session.row(display)
     local seen = session.shownOn(display)
     local used = 0
     for workspace in row do
       -- An app's that fills the screen has no number.
-      if workspace.filled == 0 and (all or workspace.number == seen or not workspace.isEmpty()) then
+      if workspace.filled == 0 and (workspace.number == seen or not workspace.isEmpty()) then
         used += 1
       end
     end
@@ -291,7 +308,7 @@ export class StatusBar extends View
       local number = workspace.number
       local called = session.spaces.called(number)
       local current = number == seen
-      local shown = used > 1 and (all or current or not workspace.isEmpty())
+      local shown = tiled and used > 1 and (current or not workspace.isEmpty())
       local go = fn()
         session.show(number)
       end

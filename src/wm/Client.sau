@@ -125,9 +125,6 @@ export class Client
   -- Its app has the pointer held in place while it has the keyboard, as a
   -- game does that turns its view with the mouse (said by the bridge).
   holdsPointer: boolean = false
-  -- Filling the screen, its buttons are shown for now (the ui's
-  -- `FullReveal`): else its app's strip leaves no room for them.
-  buttonsOut: boolean = false
 
   -- On its way to fill the screen out of its place on the desktop, which
   -- is seen behind it till then (the ui's `FullPages`), and since when.

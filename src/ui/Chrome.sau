@@ -85,9 +85,9 @@ export class Chrome
       if client.barWanted > 0.0 or client.barTold != "" then
         local on = Chrome.unified(client, session)
         local reach = 0.0
-        -- Filling the screen, its buttons are out of sight but while the
-        -- pointer has them out, and its strip starts at the screen's edge.
-        if on and not session.tablet() and (not client.fullscreen or client.buttonsOut) then
+        -- Filling the screen it has no buttons, and its strip starts at the
+        -- screen's edge.
+        if on and not session.tablet() and not client.fullscreen then
           reach = Chrome.reach(client)
         end
         local told = "off"

@@ -1,13 +1,10 @@
 -- The menu bar of an app that fills the screen, as a Mac's: out of sight
--- until the pointer is pushed against the top edge, when it slides in with
--- the window's own title bar and its buttons under it; both go as the pointer
--- leaves them, and stay while a menu is open.
+-- until the pointer is pushed against the top edge, when it slides in, glass
+-- over what the app shows; it goes as the pointer leaves it, and stays while
+-- a menu is open. Only the bar: no title and no buttons come with it.
 --
--- An app that draws the strip across its top itself has that: the window
--- moves down under the bar with it, as large as it was, and its buttons come
--- over it. Any other has the window manager's title bar, over what it shows:
--- a Linux app too, whose own has no buttons while it fills the screen. One
--- with no bar at all (a game's) has only the menu bar.
+-- An app that draws a strip across its top itself has that to be used: the
+-- window moves down under the bar with it, as large as it was.
 --
 -- Out as the screen is swiped to another desktop, it goes along with its
 -- app's, out as it was, and is away once that one is off the screen.
@@ -17,7 +14,7 @@
 -- the pointer moves, and no more.
 
 import shine
-from uikit import Box, BuildContext, Color, Display, Divider, Durations, EdgeInsets, Element, Motion, MotionPrefs, PointerEvent, PointerKind
+from uikit import BuildContext, Display, Durations, Element, Motion, MotionPrefs, PointerEvent, PointerKind
 from uikit import Positioned, Repaint, Size, Constraints, Spacer, StackAlignment, VStack, View, ZStack
 from wm import Client, Screens, Session
 from BarHere import BarHere
@@ -26,7 +23,6 @@ from FrameStep import FrameStep
 from Palette import Palette
 from SpaceSlide import SpaceSlide
 from StatusBar import StatusBar
-from TitleBar import TitleBar
 
 export class FullReveal extends View
   session: Session
@@ -93,19 +89,10 @@ export class FullReveal extends View
     return self.session.fillerOn(workspace!)
   end
 
-  static local fn titled(client: Client?, session: Session) -> boolean
-    if client == nil or FullReveal.strips(client!, session) then
-      return false
-    end
-    return client!.barWanted > 0.0 or Chrome.bar(client!) > 0.0
-  end
-
   -- How much of the screen's top it has, all of it out.
   local fn depth(filler: Client?) -> float
     local deep = Palette.barHeight
-    if FullReveal.titled(filler, self.session) then
-      deep += Palette.titleHeight
-    elseif filler != nil and FullReveal.strips(filler!, self.session) then
+    if filler != nil and FullReveal.strips(filler!, self.session) then
       deep += filler!.barWanted
     end
     return deep
@@ -167,7 +154,6 @@ export class FullReveal extends View
       FullReveal.over[self.display] = self.session.shownOn(self.display)
     elseif filler != nil and self.number() != self.session.shownOn(self.display) then
       -- Off the screen with its app.
-      filler!.buttonsOut = false
       FullReveal.at[self.display] = 0.0
       FullReveal.wanted[self.display] = false
       el.markNeedsBuild()
@@ -175,9 +161,6 @@ export class FullReveal extends View
     end
     local wanted = self.isWanted(filler)
     FullReveal.wanted[self.display] = wanted
-    if filler != nil then
-      filler!.buttonsOut = wanted
-    end
     local to = 0.0
     local time = FullReveal.going
     if wanted then
@@ -213,36 +196,15 @@ export class FullReveal extends View
     if (FullReveal.at[display] ?? 0.0) <= 0.0 then
       return Spacer()
     end
-    local filler = self.filler()
-    local titled = FullReveal.titled(filler, session)
     local deep = Palette.barHeight
-    if titled then
-      deep += Palette.titleHeight
-    end
-    local bar: View = StatusBar(session, display: display)
+    local bar: View = StatusBar(session, display: display, over: true)
     if Screens.several() then
       bar = BarHere(display, bar)
     end
     local rows: table<View> = {
       Positioned(left: 0.0, top: 0.0, right: 0.0, height: deep, child: BarGround()),
-      Positioned(left: 0.0, top: 0.0, right: 0.0, height: Palette.barHeight, child: bar),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, height: deep, child: bar),
     }
-    local high = deep
-    if titled then
-      local title = TitleBar(filler!, session, Spacer())
-      Table.insert(rows, Positioned(left: 0.0, top: Palette.barHeight, right: 0.0, height: Palette.titleHeight, child: title))
-      Table.insert(rows, Positioned(left: 0.0, right: 0.0, top: deep - 1.0, height: 1.0, child: Box(color: Palette.outline)))
-    elseif filler != nil and FullReveal.strips(filler!, session) then
-      -- Over the app's own strip, where a window's stand over it.
-      high += filler!.barWanted
-      local buttons = TitleBar(filler!, session, Spacer(), bare: true)
-      local wide = Chrome.reach(filler!)
-      if Chrome.turned(filler!) then
-        Table.insert(rows, Positioned(right: 0.0, top: deep, width: wide, height: filler!.barWanted, child: buttons))
-      else
-        Table.insert(rows, Positioned(left: 0.0, top: deep, width: wide, height: filler!.barWanted, child: buttons))
-      end
-    end
     local number = self.number()
     local moving = Motion(child: ZStack(mirrored: false, children: rows), dx: fn() -> float
       if display != session.activeDisplay then
@@ -265,7 +227,7 @@ export class FullReveal extends View
       return FullReveal.eased(display) * seen
     end)
     return VStack(alignment: StackAlignment.Fill) do
-      moving.frame(height: high)
+      moving.frame(height: deep)
       Spacer()
     end
   end
@@ -284,9 +246,7 @@ export class FullReveal extends View
   end
 end
 
--- Under the bar over an app: the bar's glass is made for a wallpaper, and
--- over a video or a white page what is on it could not be read. Nothing
--- pressed on it reaches the app.
+-- Under the bar over an app: nothing pressed on it reaches the app.
 class BarGround extends View
   fn init(key: string? = nil)
     self.super(key)
@@ -302,10 +262,5 @@ class BarGround extends View
 
   fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
     return event.kind == PointerKind.Down and inside
-  end
-
-  fn paint(el: Element, x: float, y: float) -> nil
-    Palette.titleFill(true).withAlpha(0.96).apply()
-    Graphics.rectangle("fill", x, y, el.size.width, el.size.height)
   end
 end
