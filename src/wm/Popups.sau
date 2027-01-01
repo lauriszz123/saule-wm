@@ -1,0 +1,158 @@
+-- The windows of Linux apps that are none of the desktop's: menus, lists
+-- and tooltips, each over the window it belongs to, the pictures apps
+-- draw for their pointer, and their items in the bar (`WindowSaid`). They
+-- have no frame and no place among the windows, and never the keyboard,
+-- which stays with the window they are over. The ui draws them
+-- (`PopupLayer`, `PictureCursor`, `AppStatusItem`).
+
+import shine
+from WindowSaid import WindowSaid
+
+export class Popup
+  id: integer
+  -- The window it is over, and where its top left is from that of the
+  -- app's part there, in the screen's pixels.
+  parent: integer
+  x: integer
+  y: integer
+
+  fn init(id: integer, said: WindowSaid)
+    self.id = id
+    self.parent = said.parent
+    self.x = said.x
+    self.y = said.y
+  end
+end
+
+-- An app's item in the bar.
+export class StatusPicture
+  id: integer
+  key: string
+  name: string
+
+  fn init(id: integer, said: WindowSaid)
+    self.id = id
+    self.key = said.key
+    self.name = said.title
+  end
+end
+
+export class Popups
+  -- The open ones, the last opened last: over the others.
+  open: table<Popup>
+  -- The pictures for the pointer, by id.
+  pictures: table<integer, boolean>
+  -- The items in the bar, the first come first, and how many times one
+  -- came, went or changed its name.
+  status: table<StatusPicture>
+  statusRound: integer = 0
+  -- Goes up with each change of a menu.
+  changes: integer = 0
+  -- The pictures for the pointer and the bar drawn anew since the ui last took them.
+  drawn: table<integer>
+
+  fn init()
+    self.open = {}
+    self.pictures = {}
+    self.status = {}
+    self.drawn = {}
+  end
+
+  -- What happened to window `id`, `title` its new one: whether it is one
+  -- of these. It is taken in here then, and is no window of the desktop's.
+  fn take(kind: WindowEventKind, id: integer, title: string) -> boolean
+    if kind == WindowEventKind.Opened then
+      return self.opened(id, title)
+    end
+    local popup = self.find(id)
+    if popup != nil then
+      self.changes += 1
+      if kind == WindowEventKind.Closed then
+        self.open = Popups.without(self.open, popup!)
+      elseif kind == WindowEventKind.Title then
+        local said = WindowSaid.of(title)
+        if said != nil and said!.kind == "popup" then
+          popup!.x = said!.x
+          popup!.y = said!.y
+        end
+      end
+      return true
+    end
+    local item = self.item(id)
+    if item == nil and self.pictures[id] != true then
+      return false
+    end
+    if kind == WindowEventKind.Frame then
+      Table.insert(self.drawn, id)
+    elseif kind == WindowEventKind.Closed then
+      Table.removeKey(self.pictures, id)
+      if item != nil then
+        local kept: table<StatusPicture> = {}
+        for other in self.status do
+          if other.id != id then
+            Table.insert(kept, other)
+          end
+        end
+        self.status = kept
+        self.statusRound += 1
+      end
+    elseif kind == WindowEventKind.Title and item != nil then
+      local said = WindowSaid.of(title)
+      if said != nil and said!.kind == "status" then
+        item!.name = said!.title
+        self.statusRound += 1
+      end
+    end
+    return true
+  end
+
+  local fn opened(id: integer, title: string) -> boolean
+    local said = WindowSaid.of(title)
+    if said == nil then
+      return false
+    end
+    match said!.kind
+      case "popup" then
+        Table.insert(self.open, Popup(id, said!))
+        self.changes += 1
+        return true
+      case "cursor" then
+        self.pictures[id] = true
+        return true
+      case "status" then
+        Table.insert(self.status, StatusPicture(id, said!))
+        self.statusRound += 1
+        return true
+      case _ then
+        return false
+    end
+  end
+
+  static local fn without(open: table<Popup>, gone: Popup) -> table<Popup>
+    local kept: table<Popup> = {}
+    for popup in open do
+      if popup != gone then
+        Table.insert(kept, popup)
+      end
+    end
+    return kept
+  end
+
+  fn item(id: integer) -> StatusPicture?
+    for item in self.status do
+      if item.id == id then
+        return item
+      end
+    end
+    return nil
+  end
+
+  fn find(id: integer) -> Popup?
+    for popup in self.open do
+      if popup.id == id then
+        return popup
+      end
+    end
+    return nil
+  end
+end

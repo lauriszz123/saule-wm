@@ -51,10 +51,11 @@ describe "A press on the desktop's own buttons" do
   test "the bar's items, its clock and its workspaces" do
     local session = Computer.fresh()
     Computer.window(1, "Files")
+    Computer.desktops(2)
     session.show(2)
     Computer.window(2, "Terminal")
     expect(over("Notification Centre") > 200).toBeTrue()
-    expect(over("Workspace 1") > 200).toBeTrue()
+    expect(over("Desktop 1") > 200).toBeTrue()
   end
 
   test "a day of the month" do
@@ -103,7 +104,7 @@ describe "A press on the desktop's own buttons" do
     session.toggleMission()
     Computer.wait(1.0)
     expect(over("Desktop 1") > 200).toBeTrue()
-    expect(over("+") > 200).toBeTrue()
+    expect(over("Add Desktop") > 200).toBeTrue()
     session.closeMission()
   end
 

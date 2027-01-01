@@ -19,7 +19,7 @@
 
 from uikit import *
 from "wmapi" import Preset, Presets
-from wm import Machine, Session, Setup, System, Zone, Zones
+from wm import Machine, Screens, Session, Setup, System, Zone, Zones
 from LookFade import LookFade
 from Palette import Palette
 from SunLogo import SunLogo
@@ -34,6 +34,12 @@ export class SetupAssistant extends View
   session: Session
 
   static width: float = 440.0
+
+  -- The card's width on the screen there is: a phone is narrower.
+  static fn wide() -> float
+    local w, _h = Screens.size()
+    return Math.min(SetupAssistant.width, (w as float) / Display.scale() - 24.0)
+  end
 
   -- The card's margin at its left and its right, inside `width`.
   static side: float = 24.0
@@ -92,7 +98,7 @@ export class SetupAssistant extends View
       case 5 then
         page = SetupAssistant.done(session)
       case _ then
-        page = SetupAssistant.welcome()
+        page = SetupAssistant.welcome(setup.placed)
     end
 
     local items: table<View> = {}
@@ -102,7 +108,7 @@ export class SetupAssistant extends View
     Table.insert(items, Spacer().frame(height: 10.0))
     Table.insert(items, SetupAssistant.buttons(session))
     Table.insert(items, Spacer().frame(height: 6.0))
-    Table.insert(items, SetupAssistant.dots(setup.page).centered())
+    Table.insert(items, SetupAssistant.dots(setup).centered())
 
     local column = VStack(
       alignment: StackAlignment.Fill,
@@ -134,7 +140,7 @@ export class SetupAssistant extends View
     local nothing = fn()
     end
     local held = GestureArea(
-      child: card.frame(width: SetupAssistant.width),
+      child: card.frame(width: SetupAssistant.wide()),
       onTap: nothing
     )
     -- Centred in what a tablet's keyboard leaves of the screen.
@@ -166,10 +172,14 @@ export class SetupAssistant extends View
     }
   end
 
-  static fn welcome() -> table<View>
+  static fn welcome(placed: boolean) -> table<View>
+    local asked = "a name, a time zone and an appearance."
+    if placed then
+      asked = "a name and an appearance."
+    end
     return SetupAssistant.head(
       "Welcome to Saule Linux",
-      "Set up this " .. System.kind() .. " in a few steps: choose a name, a time zone and an appearance."
+      "Set up this " .. System.kind() .. " in a few steps: choose " .. asked
     )
   end
 
@@ -292,7 +302,7 @@ export class SetupAssistant extends View
   static fn look(session: Session) -> table<View>
     local gap = 8.0
     local count = #Presets.accents
-    local room = SetupAssistant.width - 2.0 * SetupAssistant.side
+    local room = SetupAssistant.wide() - 2.0 * SetupAssistant.side
     local size = 30.0
     if count > 0 then
       size = Math.min(size, (Math.floor((room - gap * ((count - 1) as float)) / (count as float)) as float))
@@ -354,10 +364,11 @@ export class SetupAssistant extends View
 
   static fn done(session: Session) -> table<View>
     local name = Machine.name()
-    return SetupAssistant.head(
-      name .. " Is Ready",
-      "Press Super + Space to open the launcher. The system menu is in the top-left corner."
-    )
+    local first = "Press Super + Space to open the launcher. The system menu is in the top-left corner."
+    if System.touchForm() then
+      first = "Swipe up from the bottom edge to go to the Home Screen."
+    end
+    return SetupAssistant.head(name .. " Is Ready", first)
   end
 
   -- A field to type in: lit round its edge in the accent while it has
@@ -417,11 +428,11 @@ export class SetupAssistant extends View
   end
 
   -- Where in the setup this is: a dot a page, the present one lit.
-  static fn dots(page: integer) -> View
+  static fn dots(setup: Setup) -> View
     local row: table<View> = {}
-    for i = 1, Setup.pages do
+    for page in setup.shown() do
       local colour = Palette.confirmCancel
-      if i == page then
+      if page == setup.page then
         colour = Palette.text
       end
       Table.insert(

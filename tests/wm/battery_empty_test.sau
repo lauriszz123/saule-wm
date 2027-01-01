@@ -1,0 +1,163 @@
+import shine
+from uikit import *
+from wm import EmptyBattery, Nap, SessionEnd, System
+from support.Room import Room
+
+-- A tablet's battery running out: shut down properly at 2 percent, said
+-- beforehand, and not on a word of the battery's that is not so.
+
+local fn ends() -> integer
+  return Room.session!.exitCode
+end
+
+-- On the battery at `percent`, `volts` if it says them.
+local fn at(percent: integer, volts: float = 0.0) -> nil
+  Room.charge(percent, false)
+  local said = ""
+  if volts > 0.0 then
+    said = tostring(Math.floor(volts * 1000000.0)) .. "\n"
+  end
+  Room.write("supply/BAT0/voltage_now", said)
+end
+
+local fn says() -> boolean
+  return Room.session!.rest.empty.counting()
+end
+
+describe "A tablet's battery running out" do
+  before do
+    System.askedForm = "tablet"
+  end
+
+  after do
+    System.askedForm = nil
+    Room.close()
+  end
+
+  test "shuts it down, said 30 seconds before" do
+    Room.open(false, true, false)
+    at(3)
+    Room.wait(60.0)
+    expect(says()).toBeFalse()
+    at(2)
+    Room.wait(15.0)
+    expect(says()).toBeFalse()
+    Room.wait(6.0)
+    expect(says()).toBeTrue()
+    expect(Room.session!.rest.empty.left() > 25).toBeTrue()
+    Room.wait(25.0)
+    expect(ends()).toBe(0)
+    Room.wait(6.0)
+    expect(ends()).toBe(SessionEnd.powerOff)
+  end
+
+  test "lights the screen for it, locked" do
+    local session = Room.open(true, true, false)
+    at(3)
+    Room.wait(302.0)
+    session.darkened()
+    expect(session.screenOff).toBeTrue()
+    at(2)
+    Room.wait(22.0)
+    expect(session.screenOff).toBeFalse()
+    expect(session.locked).toBeTrue()
+    expect(says()).toBeTrue()
+    Room.wait(31.0)
+    expect(ends()).toBe(SessionEnd.powerOff)
+  end
+
+  test "is called off by the charger, and begins anew without it" do
+    Room.open(false, true, false)
+    at(3)
+    Room.wait(1.0)
+    at(2)
+    Room.wait(40.0)
+    expect(says()).toBeTrue()
+    Room.charge(2, true)
+    Room.wait(1.0)
+    expect(says()).toBeFalse()
+    Room.wait(120.0)
+    expect(ends()).toBe(0)
+    at(2)
+    Room.wait(22.0)
+    expect(says()).toBeTrue()
+    expect(Room.session!.rest.empty.left() > 25).toBeTrue()
+  end
+
+  test "is not for one odd reading, nor a gauge that says nothing yet" do
+    Room.open(false, true, false)
+    at(70)
+    Room.wait(1.0)
+    at(0)
+    Room.wait(15.0)
+    at(70)
+    Room.wait(1.0)
+    expect(says()).toBeFalse()
+    Room.write("supply/BAT0/capacity", "")
+    Room.wait(200.0)
+    expect(says()).toBeFalse()
+    -- 0 and nothing that speaks for it, and 1 with a full cell's volts.
+    at(0)
+    Room.wait(200.0)
+    expect(says()).toBeFalse()
+    at(1, 4.1)
+    Room.wait(200.0)
+    expect(says()).toBeFalse()
+    expect(ends()).toBe(0)
+  end
+
+  test "is for one empty from the start, or at 0 with an empty cell's volts" do
+    Room.open(false, true, false)
+    at(1)
+    Room.wait(50.0)
+    expect(says()).toBeFalse()
+    Room.wait(12.0)
+    expect(says()).toBeTrue()
+    Room.close()
+    Room.open(false, true, false)
+    at(0, 6.7)
+    Room.wait(22.0)
+    expect(says()).toBeTrue()
+  end
+
+  test "is not for a controller's battery" do
+    Room.open(false, true, false)
+    Room.write("supply/BAT0/scope", "Device\n")
+    at(1)
+    Room.wait(200.0)
+    expect(says()).toBeFalse()
+  end
+
+  test "waits for no question, nor an app" do
+    local session = Room.open(false, true, false)
+    at(3)
+    Room.wait(1.0)
+    session.confirming = "restart"
+    at(2)
+    Room.wait(52.0)
+    expect(ends()).toBe(SessionEnd.powerOff)
+  end
+
+  test "reads a battery's volts by the cell" do
+    expect(EmptyBattery.cell(-1)).toBe(0.0)
+    expect(EmptyBattery.cell(3400000) < EmptyBattery.low).toBeTrue()
+    expect(EmptyBattery.cell(6800000) < EmptyBattery.low).toBeTrue()
+    expect(EmptyBattery.cell(4200000) > EmptyBattery.high).toBeTrue()
+    expect(EmptyBattery.cell(8400000) > EmptyBattery.high).toBeTrue()
+  end
+end
+
+describe "A laptop's battery running out" do
+  test "has it sleep, as before" do
+    Room.open(false, true, false)
+    at(3)
+    Room.wait(1.0)
+    at(2)
+    Room.wait(2.0)
+    expect(Room.asked("sleep battery")).toBeTrue()
+    Room.wait(100.0)
+    expect(says()).toBeFalse()
+    expect(ends()).toBe(0)
+    Room.close()
+  end
+end

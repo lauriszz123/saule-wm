@@ -20,7 +20,8 @@
 import shine
 from uikit import *
 -- `Client` too: `session.focused` is one, and its fields need the type.
-from wm import Client, Session, System
+from wm import Client, Screens, Session, System
+from BarHere import BarHere
 from Palette import Palette
 from SystemMenuItem import MenuDrag
 from Pinstripes import Pinstripes
@@ -39,11 +40,15 @@ export class StatusBar extends View
   -- A tablet's app in front, which the bar is over (see `body`): not
   -- while the switcher is open, whose cards are over the wallpaper.
   front: Client?
+  -- The display it is the bar of, "" the main one: with several each has
+  -- its own, which shows its own desktops.
+  display: string
 
-  fn init(session: Session, front: Client? = nil, key: string? = nil)
+  fn init(session: Session, front: Client? = nil, display: string? = nil, key: string? = nil)
     self.super(key)
     self.session = session
     self.front = front
+    self.display = display ?? session.activeDisplay
   end
 
   -- It has a tick to run: see `View.ticks`.
@@ -68,14 +73,15 @@ export class StatusBar extends View
     -- than the name does.
     -- Not where the app gave menus of its own: they are there instead.
     local title = ""
-    local focused = session.focused
+    local focused = session.inUse()
     if focused != nil and focused!.title != session.appName(focused!) and #session.menusOf(focused!) == 0 then
       title = focused!.title
     end
 
+    local here = not Screens.several() or self.display == Screens.active
     local row: View = HStack(spacing: 10.0) do
-      StatusBar.sun(session)
-      StatusBar.places(session)
+      StatusBar.sun(session, here)
+      StatusBar.places(session, self.display)
       AppButton(session)
       BarMenus(session)
       -- The title has the room the menus left and no more, cut short
@@ -87,7 +93,10 @@ export class StatusBar extends View
         Spacer()
       end
       StatusItems(session)
-      StatusBar.clock(session)
+      StatusBar.clock(session, here)
+    end
+    if not here then
+      row = row.opacity(BarHere.pale)
     end
     local inset = EdgeInsets.symmetric(horizontal: Palette.padding)
     if session.tablet() then
@@ -210,9 +219,9 @@ export class StatusBar extends View
 
   -- The date and time, which open Notification Centre, lit while it is
   -- open, as a Mac's do.
-  static fn clock(session: Session) -> View
+  static fn clock(session: Session, here: boolean) -> View
     local fill: Color? = nil
-    if session.panel == "notifications" then
+    if here and session.panel == "notifications" then
       fill = Palette.workspace
     end
     local inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: 2.0)
@@ -225,9 +234,9 @@ export class StatusBar extends View
   end
 
   -- The sun, lit while its menu is open, as a Mac lights its apple.
-  static fn sun(session: Session) -> View
+  static fn sun(session: Session, here: boolean) -> View
     local fill: Color? = nil
-    if session.menuOpen then
+    if here and session.menuOpen then
       fill = Palette.workspace
     end
     local logo = SunLogo(Palette.text).frame(width: 18.0, height: 18.0)
@@ -247,7 +256,7 @@ export class StatusBar extends View
     -- With one of the app's menus open, the pointer moved here opens this
     -- one instead.
     local over = fn(on: boolean)
-      if on and session.appMenuOpen then
+      if on and here and session.appMenuOpen then
         session.toggleMenu()
       end
     end
@@ -259,31 +268,42 @@ export class StatusBar extends View
   -- only where there are two or more: one alone needs no number, as a
   -- Mac's bar shows none. Then resize mode's pill. Each opens and closes
   -- as it comes and goes (`BarSlot`).
-  static fn places(session: Session) -> View
+  static fn places(session: Session, display: string) -> View
+    -- All of them where windows float, as they are there until they are
+    -- taken away; tiled, those with windows.
+    local all = session.floats()
+    local row = session.row(display)
+    local seen = session.shownOn(display)
     local used = 0
-    for workspace in session.workspaces do
-      if workspace.number == session.current or not workspace.isEmpty() then
+    for workspace in row do
+      -- An app's that fills the screen has no number.
+      if workspace.filled == 0 and (all or workspace.number == seen or not workspace.isEmpty()) then
         used += 1
       end
     end
     local slots: table<View> = {}
-    local numbers: table<integer> = {}
-    for workspace in session.workspaces do
+    local places: table<integer> = {}
+    for place = 1, #row do
+      local workspace = row[place]
+      if workspace.filled != 0 then
+        continue
+      end
       local number = workspace.number
-      local current = number == session.current
-      local shown = used > 1 and (current or not workspace.isEmpty())
+      local called = session.spaces.called(number)
+      local current = number == seen
+      local shown = used > 1 and (all or current or not workspace.isEmpty())
       local go = fn()
         session.show(number)
       end
-      local face = Pressable(StatusBar.workspace(number, current), onTap: go)
-        .accessibility(role: AccessRole.Button, label: "Workspace " .. tostring(number), selected: current)
+      local face = Pressable(StatusBar.workspace(called, current), onTap: go)
+        .accessibility(role: AccessRole.Button, label: "Desktop " .. tostring(called), selected: current)
       local room = face.padding(insets: EdgeInsets.symmetric(horizontal: StatusBarGap.each))
       Table.insert(slots, BarSlot(room, shown, key: "place" .. tostring(number)))
-      Table.insert(numbers, number)
+      Table.insert(places, place)
     end
-    local row = SpacePills(HStack(spacing: 0.0, sizing: StackSize.Fit, children: slots), session, numbers)
+    local pills = SpacePills(HStack(spacing: 0.0, sizing: StackSize.Fit, children: slots), session, places, display)
     local pill = StatusBar.resizing().padding(insets: EdgeInsets.only(left: 10.0))
-    return HStack(spacing: 0.0, sizing: StackSize.Fit, children: {row, BarSlot(pill, session.resizing, key: "resizing")})
+    return HStack(spacing: 0.0, sizing: StackSize.Fit, children: {pills, BarSlot(pill, session.resizing, key: "resizing")})
   end
 
   -- Resize mode's pill, and how to get out of it.

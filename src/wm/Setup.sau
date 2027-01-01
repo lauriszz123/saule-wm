@@ -4,7 +4,8 @@
 --
 --   1  welcome
 --   2  the computer's name
---   3  its time zone
+--   3  its time zone, unless the installer has asked for it (by the
+--      country or region)
 --   4  how it looks: the accent and the wallpaper
 --   5  done
 --
@@ -31,12 +32,16 @@ export class Setup
 
   -- The time zone chosen: what the system calls it.
   zone: string
+  -- Whether it was chosen as the system was installed: its page is
+  -- passed over.
+  placed: boolean
 
   fn init()
     self.page = Setup.welcome
     self.name = Machine.offeredName()
     self.query = ""
     self.zone = Machine.zone()
+    self.placed = Machine.read("timezone") != ""
   end
 
   -- Whether the page has a field with the keyboard in it: Enter is then
@@ -63,13 +68,30 @@ export class Setup
       return true
     end
     self.page += 1
+    if self.page == Setup.placing and self.placed then
+      self.page += 1
+    end
     return false
   end
 
   fn back() -> nil
     if self.page > 1 then
       self.page -= 1
+      if self.page == Setup.placing and self.placed then
+        self.page -= 1
+      end
     end
+  end
+
+  -- The pages there are here, in order.
+  fn shown() -> table<integer>
+    local pages: table<integer> = {}
+    for page = 1, Setup.pages do
+      if page != Setup.placing or not self.placed then
+        Table.insert(pages, page)
+      end
+    end
+    return pages
   end
 
   -- The computer is in `zone` from now: init is told, and the clock

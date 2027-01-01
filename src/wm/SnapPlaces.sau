@@ -6,7 +6,7 @@
 --   "topleft"  "topright"  "bottomleft"  "bottomright"
 
 import shine
-from uikit import *
+from uikit import Rect
 from Client import Client
 
 export class SnapPlaces

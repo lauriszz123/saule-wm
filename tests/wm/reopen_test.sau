@@ -1,0 +1,493 @@
+import shine
+from wm import Client, Launcher, Node, Program, OpenWindows, Reopen, Showing, Split, Workspace
+
+-- The windows open as the session ends, opened again at the next login.
+
+class Room
+  spaces: table<Workspace>
+  clients: table<Client> = {}
+  apps: table<integer, Program> = {}
+  tiles: boolean = false
+
+  fn init()
+    self.spaces = {Workspace(1), Workspace(2), Workspace(3), Workspace(4)}
+  end
+
+  -- A window of the app at `path`, open.
+  fn window(id: integer, path: string, title: string, number: integer = 1, arguments: table<string> = {}) -> Client
+    local client = Client(id, title, number, 600.0, 400.0, true)
+    client.pid = id * 10
+    client.floating = not self.tiles
+    client.byMode = client.floating
+    Table.insert(self.clients, client)
+    self.apps[id] = Program(path).with(arguments)
+    self.spaces[number]!.add(client, Split.Horizontal)
+    return client
+  end
+
+  fn at(client: Client, x: float, y: float, w: float, h: float) -> Client
+    client.x = x
+    client.y = y
+    client.width = w
+    client.height = h
+    client.placed = true
+    return client
+  end
+
+  fn said(reopen: Reopen, front: Client?, width: float = 1280.0, height: float = 800.0) -> string
+    return reopen.said(self.spaces, self.clients, 1, front, width, height, fn(client: Client) -> Program?
+      return self.apps[client.id]
+    end)
+  end
+
+  -- A window that has just opened, of the app at `path`.
+  fn comes(reopen: Reopen, id: integer, path: string, width: float = 1280.0, height: float = 800.0, arguments: table<string> = {}) -> Client
+    local client = Client(id, "New", 1, 640.0, 480.0, true)
+    client.pid = id * 10
+    if not reopen.arrived(client, Program(path).with(arguments), self.spaces, self.tiles, width, height) then
+      client.floating = not self.tiles
+      self.spaces[1]!.add(client, Split.Horizontal)
+    end
+    Table.insert(self.clients, client)
+    return client
+  end
+
+  fn order(number: integer = 1) -> table<integer>
+    local ids: table<integer> = {}
+    for client in self.spaces[number]!.clients() do
+      Table.insert(ids, client.id)
+    end
+    return ids
+  end
+end
+
+-- What was asked of init since last looked: programs and their arguments.
+class Asked
+  static folder: string = ""
+
+  static fn all() -> table<string>
+    local out: table<string> = {}
+    local names = Os.list(Asked.folder .. "/requests")
+    Table.sort(names, fn(a: string, b: string) -> boolean
+      return a < b
+    end)
+    for name in names do
+      local path = Asked.folder .. "/requests/" .. name
+      local file = Io.open(path, IoMode.Read)!
+      local parts = String.split(String.trim(file.read("a") ?? ""), "\t")
+      file.close()
+      Os.remove(path)
+      local kept: table<string> = {}
+      for i = 1, #parts do
+        if parts[1] == "launch" and (i == 3 or String.starts(parts[i]!, "a:")) or (parts[1] == "linux-app" and i > 1) then
+          local bits = String.split(parts[i]!, "/")
+          Table.insert(kept, bits[#bits]!)
+        end
+      end
+      Table.insert(out, String.join(" ", kept))
+    end
+    return out
+  end
+end
+
+describe "Windows opened again" do
+  local folder = ""
+  local files = ""
+  local notes = ""
+  local gone = ""
+  local terminal = ""
+
+  before do
+    Fake.clock(1765700000)
+    folder = Os.tmpname()
+    Os.remove(folder)
+    Os.mkdir(folder .. "/requests", true)
+    Asked.folder = folder
+    Launcher.asking = folder
+    files = folder .. "/files"
+    terminal = folder .. "/terminal"
+    notes = folder .. "/notes.txt"
+    gone = folder .. "/gone"
+    for path in {files, terminal, notes} do
+      Io.open(path, IoMode.Write)!.close()
+    end
+  end
+
+  after do
+    Launcher.asking = nil
+    Asked.all()
+    for path in {files, terminal, notes, folder .. "/requests", folder} do
+      Os.remove(path)
+    end
+  end
+
+  test "one that filled the screen is of the desktop it came from, and said to have filled it" do
+    local room = Room()
+    local own = Workspace(9)
+    own.filled = 2
+    own.origin = 3
+    Table.insert(room.spaces, own)
+    room.window(1, files, "Documents", 3)
+    local film = room.window(2, Program.linuxPrefix .. "mpv", "Film", 1)
+    film.asked = true
+    room.spaces[1]!.remove(film)
+    film.workspace = 9
+    film.fullscreen = true
+    film.said = "mpv\tmpv"
+    own.add(film, Split.Horizontal)
+    local text = room.said(Reopen(), film)
+    expect(String.contains(text, "\t9\t")).toBeFalse()
+    expect(String.contains(text, "front")).toBeTrue()
+    expect(String.contains(text, "full")).toBeTrue()
+    local later = Reopen()
+    later.take(text)
+    local wanted = 0
+    for window in later.windows do
+      if window.has("full") then
+        wanted = window.workspace
+      end
+    end
+    expect(wanted).toBe(3)
+  end
+
+  test "one of Saule's fills the screen again where it was made to, not where its video did" do
+    for hand in {true, false} do
+      local room = Room()
+      local own = Workspace(9)
+      own.filled = 2
+      own.origin = 1
+      Table.insert(room.spaces, own)
+      local window = room.window(2, files, "Documents")
+      room.spaces[1]!.remove(window)
+      window.workspace = 9
+      window.fullscreen = true
+      window.filledByHand = hand
+      window.filledByApp = true
+      own.add(window, Split.Horizontal)
+      expect(String.contains(room.said(Reopen(), window), "full")).toBe(hand)
+    end
+  end
+
+  test "stand where they stood, in their order, the one in front first to come" do
+    local room = Room()
+    room.at(room.window(1, files, "Documents"), 100.0, 60.0, 700.0, 500.0)
+    local two = room.at(room.window(2, terminal, "ada"), 40.0, 90.0, 500.0, 300.0)
+    local three = room.at(room.window(3, files, "Pictures", 2), 10.0, 20.0, 800.0, 600.0)
+    three.zoomed = true
+    room.spaces[1]!.raise(two)
+    local text = room.said(Reopen(), two)
+
+    local later = Reopen()
+    later.take(text)
+    expect(later.begin({}, false)).toBeTrue()
+    later.step()
+    expect(Asked.all()).toEqual({})
+    Fake.advance(1.0)
+    later.step()
+    expect(Asked.all()).toEqual({"terminal"})
+    local now = Room()
+    local front = now.comes(later, 11, terminal)
+    later.step()
+    later.step()
+    expect(Asked.all()).toEqual({"files", "files"})
+    local below = now.comes(later, 12, files)
+    local other = now.comes(later, 13, files)
+    expect({front.x, front.y, front.width, front.height}).toEqual({40.0, 90.0, 500.0, 300.0})
+    expect({below.x, below.y, below.width, below.height}).toEqual({100.0, 60.0, 700.0, 500.0})
+    expect(now.order()).toEqual({12, 11})
+    expect(now.spaces[1]!.focused == front).toBeTrue()
+    expect(other.workspace).toBe(2)
+    expect(other.zoomed).toBeTrue()
+    expect(now.order(2)).toEqual({13})
+    later.step()
+    Fake.advance(3.0)
+    later.step()
+    expect(later.busy()).toBeFalse()
+  end
+
+  test "minimised, snapped and kept on top are so again" do
+    local room = Room()
+    local one = room.at(room.window(1, files, "Files"), 10.0, 10.0, 500.0, 400.0)
+    one.snapped = "left"
+    one.onTop = true
+    local two = room.at(room.window(2, terminal, "Terminal"), 20.0, 20.0, 500.0, 400.0)
+    room.spaces[1]!.remove(two)
+    two.minimised = true
+    local later = Reopen()
+    later.take(room.said(Reopen(), one))
+    later.begin({}, false)
+    local now = Room()
+    local a = now.comes(later, 11, terminal)
+    local b = now.comes(later, 12, files)
+    expect(a.minimised).toBeTrue()
+    expect(now.order()).toEqual({12})
+    expect(b.snapped).toBe("left")
+    expect(b.onTop).toBeTrue()
+  end
+
+  test "tiled, the tiles are as they were whichever comes first" do
+    local room = Room()
+    room.tiles = true
+    local one = room.window(1, files, "Files")
+    local two = room.window(2, terminal, "Terminal")
+    local box = Node.container(Split.Vertical)
+    box.weight = 150
+    local leaf = Node.window(room.window(3, notes, "Notes"))
+    local root = Node.container(Split.Horizontal)
+    root.insert(Node.window(one))
+    box.insert(Node.window(two))
+    leaf.weight = 60
+    box.insert(leaf)
+    root.insert(box)
+    room.spaces[1]!.root = root
+    local numbers: table<integer, integer> = {}
+    for i = 1, 3 do
+      numbers[i] = i
+    end
+    local was = OpenWindows.written(root, numbers)
+    expect(was).toBe("h 100 2 w 100 1 v 150 2 w 100 2 w 60 3")
+
+    local later = Reopen()
+    later.take(room.said(Reopen(), two))
+    later.begin({}, false)
+    local now = Room()
+    now.tiles = true
+    now.comes(later, 3, notes)
+    now.comes(later, 1, files)
+    expect(now.order()).toEqual({1, 3})
+    now.comes(later, 2, terminal)
+    expect(OpenWindows.written(now.spaces[1]!.root!, numbers)).toBe(was)
+    expect(now.spaces[1]!.focused!.id).toBe(2)
+  end
+
+  test "a file still shown is opened again, one since left or deleted is not" do
+    local room = Room()
+    room.window(1, files, "notes.txt — Edited", 1, {notes})
+    room.window(2, terminal, "somewhere else", 1, {folder})
+    local later = Reopen()
+    later.take(room.said(Reopen(), nil))
+    later.begin({}, false)
+    Fake.advance(1.0)
+    later.step()
+    Fake.advance(4.0)
+    later.step()
+    expect(Asked.all()).toEqual({"terminal", "files notes.txt"})
+  end
+
+  test "an app that says what it has open is opened with that, less what is gone" do
+    local showing = Showing()
+    local room = Room()
+    local window = room.window(1, files, "Nothing of it", 1, {notes})
+    showing.say(10, {"--text=2", notes, folder .. "/left.txt", "--shown=2"}, true)
+    room.apps[1] = showing.of(room.apps[1]!, 10)
+    local reopen = Reopen()
+    reopen.take(room.said(Reopen(), window))
+    reopen.begin({}, false)
+    Fake.advance(1.0)
+    reopen.step()
+    expect(Asked.all()).toEqual({"files a:--text=2 notes.txt a:--shown=2"})
+    -- Another process called the same says nothing.
+    showing.forget(10)
+    expect(showing.kept(10)).toBeFalse()
+    expect(showing.of(Program(files), 10).tells).toBeFalse()
+  end
+
+  test "two of an app are each where that file was" do
+    local room = Room()
+    room.at(room.window(1, files, "notes.txt", 1, {notes}), 10.0, 10.0, 500.0, 400.0)
+    room.at(room.window(2, files, "terminal", 1, {terminal}), 200.0, 100.0, 500.0, 400.0)
+    local later = Reopen()
+    later.take(room.said(Reopen(), nil))
+    later.begin({}, false)
+    local now = Room()
+    expect(now.comes(later, 11, files, arguments: {terminal}).x).toBe(200.0)
+    expect(now.comes(later, 12, files, arguments: {notes}).x).toBe(10.0)
+  end
+
+  test "an app that is gone or ends is passed over, and nothing said" do
+    local room = Room()
+    room.window(1, files, "Files")
+    room.window(2, gone, "Gone")
+    room.window(3, terminal, "Terminal")
+    local later = Reopen()
+    later.take(room.said(Reopen(), nil))
+    later.begin({}, false)
+    Fake.advance(1.0)
+    later.step()
+    expect(later.failed("Terminal")).toBeTrue()
+    expect(later.failed("Terminal")).toBeFalse()
+    later.step()
+    later.step()
+    expect(Asked.all()).toEqual({"terminal", "files"})
+    local now = Room()
+    now.comes(later, 11, files)
+    later.step()
+    Fake.advance(3.0)
+    later.step()
+    expect(later.busy()).toBeFalse()
+  end
+
+  test "apps opened at login come after them, none twice" do
+    local room = Room()
+    room.window(1, files, "Files")
+    local later = Reopen()
+    later.take(room.said(Reopen(), nil))
+    later.begin({Program(terminal), Program(files)}, false)
+    for _ = 1, 4 do
+      Fake.advance(4.0)
+      later.step()
+    end
+    expect(Asked.all()).toEqual({"files", "terminal"})
+  end
+
+  test "the keyboard is not taken from a window opened meanwhile" do
+    local room = Room()
+    room.window(1, files, "Files")
+    local two = room.window(2, terminal, "Terminal")
+    local later = Reopen()
+    later.take(room.said(Reopen(), two))
+    later.begin({}, false)
+    local now = Room()
+    local mine = now.comes(later, 20, notes)
+    now.comes(later, 11, terminal)
+    now.comes(later, 12, files)
+    expect(now.spaces[1]!.focused == mine).toBeTrue()
+    expect(now.order()).toEqual({12, 11, 20})
+  end
+
+  -- An editor asks first whether to bring back what was not saved, in a
+  -- window of no other's.
+  test "a question an app begins with does not take its window's place" do
+    local room = Room()
+    room.at(room.window(1, notes, "Notes"), 15.0, 146.0, 600.0, 400.0)
+    local later = Reopen()
+    later.take(room.said(Reopen(), nil))
+    later.begin({}, false)
+    local now = Room()
+    local question = Client(11, "Notes", 1, 320.0, 150.0, false)
+    expect(later.arrived(question, Program(notes), now.spaces, false, 1280.0, 800.0)).toBeFalse()
+    local window = now.comes(later, 12, notes)
+    expect(window.x).toBe(15.0)
+    expect(window.y).toBe(146.0)
+  end
+
+  test "nor does a window that is gone again at once" do
+    local room = Room()
+    room.at(room.window(1, notes, "Notes"), 15.0, 146.0, 600.0, 400.0)
+    local later = Reopen()
+    later.take(room.said(Reopen(), nil))
+    later.begin({}, false)
+    Fake.advance(1.0)
+    later.step()
+    local now = Room()
+    local flash = now.comes(later, 11, notes)
+    Fake.advance(0.1)
+    later.step()
+    later.gone(flash)
+    for _ = 1, 5 do
+      Fake.advance(3.0)
+      later.step()
+    end
+    expect(later.busy()).toBeTrue()
+    local window = now.comes(later, 12, notes)
+    expect(window.x).toBe(15.0)
+    Fake.advance(3.0)
+    later.step()
+    expect(later.busy()).toBeFalse()
+  end
+
+  test "a window of a fixed size is known again" do
+    local room = Room()
+    local one = room.at(room.window(1, notes, "Notes"), 15.0, 146.0, 320.0, 150.0)
+    one.resizable = false
+    local later = Reopen()
+    later.take(room.said(Reopen(), nil))
+    later.begin({}, false)
+    local same = Client(11, "Notes", 1, 320.0, 150.0, false)
+    expect(later.arrived(same, Program(notes), Room().spaces, false, 1280.0, 800.0)).toBeTrue()
+    expect(same.x).toBe(15.0)
+  end
+
+  test "one asked for while it is on its way is opened once, in front" do
+    local room = Room()
+    room.window(1, files, "Files")
+    local two = room.window(2, terminal, "Terminal")
+    local later = Reopen()
+    later.take(room.said(Reopen(), two))
+    later.begin({}, false)
+    expect(later.hasten("Files")).toBeTrue()
+    expect(later.hasten("Files")).toBeTrue()
+    expect(later.hasten("Notes")).toBeFalse()
+    expect(Asked.all()).toEqual({"files"})
+    local now = Room()
+    now.comes(later, 11, terminal)
+    local asked = now.comes(later, 12, files)
+    expect(now.spaces[1]!.focused == asked).toBeTrue()
+  end
+
+  test "a Linux app is asked for as often as it was, its own windows placed as they come" do
+    local room = Room()
+    Launcher.linuxApps(true)
+    Asked.all()
+    for id = 1, 3 do
+      local client = room.at(room.window(id, "linux:foot", "foot"), 10.0 * (id as float), 0.0, 400.0, 300.0)
+      client.pid = 500
+      client.asked = id != 2
+    end
+    local later = Reopen()
+    later.take(room.said(Reopen(), nil))
+    later.begin({}, false)
+    Fake.advance(1.0)
+    later.step()
+    expect(Asked.all()).toEqual({"foot", "foot"})
+    Launcher.linuxApps(false)
+    Asked.all()
+  end
+
+  test "on a smaller screen all of each is on it" do
+    local room = Room()
+    room.at(room.window(1, files, "Files"), 900.0, 500.0, 600.0, 400.0)
+    local later = Reopen()
+    later.take(room.said(Reopen(), nil, 1920.0, 1080.0))
+    later.begin({}, false)
+    local client = Room().comes(later, 11, files, 1280.0, 800.0)
+    expect({client.x, client.y}).toEqual({680.0, 220.0})
+  end
+
+  test "goes back to its desktop by the desktop's number, wherever that stands in the row, or to the first" do
+    local room = Room()
+    room.window(1, files, "Documents", 3)
+    room.window(2, terminal, "~", 4)
+    local reopen = Reopen()
+    reopen.ticked = true
+    reopen.wanted = true
+    local text = room.said(reopen, nil)
+    -- Three was dragged to the front, and four removed.
+    local later = Room()
+    later.spaces = {Workspace(3), Workspace(1), Workspace(7)}
+    local again = Reopen()
+    again.take(text)
+    expect(again.begin({}, false)).toBeTrue()
+    expect(later.comes(again, 11, files).workspace).toBe(3)
+    expect(later.comes(again, 12, terminal).workspace).toBe(3)
+    expect(#later.spaces[1]!.clients()).toBe(2)
+  end
+
+  test "with the box cleared, nothing is kept and nothing opened; a tablet's neither" do
+    local room = Room()
+    room.window(1, files, "Files")
+    local reopen = Reopen()
+    local text = room.said(reopen, nil)
+    local later = Reopen()
+    later.take(text)
+    expect(later.begin({}, true)).toBeFalse()
+    expect(later.busy()).toBeFalse()
+    reopen.wanted = false
+    text = room.said(reopen, nil)
+    expect(String.contains(text, "window\t")).toBeFalse()
+    later = Reopen()
+    later.take(text)
+    expect(later.ticked).toBeFalse()
+    expect(later.begin({}, false)).toBeFalse()
+  end
+end

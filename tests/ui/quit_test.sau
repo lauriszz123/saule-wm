@@ -1,0 +1,93 @@
+import shine
+from uikit import *
+from wm import Client, KeyStroke, Quitting, Session
+from ui.Desktop import Desktop
+from support.Computer import Computer
+
+-- Command+Q quits the app in front, all its windows with it, windows
+-- floating or tiled; no other app's.
+describe "Command+Q" do
+  local closed: table<integer> = {}
+  local pressed: table<string> = {}
+  local close = Quitting.close
+  local press = Quitting.press
+
+  before do
+    closed = {}
+    pressed = {}
+    Quitting.close = fn(id: integer) -> nil
+      Table.insert(closed, id)
+    end
+    Quitting.press = fn(id: integer, strokes: table<KeyStroke>) -> nil
+      for stroke in strokes do
+        if stroke.down then
+          Table.insert(pressed, "${id} ${stroke.key}")
+        end
+      end
+    end
+  end
+
+  after do
+    Quitting.close = close
+    Quitting.press = press
+    Computer.done()
+  end
+
+  -- A window of process `pid`; of a Linux app where `said` names one.
+  local open = fn(session: Session, id: integer, pid: integer, said: string) -> Client
+    local client = Client(id, "Window ${id}", session.current, 400.0, 300.0, true)
+    client.pid = pid
+    client.said = said
+    Table.insert(session.clients, client)
+    session.workspace().add(client, session.split)
+    session.focus(client)
+    return client
+  end
+
+  local quit = fn(session: Session) -> boolean
+    return Desktop.shortcut(session, KeyEvent(KeyEventKind.Down, key: "q", meta: true))
+  end
+
+  for windowed in {true, false} do
+    local mode = "tiled"
+    if windowed then
+      mode = "windowed"
+    end
+
+    test "asks every window of a Saule app to close, ${mode}" do
+      local session = Computer.fresh(windowed: windowed)
+      open(session, 1, 80, "")
+      open(session, 2, 70, "")
+      open(session, 3, 70, "")
+      expect(quit(session)).toBeTrue()
+      expect(Table.concat(closed, " ")).toBe("2 3")
+      expect(#pressed).toBe(0)
+    end
+
+    test "tells a Linux app once, and it alone, ${mode}" do
+      local session = Computer.fresh(windowed: windowed)
+      open(session, 1, 90, "kate\tKate")
+      open(session, 2, 90, "chat\tChat")
+      open(session, 3, 90, "chat\tChat")
+      expect(quit(session)).toBeTrue()
+      expect(#closed).toBe(0)
+      expect(Table.concat(pressed, ", ")).toBe("2 lgui, 2 q")
+    end
+  end
+
+  test "does nothing with no window in front" do
+    local session = Computer.fresh()
+    expect(quit(session)).toBeTrue()
+    expect(#closed + #pressed).toBe(0)
+  end
+
+  test "is what the Dock's Quit and the app switcher's do too" do
+    local session = Computer.fresh()
+    local chat = open(session, 2, 90, "chat\tChat")
+    session.quitApp("Chat")
+    expect(Table.concat(pressed, ", ")).toBe("2 lgui, 2 q")
+    session.quitGroup({chat})
+    expect(#pressed).toBe(4)
+    expect(#closed).toBe(0)
+  end
+end

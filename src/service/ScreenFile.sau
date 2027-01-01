@@ -1,0 +1,50 @@
+-- What was chosen for the displays (`Screens.choices`), kept in a file:
+-- `~/.config/saule/displays`. Written when it changes, and read once, as
+-- the window manager starts. With one display that nothing was chosen for
+-- there is no such file.
+
+from wm import KeptFile, Screens, ScreenChoices, Session
+from Storage import Storage
+
+export class ScreenFile
+  static fn path() -> string
+    return Storage.settingsFolder() .. "/displays"
+  end
+
+  static fn start(session: Session) -> nil
+    Screens.choices = ScreenChoices.read(ScreenFile.read())
+    Screens.keep = ScreenFile.save
+    local first = true
+    Table.insert(session.chores, fn()
+      -- Desktops kept from a session with another display have to be
+      -- somewhere at the start too.
+      local changed = Screens.follow()
+      if first then
+        first = false
+        for workspace in session.workspaces do
+          changed = changed or workspace.display != "" or workspace.home != ""
+        end
+      end
+      if changed then
+        session.displaysChanged()
+      end
+    end)
+  end
+
+  static fn read() -> string
+    local file = Io.open(ScreenFile.path(), IoMode.Read)
+    if file == nil then
+      return ""
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    return text
+  end
+
+  -- Written beside and renamed over, so a power cut mid-write leaves the
+  -- old file whole.
+  static fn save(choices: ScreenChoices) -> nil
+    Os.mkdir(Storage.settingsFolder(), true)
+    KeptFile.write(ScreenFile.path(), choices.text())
+  end
+end

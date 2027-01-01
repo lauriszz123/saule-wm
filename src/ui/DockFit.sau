@@ -1,0 +1,132 @@
+-- How large the Dock's icons are, and how far apart, for all of them to
+-- fit across the screen: as Settings has them while there is room, the
+-- Dock growing with each app opened; then smaller, and at last closer
+-- together, down to what a pointer still hits.
+--
+-- On a computer they ease from one size to the next (`DockRoom` takes the
+-- steps, `DockSlot` lays out and draws by them), along with the slot that
+-- opens or closes: built once, at the new size.
+
+import shine
+from uikit import *
+from FrameStep import FrameStep
+
+export class DockFit
+  -- The room between two icons, and the least of it.
+  static const usual: float = 8.0
+  static const close: float = 4.0
+  -- The size they shrink to before they move closer, which is also the
+  -- least for a finger; and the least for a pointer.
+  static const small: float = 28.0
+  static const least: float = 24.0
+  -- Of those open and not kept in it, a tablet's or phone's Dock shows as
+  -- many as an iPad's: the ones used last.
+  static const recent: integer = 3
+
+  static time: float = Durations.fast
+
+  -- As they are being laid out now, and were and will be: `k` is how
+  -- much larger they are drawn than built, 1 at rest.
+  static gap: float = 8.0
+  static k: float = 1.0
+  static local to: float = 0.0
+  static local toGap: float = 8.0
+  static local fromK: float = 1.0
+  static local fromGap: float = 8.0
+  static local p: float = 1.0
+
+  -- How much of a screen `width` wide `count` icons and the rooms between
+  -- them have: without 16 points of screen and the Dock's inset (12) at
+  -- each side, and the line after the kept ones with its room (17).
+  static local fn room(width: float, line: boolean) -> float
+    local left = width - 32.0 - 24.0
+    if line then
+      left -= 17.0
+    end
+    return left
+  end
+
+  -- How many of the open apps not kept in it there is room for, beside
+  -- the `kept`.
+  static fn most(width: float, kept: integer, tablet: boolean) -> integer
+    if tablet then
+      return DockFit.recent
+    end
+    if width <= 0.0 then
+      return 1000
+    end
+    local all = Math.floor((DockFit.room(width, kept > 0) + DockFit.close) / (DockFit.least + DockFit.close))
+    return Math.max(all - kept, 1)
+  end
+
+  -- The size of `count` icons `icon` large where there is room for it,
+  -- and the room between them.
+  static fn of(width: float, count: integer, line: boolean, icon: float, tablet: boolean) -> (float, float)
+    if width <= 0.0 or count == 0 then
+      return icon, DockFit.usual
+    end
+    local room = DockFit.room(width, line)
+    local n = count as float
+    local size = (room - (n - 1.0) * DockFit.usual) / n
+    if tablet or size >= DockFit.small or count == 1 then
+      return Math.clamp(size, Math.min(DockFit.small, icon), icon), DockFit.usual
+    end
+    local gap = Math.clamp((room - n * DockFit.small) / (n - 1.0), DockFit.close, DockFit.usual)
+    size = (room - (n - 1.0) * gap) / n
+    return Math.clamp(size, DockFit.least, Math.min(DockFit.small, icon)), gap
+  end
+
+  -- The Dock is being built with icons `size` large, `gap` apart: from
+  -- what they are on the screen, where it eases.
+  static fn set(size: float, gap: float, eases: boolean) -> nil
+    if size == DockFit.to and gap == DockFit.toGap then
+      return
+    end
+    local now = DockFit.to * DockFit.k
+    DockFit.to = size
+    DockFit.toGap = gap
+    if not eases or now <= 0.0 or MotionPrefs.reduced then
+      DockFit.k = 1.0
+      DockFit.gap = gap
+      DockFit.p = 1.0
+      return
+    end
+    DockFit.k = now / size
+    DockFit.fromK = DockFit.k
+    DockFit.fromGap = DockFit.gap
+    DockFit.p = 0.0
+  end
+
+  -- An icon's size as it is drawn now.
+  static fn size() -> float
+    return DockFit.to * DockFit.k
+  end
+
+  static fn moving() -> boolean
+    return DockFit.p < 1.0
+  end
+
+  -- One frame on.
+  static fn step(dt: float) -> nil
+    if not DockFit.moving() then
+      return
+    end
+    DockFit.p = Math.min(1.0, DockFit.p + FrameStep.of(dt) / MotionPrefs.time(DockFit.time))
+    if MotionPrefs.reduced then
+      DockFit.p = 1.0
+    end
+    local s = DockFit.eased(DockFit.p)
+    DockFit.k = DockFit.fromK + (1.0 - DockFit.fromK) * s
+    DockFit.gap = DockFit.fromGap + (DockFit.toGap - DockFit.fromGap) * s
+  end
+
+  -- Slow, fast and slow again: a slot opens and closes by the same.
+  static fn eased(p: float) -> float
+    local s = Math.clamp(p, 0.0, 1.0)
+    if s < 0.5 then
+      return 4.0 * s * s * s
+    end
+    local f = 2.0 - 2.0 * s
+    return 1.0 - f * f * f / 2.0
+  end
+end

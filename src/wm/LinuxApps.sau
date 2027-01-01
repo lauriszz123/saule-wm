@@ -1,0 +1,78 @@
+-- The Linux apps there are, whichever way they were installed, as the
+-- Wayland bridge lists them (`Search.linuxList`): a line each, the desktop
+-- entry, the app's name, its icon and `system` where it came with the
+-- system (mpv), tabs between. Apps with a window of their own: the bridge
+-- leaves out what an entry says is not to be shown.
+--
+-- The bridge writes it a while after the screen is there, so the last one
+-- is kept: a home screen had its icons move to make room for them after
+-- every start.
+
+from KeptFile import KeptFile
+from Program import Program
+from Search import Search
+from System import System
+
+export class LinuxApps
+  static local stampAt: float = -1000.0
+  static local stampOf: string = ""
+  static local stamped: string = ""
+  static local read: string = "-"
+  static local found: table<Program> = {}
+
+  -- Another text each time the list is written. Looked at once a second,
+  -- as the system's own files are.
+  static fn stamp() -> string
+    local now = Os.clock()
+    local past = now - LinuxApps.stampAt
+    if past >= 0.0 and past < 1.0 and LinuxApps.stampOf == Search.linuxList then
+      return LinuxApps.stamped
+    end
+    LinuxApps.stampAt = now
+    LinuxApps.stampOf = Search.linuxList
+    local info = Os.fsInfo(Search.linuxList)
+    LinuxApps.stamped = ""
+    if info != nil then
+      LinuxApps.stamped = "${Search.linuxList} ${info!.modifiedAt} ${info!.size}"
+    end
+    return LinuxApps.stamped
+  end
+
+  static local fn folder() -> string
+    return (Os.getenv("XDG_CONFIG_HOME") ?? ((Os.getenv("HOME") ?? "") .. "/.config")) .. "/saule"
+  end
+
+  static fn kept() -> string
+    return LinuxApps.folder() .. "/linux-apps"
+  end
+
+  -- What the bridge says, or said before this start until it has.
+  static local fn text(stamp: string) -> string
+    local before = System.read(LinuxApps.kept())
+    if stamp == "" then
+      return before
+    end
+    local now = System.read(Search.linuxList)
+    if now != before then
+      Os.mkdir(LinuxApps.folder(), true)
+      KeptFile.write(LinuxApps.kept(), now)
+    end
+    return now
+  end
+
+  -- Those somebody installed, as programs.
+  static fn installed() -> table<Program>
+    local stamp = LinuxApps.stamp()
+    if stamp != LinuxApps.read then
+      LinuxApps.read = stamp
+      LinuxApps.found = {}
+      for line in String.split(LinuxApps.text(stamp), "\n") do
+        local parts = String.split(line, "\t")
+        if #parts >= 2 and parts[1] != "" and parts[2] != "" and parts[4] != "system" then
+          Table.insert(LinuxApps.found, Program.linux(parts[1]!, parts[2]!))
+        end
+      end
+    end
+    return LinuxApps.found
+  end
+end

@@ -1,0 +1,98 @@
+-- Files being carried over an app's window (`WmApp.onDrag`), as the
+-- window manager last said: what they are, where the pointer is in the
+-- window, in points, and what the keys held ask for.
+
+export class Carried
+  paths: table<string>
+  x: float
+  y: float
+  -- "copy" (Option held), "move" (Command held), or "" for what the app
+  -- does by itself.
+  wish: string
+
+  -- Whether what is dragged now came from this app (`WmApp.drag`).
+  static own: boolean = false
+
+  fn init(paths: table<string>, x: float, y: float, wish: string = "")
+    self.paths = paths
+    self.x = x
+    self.y = y
+    self.wish = wish
+  end
+end
+
+-- An app that takes files, place by place (`WmApp.onDrag`).
+export interface CarryTarget
+  -- What letting go of them where they are would do: "copy", "move" or
+  -- "link", or "" where they are not taken.
+  fn over(files: Carried) -> string
+
+  -- They are no longer over the window, or are carried no more.
+  fn left()
+
+  -- They were let go there. What became of them, as `over` says it.
+  fn dropped(files: Carried) -> string
+
+  -- Whether the app shows the place they would land itself: without,
+  -- the window manager rings the whole window.
+  fn marks() -> boolean
+end
+
+-- An app that takes files the same way all over its window: `takes` says
+-- of each whether it is one the app can use (a folder's path ends in
+-- "/"), `take` is given those that are, and where they were let go.
+--
+--   WmApp.onDrag(TakesFiles(fn(path: string) -> boolean
+--     return not TakesFiles.folder(path)
+--   end, fn(files: Carried) ... end))
+export class TakesFiles implements CarryTarget
+  takes: fn(string) -> boolean
+  take: fn(Carried) -> nil
+
+  fn init(takes: fn(string) -> boolean, take: fn(Carried) -> nil)
+    self.takes = takes
+    self.take = take
+  end
+
+  static fn folder(path: string) -> boolean
+    return String.ends(path, "/")
+  end
+
+  local fn usable(files: Carried) -> table<string>
+    local out: table<string> = {}
+    -- What it has open, dragged by its title over its own window, is there.
+    if Carried.own then
+      return out
+    end
+    for path in files.paths do
+      if self.takes(path) then
+        Table.insert(out, path)
+      end
+    end
+    return out
+  end
+
+  fn over(files: Carried) -> string
+    if #self.usable(files) == 0 then
+      return ""
+    end
+    return "copy"
+  end
+
+  fn left()
+    return
+  end
+
+  fn dropped(files: Carried) -> string
+    local paths = self.usable(files)
+    if #paths == 0 then
+      return ""
+    end
+    self.take(Carried(paths, files.x, files.y, files.wish))
+    return "copy"
+  end
+
+  fn marks() -> boolean
+    return false
+  end
+end

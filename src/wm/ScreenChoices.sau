@@ -1,0 +1,197 @@
+-- What was chosen for each display, and for displays used together: how
+-- they are arranged, which is the main one, whether they mirror. As a Mac
+-- does, each set of displays has its own: a laptop at the desk and the same
+-- one at a projector are two.
+--
+-- Kept as text, a line each (`service.ScreenFile` has the file):
+--
+--   display  ID  WxH  RATE  SCALE          a mode and a scale chosen for it
+--   set      ID ID…  mirror|extend  MAIN  ID X Y …
+--
+-- with a tab between the parts. "-" stands where nothing was chosen.
+
+import shine
+from uikit import *
+from ScreenLayout import Monitor, ScreenLayout
+
+-- One display's.
+export class ScreenChoice
+  width: integer = 0
+  height: integer = 0
+  rate: float = 0.0
+  -- 0: what suits it.
+  scale: float = 0.0
+end
+
+-- One set's.
+export class ScreenSet
+  mirrored: boolean = false
+  main: string = ""
+  -- Where each was put, in points from the main one; none yet for one
+  -- that never was.
+  places: table<string, Offset> = {}
+end
+
+export class ScreenChoices
+  displays: table<string, ScreenChoice> = {}
+  sets: table<string, ScreenSet> = {}
+
+  -- A set's name: its displays', in an order of their own.
+  static fn named(ids: table<string>) -> string
+    local sorted: table<string> = {}
+    for id in ids do
+      Table.insert(sorted, id)
+    end
+    Table.sort(sorted, fn(a: string, b: string) -> boolean
+      return a < b
+    end)
+    return String.join(" ", sorted)
+  end
+
+  fn display(id: string) -> ScreenChoice
+    local one: ScreenChoice? = self.displays[id]
+    if one == nil then
+      one = ScreenChoice()
+      self.displays[id] = one!
+    end
+    return one!
+  end
+
+  fn set(ids: table<string>) -> ScreenSet
+    local name = ScreenChoices.named(ids)
+    local one: ScreenSet? = self.sets[name]
+    if one == nil then
+      one = ScreenSet()
+      self.sets[name] = one!
+    end
+    return one!
+  end
+
+  -- `screens` in their places: the main one first (the chosen one, else
+  -- the computer's own, else the first there is), each at its scale, the
+  -- others where they were put, or to the right.
+  fn arrange(screens: table<Monitor>) -> table<Monitor>
+    local ids: table<string> = {}
+    for screen in screens do
+      Table.insert(ids, screen.id)
+      local scale = self.display(screen.id).scale
+      screen.scale = screen.suited
+      if scale > 0.0 then
+        screen.scale = scale
+      end
+    end
+    local set = self.set(ids)
+    local main: Monitor? = nil
+    for screen in screens do
+      if screen.id == set.main then
+        main = screen
+      end
+    end
+    for screen in screens do
+      if main == nil and screen.builtIn then
+        main = screen
+      end
+    end
+    local ordered: table<Monitor> = {}
+    if main == nil then
+      main = screens[1]
+    end
+    if main == nil then
+      return ordered
+    end
+    Table.insert(ordered, main!)
+    for screen in screens do
+      if screen != main! then
+        Table.insert(ordered, screen)
+      end
+    end
+    ScreenLayout.row(ordered)
+    for screen in ordered do
+      local at: Offset? = set.places[screen.id]
+      if at != nil and screen != main! then
+        screen.left = at!.dx
+        screen.top = at!.dy
+      end
+    end
+    ScreenLayout.settle(ordered)
+    return ordered
+  end
+
+  -- `screens`, as they are now arranged, is how these are wanted.
+  fn keep(screens: table<Monitor>, mirrored: boolean) -> nil
+    if #screens == 0 then
+      return
+    end
+    local ids: table<string> = {}
+    for screen in screens do
+      Table.insert(ids, screen.id)
+    end
+    local set = self.set(ids)
+    set.mirrored = mirrored
+    set.main = screens[1]!.id
+    set.places = {}
+    for screen in screens do
+      set.places[screen.id] = Offset(screen.left, screen.top)
+    end
+  end
+
+  fn text() -> string
+    local lines: table<string> = {}
+    for id, one in self.displays do
+      if one.width > 0 or one.scale > 0.0 then
+        local size = "-"
+        if one.width > 0 then
+          size = tostring(one.width) .. "x" .. tostring(one.height)
+        end
+        Table.insert(lines, String.join("\t", {"display", id, size, String.format("%.2f", one.rate), String.format("%.2f", one.scale)}))
+      end
+    end
+    for name, one in self.sets do
+      if one.main != "" then
+        local parts: table<string> = {"set", name, "extend", one.main}
+        if one.mirrored then
+          parts[3] = "mirror"
+        end
+        for id, at in one.places do
+          Table.insert(parts, id .. " " .. tostring(Math.floor(at.dx + 0.5)) .. " " .. tostring(Math.floor(at.dy + 0.5)))
+        end
+        Table.insert(lines, String.join("\t", parts))
+      end
+    end
+    -- In an order of its own: the same choices are the same text.
+    Table.sort(lines, fn(a: string, b: string) -> boolean
+      return a < b
+    end)
+    return String.join("\n", lines) .. "\n"
+  end
+
+  -- From such text; a line that makes no sense is left out.
+  static fn read(text: string) -> ScreenChoices
+    local choices = ScreenChoices()
+    for line in String.split(text, "\n") do
+      local part = String.split(line, "\t")
+      if part[1] == "display" and #part >= 5 then
+        local one = choices.display(part[2]!)
+        local size = String.split(part[3]!, "x")
+        one.width = ((size[1] ?? "") as integer?) ?? 0
+        one.height = ((size[2] ?? "") as integer?) ?? 0
+        one.rate = (part[4]! as float?) ?? 0.0
+        one.scale = Math.clamp((part[5]! as float?) ?? 0.0, 0.0, 3.0)
+      elseif part[1] == "set" and #part >= 4 then
+        local one = ScreenSet()
+        one.mirrored = part[3]! == "mirror"
+        one.main = part[4]!
+        for i = 5, #part do
+          local at = String.split(part[i]!, " ")
+          local x = (at[2] ?? "") as float?
+          local y = (at[3] ?? "") as float?
+          if x != nil and y != nil then
+            one.places[at[1]!] = Offset(x!, y!)
+          end
+        end
+        choices.sets[part[2]!] = one
+      end
+    end
+    return choices
+  end
+end

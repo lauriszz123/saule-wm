@@ -1,0 +1,144 @@
+-- When a computer left alone rests, as Settings has it: the screen dims,
+-- goes off, and the computer sleeps, sooner on the battery than on the
+-- charger; and when the password is asked for after that. Only the times
+-- and where things stand are here; `Nap` acts on them.
+--
+-- A tablet and a phone have one time (`Session.lockAfter`, Auto-Lock):
+-- their screen goes off and they lock, as an iPad's.
+
+from Awake import Awake
+from EmptyBattery import EmptyBattery
+from System import System
+
+export class Rest
+  -- Seconds without a key or the pointer, 0 for never: the screen off,
+  -- and the computer asleep, on the battery and on the charger.
+  offBattery: integer = 300
+  offCharger: integer = 600
+  sleepBattery: integer = 600
+  sleepCharger: integer = 1800
+
+  -- The password is asked for once the screen has been off, or the
+  -- computer asleep, this long: 0 at once, -1 never.
+  passwordAfter: integer = 0
+
+  awake: Awake = Awake()
+  empty: EmptyBattery = EmptyBattery()
+
+  -- On the way to sleep: "" not, "dark" the screen going dark before it,
+  -- "asked" the system asked. And why: "", "idle", "lid", "battery", or
+  -- "system" where saule-system began it (the lid).
+  going: string = ""
+  why: string = ""
+  -- What Desktop is to begin on its next frame (`Session.sleep`).
+  wanted: boolean = false
+
+  -- When the screen went off (with the time slept, `Rest.clock`; `darkAt`
+  -- by `Os.clock`), and whether the password is still to come for it.
+  offAt: float = 0.0
+  darkAt: float = 0.0
+  -- Somebody touched something as the last frame was drawn.
+  touched: boolean = false
+  lockDue: boolean = false
+
+  -- Somebody pressed a key while the computer was still on its way down,
+  -- or not yet known to be back: the screen comes on as soon as it is.
+  wakeWanted: string = ""
+
+  -- When something last kept the screen on: resting is counted from
+  -- there, not from the last key, or a film's end would be followed by
+  -- the dark at once.
+  heldAt: float = -100000.0
+  -- What it was last said to be kept awake for (`sleep kept`).
+  said: string = ""
+
+  -- Sleeping by itself failed, was put off, or lasted no time: not tried
+  -- again before then, and after `tries` in a row not until somebody has
+  -- been back.
+  againAt: float = 0.0
+  tried: integer = 0
+  static tries: integer = 3
+  static soon: float = 60.0
+
+  -- The key pressed last only lit the screen: what it types is nobody's.
+  keyWoke: boolean = false
+
+  -- The answers of the system as they stood when it was asked
+  -- (`System.sleeps`, `sleepFailures`, `sleepBusy`).
+  sleeps: integer = -1
+  failures: integer = -1
+  busy: integer = -1
+  sleptBefore: integer = 0
+  -- When it last woke, by `Os.clock`.
+  wokeAt: float = -100.0
+  askedAt: float = 0.0
+
+  -- The charger as last seen, how low the battery was when that was last
+  -- said, and when the computer may next sleep for it.
+  charger: boolean? = nil
+  warned: integer = 100
+  emptyAt: float = 0.0
+  -- The lid as last seen, and when it was seen closed with the computer awake, -1 when not.
+  lid: string = ""
+  closedAt: float = -1.0
+
+  fn offAfter(battery: boolean) -> integer
+    if battery then
+      return self.offBattery
+    end
+    return self.offCharger
+  end
+
+  fn sleepAfter(battery: boolean) -> integer
+    if battery then
+      return self.sleepBattery
+    end
+    return self.sleepCharger
+  end
+
+  -- Seconds, with those the computer slept: `Os.clock` stands still then.
+  static fn clock() -> float
+    return Os.clock() + (System.slept as float)
+  end
+
+  -- Whether `key` is the one that woke the computer, heard late: some
+  -- laptops' firmware sends the power or the sleep key on only once they
+  -- are awake, and it would ask to shut down, or sleep again at once.
+  fn heardLate(key: string) -> boolean
+    return (key == "power" or key == "sleep") and Os.clock() - self.wokeAt < 2.0
+  end
+
+  -- The screen is going off, now.
+  fn off() -> nil
+    self.offAt = Rest.clock()
+    self.darkAt = Os.clock()
+    self.touched = false
+    self.lockDue = self.passwordAfter >= 0
+  end
+
+  -- Whether the password is to be asked for by now: once, for each time
+  -- the screen went off. Not in the moment it takes to go dark: somebody
+  -- who touches the pointer then was there all along.
+  fn due() -> boolean
+    if not self.lockDue then
+      return false
+    end
+    local wait = Math.max(self.passwordAfter as float, 0.3)
+    if Rest.clock() - self.offAt < wait then
+      return false
+    end
+    self.lockDue = false
+    return true
+  end
+
+  -- Given up for now: not before `Rest.soon` from `now`, and later each
+  -- time.
+  fn putOff(now: float) -> nil
+    self.againAt = now + Rest.soon * ((self.tried + 1) as float)
+    self.tried += 1
+  end
+
+  fn mayTry(now: float) -> boolean
+    return self.tried < Rest.tries and now >= self.againAt
+  end
+end

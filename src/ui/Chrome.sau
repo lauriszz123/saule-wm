@@ -4,6 +4,10 @@
 -- its leading end (the right, where the language is written right to
 -- left).
 --
+-- A Linux app that draws its own bar (`Client.ownFrame`) has the buttons
+-- over that too, on its own ones covered (`BarCover`); one that draws no
+-- bar, a little window, has none of either.
+--
 -- An app asks for the strip (`Window.setTitleBar`); it has it under the
 -- themes made for it, Modern and Aqua, and on a tablet, where no window
 -- has a title bar. Slate and Retro keep their own bars over every
@@ -42,10 +46,36 @@ export class Chrome
   -- How far in from the strip's leading end the window buttons reach,
   -- with room after them: past the pin, where the window is kept on top.
   static fn reach(client: Client) -> float
+    -- Over a Linux app's bar, all of what is covered of it (`BarCover`):
+    -- no press comes to the app's own buttons under it.
+    if client.ownFrame then
+      return Math.max(client.cover, 76.0)
+    end
     if client.onTop then
       return 92.0
     end
     return 76.0
+  end
+
+  -- Whether the buttons stand at the right end of `client`'s strip: where
+  -- the language is written right to left, as the rest of the shell is
+  -- mirrored; over a Linux app's bar, where the app has its own.
+  static fn atRight(client: Client) -> boolean
+    if client.ownFrame and client.cover > 0.0 then
+      return client.coverRight
+    end
+    return Locale.rightToLeft()
+  end
+
+  -- Whether that is the other end from the one the shell has them at.
+  static fn turned(client: Client) -> boolean
+    return Chrome.atRight(client) != Locale.rightToLeft()
+  end
+
+  -- Whether the pin of a window kept on top stands beside its buttons:
+  -- not where what comes next in the bar is its app's.
+  static fn pinned(client: Client) -> boolean
+    return client.onTop and (not client.ownFrame or client.cover >= 92.0)
   end
 
   -- Each window's app told whether it draws its strip, as the theme and
@@ -55,13 +85,13 @@ export class Chrome
       if client.barWanted > 0.0 or client.barTold != "" then
         local on = Chrome.unified(client, session)
         local reach = 0.0
-        if on and not session.tablet() then
+        -- Filling the screen, its buttons are out of sight but while the
+        -- pointer has them out, and its strip starts at the screen's edge.
+        if on and not session.tablet() and (not client.fullscreen or client.buttonsOut) then
           reach = Chrome.reach(client)
         end
         local told = "off"
-        -- The buttons stand at the right where the language is written
-        -- right to left, as the rest of the shell is mirrored.
-        local mirrored = Locale.rightToLeft()
+        local mirrored = Chrome.atRight(client)
         if on then
           told = Chrome.toldOn(reach)
           if mirrored then

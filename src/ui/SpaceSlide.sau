@@ -6,27 +6,39 @@
 -- Where the row stands is one number (`Session.spaceAt`: 1 with the first
 -- workspace on screen, 1.5 halfway to the second), on a spring toward the
 -- one to be shown: gone back or on to a third on its way, it goes on from
--- where it is, at the speed it has. The workspaces it passes are built
--- once, as it sets off; each frame only moves them (uikit's `Motion`).
+-- where it is, at the speed it has. While fingers on the touchpad have it
+-- (`SpaceFingers`) it is where they put it. The workspaces it passes are
+-- built once, as it sets off; each frame only moves them (uikit's
+-- `Motion`).
 
 import shine
 from uikit import *
-from wm import Session, WindowSpring
+from wm import Screens, Session, WindowSpring
+from FloatingLayer import FloatingLayer
 from WindowMotion import WindowMotion
 from FrameStep import FrameStep
 
 export class SpaceSlide extends View
   session: Session
   build: fn(integer) -> View
+  -- The display it is on, with several: nothing slides on one that is not
+  -- the active one. In the same layers all the same, as a press that makes
+  -- it so goes on to the window under it, which has to be there still.
+  display: string?
 
   -- How long the spring's swing takes, in seconds: a slide is over in a
   -- little more than half of it, without passing the end.
   static response: float = 0.52
 
-  fn init(session: Session, build: fn(integer) -> View, key: string? = nil)
+  fn init(session: Session, build: fn(integer) -> View, display: string? = nil, key: string? = nil)
     self.super(key)
     self.session = session
     self.build = build
+    self.display = display
+  end
+
+  local fn elsewhere() -> boolean
+    return self.display != nil and self.display != self.session.activeDisplay
   end
 
   fn ticks() -> boolean
@@ -39,19 +51,72 @@ export class SpaceSlide extends View
     return false
   end
 
-  fn tick(el: Element, dt: float) -> nil
-    local session = self.session
-    local target = session.current as float
-    if session.spaceAt == target or session.tablet() then
+  -- One frame of the slide, before the views look at it: also while an app
+  -- that fills the screen covers this (`FullPages`), and it does not tick.
+  static fn advance(session: Session, dt: float) -> nil
+    local target = session.placeShown() as float
+    if session.tablet() or (session.spaceAt == target and not session.spaceHeld) then
       session.spaceAt = target
       session.spaceSpeed = 0.0
       WindowMotion.carried = false
+      FloatingLayer.slid = 0.0
+      SpaceSlide.landed(session)
+      return
+    end
+    WindowMotion.carried = true
+    if not session.spaceHeld then
+      SpaceSlide.step(session, target, dt)
+    end
+    FloatingLayer.slid = SpaceSlide.along(session, session.placeShown())
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if self.behind() != el.data.scratch.behind then
+      el.markNeedsBuild()
+      return
+    end
+    if self.elsewhere() then
+      return
+    end
+    local session = self.session
+    if not WindowMotion.carried then
       if el.data.scratch.many == true then
         el.markNeedsBuild()
       end
       return
     end
-    WindowMotion.carried = true
+    local low, high = SpaceSlide.passing(session)
+    if low < ((el.data.scratch.low as integer?) ?? 99) or high > ((el.data.scratch.high as integer?) ?? 0) then
+      el.markNeedsBuild()
+    end
+  end
+
+  -- The desktop there is to see behind a window on its way to fill the
+  -- screen, by number; 0 for none.
+  local fn behind() -> integer
+    local session = self.session
+    local workspace = session.workspaceOf(session.shownOn(self.display ?? session.activeDisplay))
+    if workspace == nil or workspace!.filled == 0 then
+      return 0
+    end
+    local filler = session.full.of(workspace!)
+    if filler == nil or not filler!.growing then
+      return 0
+    end
+    return session.spaces.under(workspace!).number
+  end
+
+  -- A window that went along is on its desktop as any other.
+  static local fn landed(session: Session) -> nil
+    for client in session.clients do
+      if client.along then
+        client.along = false
+      end
+    end
+  end
+
+  -- One frame of it nearer `target`.
+  static local fn step(session: Session, target: float, dt: float) -> nil
     -- A slow frame (the one that builds them) slows the slide down rather
     -- than using it up.
     local t = FrameStep.of(dt) / MotionPrefs.pace
@@ -75,60 +140,119 @@ export class SpaceSlide extends View
     end
     session.spaceAt = target + away
     session.spaceSpeed = speed
-    local low, high = SpaceSlide.passing(session)
-    if low < ((el.data.scratch.low as integer?) ?? 99) or high > ((el.data.scratch.high as integer?) ?? 0) then
-      el.markNeedsBuild()
-    end
   end
 
-  -- The first and last workspace there is any of to see from here to
-  -- where it is going.
-  static local fn passing(session: Session) -> (integer, integer)
+  -- The places of the first and last workspace there is any of to see
+  -- from here to where it is going.
+  static fn passing(session: Session) -> (integer, integer)
     local at = session.spaceAt
-    local low = Math.min(Math.floor(at), session.current)
-    local high = Math.max(Math.ceil(at), session.current)
-    return Math.max(low, 1), Math.min(high, Session.count)
+    local shown = session.placeShown()
+    local low = Math.min(Math.floor(at), shown)
+    local high = Math.max(Math.ceil(at), shown)
+    return Math.max(low, 1), Math.min(high, #session.row())
+  end
+
+  -- How far along the screen the workspace at `place` stands now.
+  static fn along(session: Session, place: integer) -> float
+    if session.spaceAt == (place as float) or MotionPrefs.reduced then
+      return 0.0
+    end
+    local w, _h = Screens.size()
+    local density = Window.getScale()
+    return Motion.whole(((place as float) - session.spaceAt) * (w as float) / density, density)
+  end
+
+  -- How much of it there is to see: none off the screen; with Reduce
+  -- motion, as much as it is near.
+  static fn seen(session: Session, place: integer) -> float
+    local off = Math.abs((place as float) - session.spaceAt)
+    if off >= 1.0 then
+      return 0.0
+    end
+    if MotionPrefs.reduced then
+      return 1.0 - off
+    end
+    return 1.0
   end
 
   fn body(context: BuildContext) -> View
     local session = self.session
     local scratch = context.data().scratch
+    local behind = self.behind()
+    scratch.behind = behind
+    if behind != 0 then
+      scratch.many = false
+      return ZStack(mirrored: false, children: {SpaceSlide.layer(behind, self.build, nil, nil)})
+    end
+    if self.elsewhere() then
+      scratch.many = false
+      local workspace = session.workspaceOf(session.shownOn(self.display!))
+      if workspace != nil and session.fillerOn(workspace!) != nil then
+        return ZStack(mirrored: false, children: {Spacer()})
+      end
+      return ZStack(mirrored: false, children: {SpaceSlide.layer(session.shownOn(self.display!), self.build, nil, nil)})
+    end
     local low, high = SpaceSlide.passing(session)
     scratch.low = low
     scratch.high = high
     scratch.many = high > low
+    local row = session.row()
+    local shown = session.placeShown()
     local layers: table<View> = {}
-    for number = low, high do
-      local place = number as float
-      local along = fn() -> float
-        if session.spaceAt == place or MotionPrefs.reduced then
-          return 0.0
-        end
-        local w, _h = Window.getSize()
-        return (place - session.spaceAt) * (w as float) / Window.getScale()
+    local last: View? = nil
+    for place = low, high do
+      -- An app's that fills the screen is a page over all of this.
+      if row[place].filled != 0 or session.fillerOn(row[place]) != nil then
+        continue
       end
-      -- One off the screen is not drawn.
+      local carries = SpaceSlide.carries(session, row[place].number)
+      local along = fn() -> float
+        return SpaceSlide.along(session, place)
+      end
       local seen = fn() -> float
-        -- Nor are the windows Mission Control has: its pictures of them
-        -- set off from where they are.
+        -- Not the windows Mission Control has: its pictures of them set
+        -- off from where they are.
         if session.missionReveal > 0.0 and not MotionPrefs.reduced then
           return 0.0
         end
-        local off = Math.abs(place - session.spaceAt)
-        if off >= 1.0 then
-          return 0.0
+        -- One with a window that goes along has that to show from the
+        -- first.
+        if carries and not MotionPrefs.reduced then
+          return 1.0
         end
-        if MotionPrefs.reduced then
-          return 1.0 - off
-        end
-        return 1.0
+        return SpaceSlide.seen(session, place)
       end
-      Table.insert(layers, Positioned(
-        left: 0.0, top: 0.0, right: 0.0, bottom: 0.0,
-        child: Motion(child: self.build(number), dx: along, opacity: seen),
-        key: "space" .. tostring(number)
-      ))
+      local layer = SpaceSlide.layer(row[place].number, self.build, along, seen)
+      -- The one that is coming over the others, for what goes along with
+      -- the screen to be over what it passes.
+      if place == shown then
+        last = layer
+      else
+        Table.insert(layers, layer)
+      end
+    end
+    if last != nil then
+      Table.insert(layers, last!)
     end
     return ZStack(mirrored: false, children: layers)
+  end
+
+  -- Workspace `number`'s windows, `along` the screen and as much of them
+  -- `seen`: in place, and all, where nothing says.
+  static local fn layer(number: integer, build: fn(integer) -> View, along: (fn() -> float)?, seen: (fn() -> float)?) -> View
+    return Positioned(
+      left: 0.0, top: 0.0, right: 0.0, bottom: 0.0,
+      child: Motion(child: build(number), dx: along, opacity: seen),
+      key: "space" .. tostring(number)
+    )
+  end
+
+  static local fn carries(session: Session, number: integer) -> boolean
+    for client in session.clients do
+      if client.along and client.workspace == number then
+        return true
+      end
+    end
+    return false
   end
 end

@@ -1,0 +1,335 @@
+import shine
+from uikit import KeyEvent, KeyEventKind
+from wm import Client, Keymap, Session, WindowSaid
+from ui.Chrome import Chrome
+from ui.ClientWindow import ClientWindow
+from ui.Desktop import Desktop
+from ui.Dock import Dock
+from ui.DockLens import DockLens
+from ui.DockReveal import DockReveal
+from ui.FullPages import FullPages
+from ui.FullReveal import FullReveal
+from ui.GreenButton import GreenButton
+from ui.Palette import Palette
+from support.Computer import Computer
+
+-- The green button, and what comes in at the edges of an app that fills the
+-- screen. `SHOTS=folder` keeps pictures.
+
+class Held
+  static option: boolean = false
+end
+
+local shot = fn(name: string)
+  local shots = Os.getenv("SHOTS")
+  if shots != nil then
+    Graphics.captureScreenshot(shots! .. "/" .. name .. ".png")
+  end
+end
+
+local out = fn() -> float
+  return FullReveal.at[Computer.session!.activeDisplay] ?? 0.0
+end
+
+local pointer = fn(x: float, y: float)
+  Headless.moveMouse(x, y)
+  Computer.wait(0.6)
+end
+
+local option = fn(on: boolean)
+  Held.option = on
+  Computer.frames(2)
+end
+
+describe "The green button" do
+  before do
+    Computer.fresh()
+    Held.option = false
+    GreenButton.option = fn() -> boolean
+      return Held.option
+    end
+  end
+
+  after do
+    Headless.moveMouse(640.0, 400.0)
+    Computer.done()
+  end
+
+  test "fills the screen, and with Option held makes the window large" do
+    local session = Computer.session!
+    local t = Computer.t!
+    local notes = Computer.window(1, "Notes")
+    expect(t.has("Enter Full Screen")).toBeTrue()
+    option(true)
+    expect(t.has("Enter Full Screen")).toBeFalse()
+    t.tap("Zoom")
+    Computer.wait(1.0)
+    expect(notes.fullscreen).toBeFalse()
+    expect(notes.zoomed).toBeTrue()
+    t.tap("Zoom")
+    Computer.wait(1.0)
+    expect(notes.zoomed).toBeFalse()
+    expect(notes.drawnW).toBe(600.0)
+    option(false)
+    t.tap("Enter Full Screen")
+    Computer.wait(1.5)
+    expect(notes.fullscreen).toBeTrue()
+    expect(notes.drawnW).toBe(1280.0)
+    expect(#session.row()).toBe(2)
+  end
+
+  test "what the pointer resting on it says goes by Option as well" do
+    local t = Computer.t!
+    Computer.window(1, "Notes")
+    local f = t.find("Enter Full Screen").frame
+    local x = f.x + f.width / 2.0
+    local y = f.y + f.height / 2.0
+    -- The button itself, and once it is said, the words by the pointer.
+    pointer(x, y)
+    Computer.wait(1.0)
+    expect(#t.findAll("Enter Full Screen")).toBe(2)
+    option(true)
+    Computer.wait(0.5)
+    expect(#t.findAll("Enter Full Screen")).toBe(0)
+    pointer(x + 1.0, y)
+    Computer.wait(1.0)
+    expect(#t.findAll("Zoom")).toBe(2)
+  end
+
+  test "makes a dialog large, and is of no use on a window of a fixed size" do
+    local session = Computer.session!
+    local notes = Computer.window(1, "Notes")
+    local open = Computer.window(2, "Open", 200.0, 100.0)
+    open.dialogOf = 1
+    expect(GreenButton.does(open, session, false)).toBe("zoom")
+    expect(GreenButton.does(notes, session, false)).toBe("fill")
+    session.focus(open)
+    session.toggleFull()
+    expect(open.fullscreen).toBeFalse()
+    local about = Client(3, "About", session.current, 300.0, 200.0, false)
+    Table.insert(session.clients, about)
+    session.workspace().add(about, session.split)
+    session.focus(about)
+    session.note("opened")
+    Computer.wait(1.0)
+    expect(about.canFill()).toBeFalse()
+    session.toggleFull()
+    expect(about.fullscreen).toBeFalse()
+  end
+
+  test "floats a tiled window, as it did, where windows are tiled" do
+    Computer.fresh(windowed: false)
+    local session = Computer.session!
+    local notes = Computer.window(1, "Notes")
+    expect(GreenButton.does(notes, session, false)).toBe("zoom")
+    Computer.t!.tap("Zoom")
+    Computer.wait(1.0)
+    expect(notes.floating).toBeTrue()
+    expect(notes.fullscreen).toBeFalse()
+  end
+
+  test "has a shortcut, in and out" do
+    local session = Computer.session!
+    local notes = Computer.window(1, "Notes")
+    expect(Table.concat(Keymap.get("fullScreen"), "+")).toBe("ctrl+super+f")
+    for on in {true, false} do
+      local e = KeyEvent(KeyEventKind.Down, "f", ctrl: true, meta: true)
+      expect(ClientWindow.forwardKey(session, 1, e, true)).toBeFalse()
+      expect(Desktop.shortcut(session, e)).toBeTrue()
+      Computer.wait(1.5)
+      expect(notes.fullscreen).toBe(on)
+    end
+    expect(session.current).toBe(1)
+  end
+
+  test "a window made to fill the screen by hand does so after its app's video too" do
+    local session = Computer.session!
+    local web = Computer.window(1, "Web")
+    session.setFull(web, true)
+    session.appFills(web, true)
+    session.appFills(web, false)
+    expect(web.fullscreen).toBeTrue()
+    session.setFull(web, false)
+    expect(web.fullscreen).toBeFalse()
+    session.appFills(web, true)
+    expect(web.fullscreen).toBeTrue()
+    session.appFills(web, false)
+    expect(web.fullscreen).toBeFalse()
+  end
+end
+
+describe "Over an app that fills the screen" do
+  before do
+    Computer.fresh()
+    Headless.moveMouse(640.0, 400.0)
+    Computer.apps({"Alpha", "Beta"})
+    GreenButton.option = fn() -> boolean
+      return false
+    end
+  end
+
+  after do
+    Headless.releaseMouse(1)
+    Headless.moveMouse(640.0, 400.0)
+    Computer.wait(0.5)
+    Computer.done()
+  end
+
+  test "the bar and the window's title come at the top edge, and go" do
+    local session = Computer.session!
+    local t = Computer.t!
+    local video = Computer.window(1, "Video")
+    session.setFull(video, true)
+    Computer.wait(1.5)
+    expect(out()).toBe(0.0)
+    expect(t.has("Exit Full Screen")).toBeFalse()
+    pointer(640.0, 12.0)
+    expect(out()).toBe(0.0)
+    pointer(640.0, 0.0)
+    expect(out()).toBe(1.0)
+    shot("revealed")
+    local green = t.find("Exit Full Screen").frame
+    expect(green.y >= Palette.barHeight).toBeTrue()
+    -- The window is as large as it was, and where it was.
+    expect(video.drawnH).toBe(800.0)
+    -- On the title it stays; off it, it goes.
+    pointer(640.0, Palette.barHeight + 10.0)
+    expect(out()).toBe(1.0)
+    pointer(640.0, 300.0)
+    expect(out()).toBe(0.0)
+    expect(t.has("Exit Full Screen")).toBeFalse()
+    -- And it leads back.
+    pointer(640.0, 0.0)
+    t.tap("Exit Full Screen")
+    Computer.wait(1.5)
+    expect(video.fullscreen).toBeFalse()
+    expect(out()).toBe(0.0)
+  end
+
+  test "swiped away from, it goes along with the app, and comes back with it" do
+    local session = Computer.session!
+    local t = Computer.t!
+    local video = Computer.window(1, "Video")
+    session.setFull(video, true)
+    Computer.wait(1.5)
+    pointer(640.0, 0.0)
+    Computer.wait(0.5)
+    expect(out()).toBe(1.0)
+    local x = t.find("Exit Full Screen").frame.x
+    for i = 1, 6 do
+      Headless.swipe(0.05 * (i as float), 0.0)
+      Computer.frames(1)
+    end
+    shot("bar-along")
+    expect(out()).toBe(1.0)
+    local gone = t.find("Exit Full Screen").frame.x - x
+    expect(gone > 100.0).toBeTrue()
+    expect(Math.abs(gone - video.drawnX) <= 1.0).toBeTrue()
+    Headless.endSwipe()
+    Computer.wait(1.5)
+    expect(session.focused != video).toBeTrue()
+    expect(out()).toBe(0.0)
+    expect(video.buttonsOut).toBeFalse()
+    pointer(640.0, 400.0)
+    session.show(session.row()[2].number)
+    Computer.wait(1.5)
+    expect(out()).toBe(0.0)
+    pointer(640.0, 0.0)
+    Computer.wait(0.5)
+    expect(out()).toBe(1.0)
+  end
+
+  test "it stays while a menu is open" do
+    local session = Computer.session!
+    local video = Computer.window(1, "Video")
+    session.setFull(video, true)
+    Computer.wait(1.5)
+    pointer(640.0, 0.0)
+    session.toggleMenu()
+    pointer(640.0, 500.0)
+    expect(out()).toBe(1.0)
+    shot("menu")
+    session.closeMenu()
+    Computer.wait(0.6)
+    expect(out()).toBe(0.0)
+  end
+
+  test "not with a button held, nor for an app that holds the pointer" do
+    local session = Computer.session!
+    local game = Computer.window(1, "Game")
+    session.setFull(game, true)
+    Computer.wait(1.5)
+    Headless.pressMouse(1)
+    Computer.frames(1)
+    pointer(640.0, 0.0)
+    expect(out()).toBe(0.0)
+    pointer(640.0, 799.0)
+    expect(DockReveal.at).toBe(0.0)
+    Headless.releaseMouse(1)
+    pointer(640.0, 400.0)
+    game.holdsPointer = true
+    pointer(640.0, 0.0)
+    expect(out()).toBe(0.0)
+    pointer(640.0, 790.0)
+    expect(DockReveal.at).toBe(0.0)
+    expect(DockLens.at).toBe(0.0)
+    game.holdsPointer = false
+    pointer(640.0, 798.0)
+    expect(DockReveal.at).toBe(1.0)
+  end
+
+  test "the Dock comes at the foot, is there to be used, and magnifies after" do
+    local session = Computer.session!
+    local video = Computer.window(1, "Video")
+    session.setFull(video, true)
+    Computer.wait(1.5)
+    pointer(640.0, 799.0)
+    expect(DockReveal.at).toBe(1.0)
+    shot("dock")
+    pointer(640.0, 800.0 - Dock.height / 2.0)
+    expect(DockReveal.at).toBe(1.0)
+    pointer(640.0, 400.0)
+    expect(DockReveal.at).toBe(0.0)
+    session.setFull(video, false)
+    Computer.wait(1.5)
+    -- A window on the desktop: the Dock is in its strip, none comes.
+    pointer(640.0, 799.0)
+    expect(DockReveal.at).toBe(0.0)
+    expect(FullPages.covers(session, session.activeDisplay)).toBeFalse()
+  end
+
+  test "an app's own strip comes down with the window, and has no room for buttons at rest" do
+    local session = Computer.session!
+    local t = Computer.t!
+    local notes = Computer.window(1, "Notes")
+    notes.barWanted = 44.0
+    Table.insert(session.chores, fn()
+      Chrome.sync(session)
+    end)
+    Computer.frames(4)
+    expect(notes.barTold).toBe("on 76.0")
+    session.setFull(notes, true)
+    Computer.wait(1.5)
+    expect(notes.barTold).toBe("on 0.0")
+    expect(FullReveal.strips(notes, session)).toBeTrue()
+    pointer(640.0, 0.0)
+    expect(notes.barTold).toBe("on 76.0")
+    expect(FullReveal.down(notes, session, session.activeDisplay)).toBe(Palette.barHeight)
+    expect(t.find("Exit Full Screen").frame.y > Palette.barHeight).toBeTrue()
+    shot("strip")
+    -- From there it goes back to its place, without a jump.
+    t.tap("Exit Full Screen")
+    local last = notes.drawnY
+    for i = 1, 40 do
+      Computer.frames(1)
+      expect(Math.abs(notes.drawnY - last) < 60.0).toBeTrue()
+      last = notes.drawnY
+    end
+    expect(Chrome.bar(notes)).toBe(0.0)
+  end
+
+  test "the bridge says when an app holds the pointer" do
+    expect(WindowSaid.of("\thold\ton")!.held).toBeTrue()
+    expect(WindowSaid.of("\thold\toff")!.held).toBeFalse()
+  end
+end

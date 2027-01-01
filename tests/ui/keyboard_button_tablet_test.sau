@@ -1,0 +1,4 @@
+from support.KeyboardButton import keyboardButton
+
+-- A Linux app in front can be typed in by finger.
+keyboardButton("tablet", 0)

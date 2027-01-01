@@ -1,0 +1,320 @@
+-- What was copied lately, for the clipboard history (Command+Shift+V, the
+-- ui's `ClipboardPanel`): the last `most` things, newest first, in this
+-- process's memory only. Nothing of it is written down or logged, and it
+-- is gone with the session.
+--
+-- The clipboard is the display server's own (Shine's `Clipboard`), text
+-- alone: every app's copy goes on it, a Saule app's or, through the
+-- Wayland bridge, a Linux app's. It is looked at a few times a second
+-- while frames are drawn (`look`); an app that copies wakes the window
+-- manager. Files copied in Files are their paths there, a line each. A
+-- picture stays with the Linux app it was copied in, whose bridge says
+-- where a copy of it is (`copied`).
+--
+-- Text that an app marked as a password is left out (`secret`): the bridge
+-- says which it is, before or after it is on the clipboard.
+
+from shine import Clipboard
+from log import Logger
+
+-- One thing copied.
+export class Copied
+  id: integer
+  -- "text", "files" or "picture".
+  kind: string
+  -- The text, or the files' paths, a line each.
+  words: string
+  -- A picture's file.
+  path: string = ""
+  -- The app it was copied in, "" where that is not known, and when.
+  app: string = ""
+  at: integer = 0
+
+  fn init(id: integer, kind: string, words: string)
+    self.id = id
+    self.kind = kind
+    self.words = words
+  end
+
+  fn files() -> table<string>
+    if self.kind != "files" then
+      return {}
+    end
+    return String.split(self.words, "\n")
+  end
+
+  -- What it is called in the list: a text's first words, on one line, or
+  -- the files' names. Cut to `longest` letters: the row cuts it again to
+  -- its width, and a long text is not measured whole for it.
+  static longest: integer = 120
+
+  fn title() -> string
+    if self.kind == "picture" then
+      return "Picture"
+    end
+    if self.kind == "files" then
+      local paths = self.files()
+      local parts = String.split(paths[1]!, "/")
+      if #paths > 1 then
+        return parts[#parts]! .. " and " .. tostring(#paths - 1) .. " more"
+      end
+      return parts[#parts]!
+    end
+    local said: string = ""
+    for line in String.split(Copied.start(self.words, 2000), "\n") do
+      local words = String.trim(String.replace(line, "\t", " "))
+      if words != "" then
+        said = words
+        break
+      end
+    end
+    return Copied.start(said, Copied.longest)
+  end
+
+  static fn start(text: string, most: integer) -> string
+    if #text <= most then
+      return text
+    end
+    return String.sub(text, 1, most)
+  end
+
+  -- Whether it has `typed` in it, any case.
+  fn matches(typed: string) -> boolean
+    if typed == "" then
+      return true
+    end
+    local want = String.lower(typed)
+    if String.contains(String.lower(self.app), want) or String.contains(String.lower(self.kind), want) then
+      return true
+    end
+    return String.contains(String.lower(self.words), want)
+  end
+end
+
+export class CopyHistory
+  static local log: Logger = Logger("wm.copies")
+
+  static most: integer = 50
+  -- All of it together, in letters: past it the oldest go, so that a few
+  -- very long texts do not fill a small computer's memory.
+  static room: integer = 16 * 1024 * 1024
+
+  -- How often the clipboard is looked at, in seconds; one holding a long
+  -- text (`long` letters) less often, each look being a copy of it.
+  static every: float = 0.25
+  static seldom: float = 2.0
+  static long: integer = 1024 * 1024
+
+  -- The clipboard itself; another in tests, which leave the computer's
+  -- own alone.
+  static read: fn() -> string = fn() -> string
+    return Clipboard.get()
+  end
+  static write: fn(string) -> nil = fn(text: string)
+    Clipboard.set(text)
+  end
+
+  items: table<Copied> = {}
+  -- The history is shown (`ClipboardPanel`), and has the keyboard.
+  open: boolean = false
+  -- How many times it changed: what shows it is built again by it.
+  round: integer = 0
+  local last: string = ""
+  local seen: boolean = false
+  local lookedAt: float = -10.0
+  local hidden: string = ""
+  local count: integer = 0
+  -- The window what was chosen is to be pasted into, once it has the
+  -- keyboard again; 0 for none.
+  local into: integer = 0
+  -- The picture chosen last, for the bridge to offer (`chosenPicture`).
+  local picture: string = ""
+
+  -- Each frame: the text on the clipboard where it is not the one last
+  -- seen, for `take`; nil where nothing was copied, or it is not yet time
+  -- to look again (`soon` looks all the same).
+  fn look(soon: boolean = false) -> string?
+    local every = CopyHistory.every
+    if #self.last > CopyHistory.long then
+      every = CopyHistory.seldom
+    end
+    if not soon and Os.clock() - self.lookedAt < every then
+      return nil
+    end
+    self.lookedAt = Os.clock()
+    local text = CopyHistory.read()
+    if self.seen and text == self.last then
+      return nil
+    end
+    return text
+  end
+
+  -- `text` is on the clipboard, copied in `app`.
+  fn take(text: string, app: string, now: integer) -> nil
+    -- What was there before the session was copied in no app of it.
+    if not self.seen then
+      self.seen = true
+      self.last = text
+      return
+    end
+    if text == self.last then
+      return
+    end
+    self.last = text
+    if text != "" then
+      self.picture = ""
+    end
+    if String.trim(text) == "" or text == self.hidden then
+      return
+    end
+    self.hidden = ""
+    local kind = "text"
+    if CopyHistory.areFiles(text) then
+      kind = "files"
+    end
+    self.add(kind, text, "", app, now)
+  end
+
+  -- Whether `text` is files' paths, a line each, all there.
+  static fn areFiles(text: string) -> boolean
+    if not String.starts(text, "/") or #text > 64 * 1024 then
+      return false
+    end
+    local lines = String.split(text, "\n")
+    if #lines > 200 then
+      return false
+    end
+    for line in lines do
+      if not String.starts(line, "/") or line == "/" or not Os.exists(line) then
+        return false
+      end
+    end
+    return true
+  end
+
+  -- Something copied: at the top, and only there.
+  fn add(kind: string, words: string, path: string, app: string, now: integer) -> nil
+    for i = #self.items, 1, -1 do
+      local item = self.items[i]!
+      if item.kind == kind and item.words == words and item.path == path then
+        Table.remove(self.items, i)
+      end
+    end
+    self.count += 1
+    local item = Copied(self.count, kind, words)
+    item.path = path
+    item.app = app
+    item.at = now
+    Table.insert(self.items, item, 1)
+    local size = 0
+    for i = 1, #self.items do
+      size += #self.items[i]!.words
+      if i > CopyHistory.most or (i > 1 and size > CopyHistory.room) then
+        while #self.items >= i do
+          Table.remove(self.items)
+        end
+        break
+      end
+    end
+    self.round += 1
+    CopyHistory.log.debug("copied", {kind: kind, kept: #self.items})
+  end
+
+  -- A picture or files copied in a Linux app, as its bridge says.
+  fn copied(kind: string, path: string, words: string, app: string, now: integer) -> nil
+    if kind == "picture" and String.starts(path, "/") then
+      self.picture = ""
+      self.add(kind, "", path, app, now)
+    elseif kind == "files" and words != "" then
+      self.picture = ""
+      self.add(kind, words, "", app, now)
+    end
+  end
+
+  -- `text` was marked as a password by its app: not to be here, whether it
+  -- is yet to come or came already.
+  fn secret(text: string) -> nil
+    if text == "" then
+      return
+    end
+    self.hidden = text
+    for i = #self.items, 1, -1 do
+      if self.items[i]!.words == text then
+        Table.remove(self.items, i)
+        self.round += 1
+      end
+    end
+  end
+
+  -- `item` is chosen: on the clipboard, and at the top as copied last. A
+  -- picture is on none of text: the clipboard is emptied for it, and the
+  -- bridge asks which it is (`chosenPicture`).
+  fn choose(item: Copied, now: integer) -> nil
+    CopyHistory.write(item.words)
+    self.last = item.words
+    self.picture = item.path
+    self.add(item.kind, item.words, item.path, item.app, now)
+  end
+
+  -- The picture chosen last, its file, while nothing has been copied
+  -- since; else "".
+  fn chosenPicture() -> string
+    return self.picture
+  end
+
+  -- What was chosen is to go into window `id` as it has the keyboard
+  -- again: only then does a Linux app's bridge read the clipboard.
+  fn pasteInto(id: integer) -> nil
+    self.into = id
+  end
+
+  -- Window `id` has the keyboard: whether what was chosen is due in it,
+  -- and it is to have Command and V, as if pressed there. Another window
+  -- that has it is one the person went to: nothing is pasted then.
+  fn dueIn(id: integer) -> boolean
+    local due = self.into != 0 and self.into == id
+    self.into = 0
+    return due
+  end
+
+  -- Whether something chosen has yet to be pasted.
+  fn pasting() -> boolean
+    return self.into != 0
+  end
+
+  fn remove(id: integer) -> nil
+    for i = #self.items, 1, -1 do
+      if self.items[i]!.id == id then
+        Table.remove(self.items, i)
+        self.round += 1
+      end
+    end
+  end
+
+  -- A picture whose file is gone goes with it.
+  fn forget(path: string) -> nil
+    for i = #self.items, 1, -1 do
+      if path != "" and self.items[i]!.path == path then
+        Table.remove(self.items, i)
+        self.round += 1
+      end
+    end
+  end
+
+  -- All of it gone. What is on the clipboard now stays there.
+  fn clear() -> nil
+    self.items = {}
+    self.round += 1
+  end
+
+  -- Those with `typed` in them, newest first.
+  fn matching(typed: string) -> table<Copied>
+    local out: table<Copied> = {}
+    for item in self.items do
+      if item.matches(typed) then
+        Table.insert(out, item)
+      end
+    end
+    return out
+  end
+end

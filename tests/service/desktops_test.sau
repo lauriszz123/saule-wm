@@ -1,0 +1,92 @@
+import shine
+from uikit import *
+from service.Desktops import Desktops
+from wm import Session
+from support.Computer import Computer
+
+-- The desktops there are, there again at the next start.
+
+describe "The desktops" do
+  local home = Os.getenv("XDG_CONFIG_HOME") ?? ""
+  local folder = ""
+  local kept = fn() -> string
+    local file = Io.open(folder .. "/saule/desktops", IoMode.Read)
+    if file == nil then
+      return ""
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    return text
+  end
+  local numbers = fn(session: Session) -> table<integer>
+    local out: table<integer> = {}
+    for space in session.row() do
+      Table.insert(out, space.number)
+    end
+    return out
+  end
+
+  before do
+    folder = Os.tmpname()
+    Os.remove(folder)
+    Os.mkdir(folder .. "/saule", true)
+    Os.setenv("XDG_CONFIG_HOME", folder)
+    Session.keepWindows = nil
+  end
+
+  after do
+    Session.keepWindows = nil
+    Os.remove(folder .. "/saule/desktops")
+    Os.setenv("XDG_CONFIG_HOME", home)
+    Computer.done()
+  end
+
+  test "are one at first, and kept as they are made and moved" do
+    local session = Computer.fresh()
+    Desktops.start(session)
+    expect(#session.row()).toBe(1)
+    Computer.desktops(3)
+    Computer.wait(2.0)
+    expect(kept()).toBe(session.spaces.said(session.current))
+    session.moveSpace(1, 3)
+    Computer.wait(2.0)
+    local order = numbers(session)
+    expect(order[3]).toBe(1)
+
+    -- Going from one to another writes nothing; the end of the session
+    -- says which was on the screen.
+    local before = kept()
+    session.show(order[2]!)
+    Computer.wait(2.0)
+    expect(kept()).toBe(before)
+    Session.keepWindows!()
+
+    local again = Computer.fresh()
+    Desktops.start(again)
+    expect(numbers(again)).toEqual(order)
+    expect(again.current).toBe(order[2])
+    expect(again.spaceAt).toBe(2.0)
+  end
+
+  test "what was kept with the windows before is still kept with them" do
+    local session = Computer.fresh()
+    local windows = 0
+    Session.keepWindows = fn()
+      windows += 1
+    end
+    Desktops.start(session)
+    Session.keepWindows!()
+    expect(windows).toBe(1)
+    expect(kept() != "").toBeTrue()
+  end
+
+  test "a file that says nothing sensible is one desktop" do
+    local file = Io.open(folder .. "/saule/desktops", IoMode.Write)!
+    file.write("nonsense\n-4\t\n99999999999999999999\n")
+    file.close()
+    local session = Computer.fresh()
+    Desktops.start(session)
+    expect(#session.row() >= 1).toBeTrue()
+    expect(session.workspace().number).toBe(session.current)
+  end
+end

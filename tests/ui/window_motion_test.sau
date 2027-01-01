@@ -245,6 +245,7 @@ describe "A floating window" do
   test "sent to another desktop goes off that way" do
     local session = Computer.session!
     local client = Computer.window(1, "Notes")
+    Computer.desktops(2)
     session.sendTo(2)
     Computer.frames(3)
     expect(client.workspace).toBe(2)

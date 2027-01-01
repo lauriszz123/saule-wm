@@ -1,0 +1,81 @@
+-- The green button of a window, as a Mac's: it makes the window fill the
+-- screen, or leave it; with Option held, large and back, and its sign and its
+-- name say which. A window that cannot have the screen for itself (a dialog)
+-- is made large; one of a fixed size can neither, and it stays grey.
+--
+-- Where windows are tiled it floats the window, or tiles it again.
+
+import shine
+from uikit import BuildContext, Element, View
+from wm import Client, Session
+from Palette import Palette
+from WindowButton import WindowButton
+
+export class GreenButton extends View
+  client: Client
+  session: Session
+  lit: boolean
+  -- The button, made by who knows its size: told its mark, whether it can
+  -- be used and what it does.
+  make: fn(string, boolean, fn() -> nil) -> View
+
+  -- Whether Option is down now: a test says so itself.
+  static option: fn() -> boolean = fn() -> boolean
+    return Keyboard.isAnyDown({"lalt", "ralt"})
+  end
+
+  fn init(client: Client, session: Session, lit: boolean, make: fn(string, boolean, fn() -> nil) -> View, key: string? = nil)
+    self.super(key)
+    self.client = client
+    self.session = session
+    self.lit = lit
+    self.make = make
+  end
+
+  -- What it does for `client` now, by its mark (`WindowButton.mark`):
+  -- "leave" the full screen, "fill" it, or "zoom".
+  static fn does(client: Client, session: Session, option: boolean) -> string
+    if client.fullscreen then
+      return "leave"
+    end
+    if session.floats() and client.canFill() and not option then
+      return "fill"
+    end
+    return "zoom"
+  end
+
+  static fn press(client: Client, session: Session) -> nil
+    match GreenButton.does(client, session, GreenButton.option())
+      case "leave" then session.setFull(client, false)
+      case "fill" then session.setFull(client, true)
+      case _ then
+        -- One tiled though the rest float goes back to its own place.
+        if session.floats() and client.floating and not client.pip then
+          session.toggleZoom(client)
+        else
+          session.toggleFloating(client)
+        end
+    end
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if GreenButton.does(self.client, self.session, GreenButton.option()) != el.data.scratch.does then
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local client = self.client
+    local session = self.session
+    local does = GreenButton.does(client, session, GreenButton.option())
+    context.data().scratch.does = does
+    local make = self.make
+    return make(does, client.resizable or client.fullscreen, fn()
+      GreenButton.press(client, session)
+    end)
+  end
+end

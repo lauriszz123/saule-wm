@@ -1,5 +1,5 @@
 -- One of the three round buttons on a floating window's title bar, as a
--- Mac's: close, minimise, zoom. Coloured on the window with the keyboard
+-- Mac's: close, minimise, full screen. Coloured on the window with the keyboard
 -- and under the pointer, grey otherwise; under the pointer it shows what
 -- it does. One that can't be used now stays grey and does nothing.
 -- Together in `WindowButtons`, the pointer over any of them shows it on
@@ -13,7 +13,8 @@ export class WindowButton extends View
   colour: Color
 
   -- What it does, drawn on it under the pointer: "close" (×), "minimise"
-  -- (−) or "zoom" (+).
+  -- (−), "fill" (two corners, pointing out: fill the screen), "leave"
+  -- (pointing in: back to a window) or "zoom" (+).
   mark: string
 
   -- Its window has the keyboard.
@@ -50,7 +51,7 @@ export class WindowButton extends View
   end
 
   -- What it does, as its tooltip and a screen reader say it: "" for a
-  -- mark that is not one of the three.
+  -- mark that is none of them.
   static fn name(mark: string) -> string
     match mark
       case "close" then
@@ -62,6 +63,10 @@ export class WindowButton extends View
           return "Maximise"
         end
         return "Zoom"
+      case "fill" then
+        return "Enter Full Screen"
+      case "leave" then
+        return "Exit Full Screen"
       case _ then
         return ""
     end
@@ -130,10 +135,26 @@ export class WindowButton extends View
         Graphics.line(cx - d, cy - d, cx + d, cy + d)
         Graphics.line(cx - d, cy + d, cx + d, cy - d)
       case "minimise" then Graphics.line(cx - d * 1.3, cy, cx + d * 1.3, cy)
+      case "fill" then WindowButton.corners(cx, cy, d * 1.25, d * 1.6)
+      case "leave" then WindowButton.corners(cx, cy, -d * 0.25, -d * 1.5)
       case _ then
         Graphics.line(cx - d * 1.3, cy, cx + d * 1.3, cy)
         Graphics.line(cx, cy - d * 1.3, cx, cy + d * 1.3)
     end
+  end
+
+  -- Two filled corners, one up at the left and one down at the right, each
+  -- `out` from the middle and `long` along its sides: pointing away from each
+  -- other, or, both less than nothing, at each other.
+  static local fn corners(cx: float, cy: float, out: float, long: float) -> nil
+    Graphics.polygon("fill", {cx - out, cy - out, cx - out + long, cy - out, cx - out, cy - out + long})
+    Graphics.polygon("fill", {cx + out, cy + out, cx + out - long, cy + out, cx + out, cy + out - long})
+  end
+
+  -- A corner of two lines: from the first point to the last by the second.
+  static local fn bend(ax: float, ay: float, bx: float, by: float, cx: float, cy: float) -> nil
+    Graphics.line(ax, ay, bx, by)
+    Graphics.line(bx, by, cx, cy)
   end
 
   -- The retro theme's: a plain square box on the striped title bar of
@@ -163,6 +184,8 @@ export class WindowButton extends View
     match self.mark
       case "zoom" then Graphics.rectangle("line", left, top, side * 0.55, side * 0.55)
       case "minimise" then Graphics.line(left, cy, left + side, cy)
+      case "fill" then WindowButton.corners(left + side / 2.0, cy, side * 0.3, side * 0.45)
+      case "leave" then WindowButton.corners(left + side / 2.0, cy, -side * 0.05, -side * 0.38)
       case _ then nil
     end
   end
@@ -206,6 +229,12 @@ export class WindowButton extends View
         Graphics.line(cx - d, cy - d, cx + d, cy + d)
         Graphics.line(cx - d, cy + d, cx + d, cy - d)
       case "minimise" then Graphics.line(cx - d, cy, cx + d, cy)
+      case "fill" then
+        WindowButton.bend(cx + 1.0, cy - d, cx + d, cy - d, cx + d, cy - 1.0)
+        WindowButton.bend(cx - d, cy + 1.0, cx - d, cy + d, cx - 1.0, cy + d)
+      case "leave" then
+        WindowButton.bend(cx + 1.0, cy - d, cx + 1.0, cy - 1.0, cx + d, cy - 1.0)
+        WindowButton.bend(cx - d, cy + 1.0, cx - 1.0, cy + 1.0, cx - 1.0, cy + d)
       case _ then Graphics.rectangle("line", cx - d, cy - d, d * 2.0, d * 2.0, 1.5)
     end
   end

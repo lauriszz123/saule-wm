@@ -1,0 +1,164 @@
+from WmAppEvents import WmAppEvents
+from Carried import Carried, CarryTarget
+
+-- What the window manager calls back, handed on to what the app gave.
+export class AppEvents implements WmAppEvents
+  chosen: fn(string) -> nil
+  answers: table<integer, fn(string, string) -> nil>
+  opens: (fn(table<string>) -> nil)? = nil
+  drops: (fn(table<string>, float, float) -> nil)? = nil
+  media: (fn(string) -> nil)? = nil
+  target: CarryTarget? = nil
+  ends: (fn(string) -> nil)? = nil
+  context: (fn(string) -> nil)? = nil
+  look: (fn(string) -> nil)? = nil
+  leaving: (fn() -> nil)? = nil
+  moves: (fn(string, string) -> nil)? = nil
+  fills: (fn(boolean) -> nil)? = nil
+
+  -- The app's answers to what is dragged over it (`WmApp.dragSays`,
+  -- `WmApp.dragDone`).
+  local says: fn(string, boolean) -> nil
+  local done: fn(string) -> nil
+
+  -- The files over the window now, and what was last answered of them.
+  local over: Carried? = nil
+  local said: string? = nil
+
+  fn init(says: fn(string, boolean) -> nil, done: fn(string) -> nil)
+    self.says = says
+    self.done = done
+    self.chosen = fn(id: string)
+    end
+    self.answers = {}
+  end
+
+  fn menuChosen(id: string)
+    self.chosen(id)
+  end
+
+  fn noticeAnswered(notice: integer, action: string, reply: string)
+    local answered: (fn(string, string) -> nil)? = self.answers[notice]
+    if answered != nil then
+      Table.removeKey(self.answers, notice)
+      answered!(action, reply)
+    end
+  end
+
+  fn opened(arguments: table<string>)
+    local opens = self.opens
+    if opens != nil then
+      opens!(arguments)
+    end
+  end
+
+  fn dropped(paths: table<string>, x: float, y: float)
+    local target = self.target
+    if target != nil then
+      local files = Carried(paths, x, y)
+      if self.over != nil then
+        files.wish = self.over!.wish
+      end
+      self.over = nil
+      self.said = nil
+      self.done(target!.dropped(files))
+      return
+    end
+    local drops = self.drops
+    if drops != nil then
+      drops!(paths, x, y)
+    end
+  end
+
+  fn dragEntered(window: integer, paths: table<string>, x: float, y: float, wish: string)
+    self.said = nil
+    self.over = Carried(paths, x, y, wish)
+    self.overAgain()
+  end
+
+  fn dragMoved(x: float, y: float, wish: string)
+    local over = self.over
+    if over == nil then
+      return
+    end
+    over!.x = x
+    over!.y = y
+    over!.wish = wish
+    self.overAgain()
+  end
+
+  fn overAgain() -> nil
+    local target = self.target
+    local over = self.over
+    if target == nil or over == nil then
+      return
+    end
+    local how = target!.over(over!)
+    if how != self.said then
+      self.said = how
+      self.says(how, target!.marks())
+    end
+  end
+
+  fn dragLeft()
+    if self.over == nil then
+      return
+    end
+    self.over = nil
+    self.said = nil
+    local target = self.target
+    if target != nil then
+      target!.left()
+    end
+  end
+
+  fn dragEnded(how: string)
+    Carried.own = false
+    local ends = self.ends
+    if ends != nil then
+      ends!(how)
+    end
+  end
+
+  fn fileMoved(was: string, now: string)
+    local moves = self.moves
+    if moves != nil then
+      moves!(was, now)
+    end
+  end
+
+  fn fullScreen(window: integer, on: boolean)
+    local fills = self.fills
+    if fills != nil then
+      fills!(on)
+    end
+  end
+
+  fn contextChosen(id: string)
+    local context = self.context
+    if context != nil then
+      context!(id)
+    end
+  end
+
+  fn lookSaid(what: string)
+    local look = self.look
+    if look != nil then
+      look!(what)
+    end
+  end
+
+  fn ending()
+    local ends = self.leaving
+    if ends != nil then
+      ends!()
+    end
+  end
+
+  fn mediaPressed(button: string)
+    local media = self.media
+    if media != nil then
+      media!(button)
+    end
+  end
+end

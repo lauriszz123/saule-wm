@@ -1,0 +1,369 @@
+import shine
+from uikit import *
+from wm import Client, Screens, Session
+from ui.FullPages import FullPages
+from ui.SpaceSlide import SpaceSlide
+from support.Computer import Computer
+
+-- An app that fills the screen is a desktop of its own.
+
+local numbers = fn(session: Session) -> table<integer>
+  local out: table<integer> = {}
+  for space in session.row() do
+    Table.insert(out, space.number)
+  end
+  return out
+end
+
+local opens = fn(id: integer, title: string, pid: integer, resizable: boolean) -> Client
+  local session = Computer.session!
+  local client = Client(id, title, session.current, 500.0, 300.0, resizable)
+  client.pid = pid
+  Table.insert(session.clients, client)
+  return client
+end
+
+describe "An app that fills the screen" do
+  before do
+    Computer.fresh()
+  end
+
+  after do
+    Headless.endSwipe()
+    Computer.done()
+  end
+
+  test "has a desktop made for it, right of the one it was on, and goes back to that" do
+    local session = Computer.session!
+    Computer.desktops(2)
+    local notes = Computer.window(1, "Notes")
+    local video = Computer.window(2, "Video", 200.0, 100.0)
+    local x = video.drawnX
+    session.askedToFill(video, true)
+    expect(video.fullscreen).toBeTrue()
+    Computer.wait(1.5)
+    local row = session.row()
+    expect(#row).toBe(3)
+    expect(row[1].number).toBe(1)
+    expect(row[2].filled).toBe(2)
+    expect(row[3].number).toBe(2)
+    expect(session.current).toBe(row[2].number)
+    expect(notes.workspace).toBe(1)
+    expect(session.focused).toBe(video)
+    -- It is not one of those counted.
+    expect(#session.spaces.desktops("")).toBe(2)
+    expect(session.spaces.called(2)).toBe(2)
+    expect(session.spaces.called(row[2].number)).toBe(0)
+    -- The whole screen is its own, and nothing under it is drawn.
+    expect(video.drawnW).toBe(1280.0)
+    expect(video.drawnH).toBe(800.0)
+    expect(FullPages.covers(session, "")).toBeTrue()
+    expect(FullPages.chromeSeen(session, "")).toBe(0.0)
+    session.askedToFill(video, false)
+    Computer.wait(1.5)
+    expect(#session.row()).toBe(2)
+    expect(session.current).toBe(1)
+    expect(video.workspace).toBe(1)
+    expect(session.focused).toBe(video)
+    expect(video.drawnX).toBe(x)
+    expect(video.drawnW).toBe(600.0)
+    expect(FullPages.chromeSeen(session, "")).toBe(1.0)
+  end
+
+  test "grows out of its place, the desktop it leaves behind it, and never blinks" do
+    local session = Computer.session!
+    local video = Computer.window(1, "Video", 300.0, 200.0)
+    local bar = Computer.light(640.0, 8.0)
+    local widths: table<float> = {}
+    for on in {true, false} do
+      session.askedToFill(video, on)
+      local last = video.drawnW
+      for i = 1, 60 do
+        Computer.frames(1)
+        -- Each frame it is a step on from the last, no jump.
+        expect(Math.abs(video.drawnW - last) < 250.0).toBeTrue()
+        last = video.drawnW
+        if on and i == 3 then
+          expect(last > 600.0 and last < 1280.0).toBeTrue()
+          expect(Computer.light(640.0, 8.0)).toBe(bar)
+        end
+      end
+    end
+    expect(video.drawnW).toBe(600.0)
+  end
+
+  test "closed or put in the Dock, leads back as well" do
+    local session = Computer.session!
+    Computer.desktops(2)
+    local video = Computer.window(1, "Video")
+    session.askedToFill(video, true)
+    Computer.wait(1.0)
+    session.minimise(video)
+    Computer.wait(1.0)
+    expect(#session.row()).toBe(2)
+    expect(session.current).toBe(1)
+    -- Out of the Dock, it fills the screen again.
+    session.reveal(video)
+    Computer.wait(1.0)
+    expect(#session.row()).toBe(3)
+    expect(video.fullscreen).toBeTrue()
+    expect(session.workspace().filled).toBe(1)
+    session.workspace().remove(video)
+    Table.remove(session.clients, 1)
+    session.refresh()
+    Computer.wait(1.0)
+    expect(#session.row()).toBe(2)
+    expect(session.current).toBe(1)
+  end
+
+  test "goes to the nearest desktop where its own is gone" do
+    local session = Computer.session!
+    Computer.desktops(3)
+    session.show(2)
+    local video = Computer.window(1, "Video")
+    session.askedToFill(video, true)
+    Computer.wait(1.0)
+    session.removeSpace(2)
+    Computer.wait(1.0)
+    expect(session.workspace().filled).toBe(1)
+    session.askedToFill(video, false)
+    Computer.wait(1.0)
+    expect(#session.row()).toBe(2)
+    expect(video.workspace).toBe(session.current)
+    expect(session.workspace().filled).toBe(0)
+  end
+
+  test "does not count towards the sixteen" do
+    local session = Computer.session!
+    Computer.desktops(16)
+    local video = Computer.window(1, "Video")
+    session.askedToFill(video, true)
+    Computer.wait(0.5)
+    expect(#session.row()).toBe(17)
+    expect(session.addSpace()).toBe(nil)
+    expect(#session.spaces.desktops("")).toBe(16)
+  end
+
+  test "is swiped to and from, its picture going with the fingers" do
+    local session = Computer.session!
+    Computer.desktops(2)
+    local video = Computer.window(1, "Video")
+    session.askedToFill(video, true)
+    Computer.wait(1.0)
+    for i = 1, 6 do
+      Headless.swipe(0.02 * (i as float), 0.0)
+      Computer.frames(1)
+    end
+    expect(session.spaceAt < 2.0).toBeTrue()
+    expect(FullPages.chromeSeen(session, "") > 0.0).toBeTrue()
+    expect(FullPages.chromeAlong(session, "") < 0.0).toBeTrue()
+    expect(video.drawnX > 0.0).toBeTrue()
+    for i = 1, 6 do
+      Headless.swipe(0.12 + 0.05 * (i as float), 0.0)
+      Computer.frames(1)
+    end
+    Headless.endSwipe()
+    Computer.wait(1.5)
+    expect(session.current).toBe(1)
+    expect(video.fullscreen).toBeTrue()
+    expect(#session.row()).toBe(3)
+    session.show(session.row()[2].number)
+    Computer.wait(1.5)
+    expect(session.focused).toBe(video)
+  end
+
+  test "asked back and forth quickly, loses neither the keyboard nor its desktop" do
+    local session = Computer.session!
+    Computer.desktops(2)
+    local video = Computer.window(1, "Video")
+    local told = Session.focusTold
+    for i = 1, 9 do
+      session.askedToFill(video, i % 2 == 1)
+      Computer.frames(i % 4)
+    end
+    Computer.wait(1.5)
+    expect(video.fullscreen).toBeTrue()
+    expect(#session.row()).toBe(3)
+    expect(session.workspace().filled).toBe(1)
+    expect(Session.focusTold).toBe(told)
+    expect(video.keyed).toBeTrue()
+    session.askedToFill(video, false)
+    Computer.wait(1.5)
+    expect(#session.row()).toBe(2)
+    expect(Session.focusTold).toBe(told)
+    expect(session.focused).toBe(video)
+  end
+
+  -- A key held or let go of in the very frame it is shown elsewhere: lost,
+  -- it would stay down for the app, and repeat for good.
+  test "has every key, also in the frame it comes to fill the screen and back" do
+    for sized in {true, false} do
+      local session = Computer.fresh(sized: sized)
+      local video = Computer.window(1, "Video")
+      for on in {true, false} do
+        session.askedToFill(video, on)
+        for i = 1, 30 do
+          Computer.frames(1)
+          -- Cleared by a key that went to the app (`ClientWindow.forwardKey`).
+          session.rest.keyWoke = true
+          Keyboard.pressKey("a", {})
+          Computer.frames(1)
+          expect("${sized} ${on} ${i} ${session.rest.keyWoke}").toBe("${sized} ${on} ${i} false")
+        end
+        Computer.wait(1.0)
+      end
+    end
+  end
+
+  test "a button held on it as it grows is let go of in the app" do
+    local session = Computer.session!
+    local video = Computer.window(1, "Video", 300.0, 200.0)
+    Headless.moveMouse(600.0, 400.0)
+    Computer.frames(1)
+    Headless.pressMouse(1)
+    Computer.frames(1)
+    expect(video.pressed).toBe(1)
+    session.askedToFill(video, true)
+    Computer.wait(1.0)
+    expect(video.pressed).toBe(1)
+    Headless.releaseMouse(1)
+    Computer.frames(1)
+    expect(video.pressed).toBe(0)
+  end
+
+  test "keeps its dialogs, and sends its other windows to a desktop, which comes up" do
+    local session = Computer.session!
+    Computer.desktops(2)
+    local app = Computer.window(1, "Player")
+    session.askedToFill(app, true)
+    Computer.wait(1.0)
+    local own = session.current
+    local question = opens(2, "Question", 10, false)
+    question.dialogOf = 1
+    session.opened(question, "player")
+    Computer.wait(0.5)
+    expect(question.workspace).toBe(own)
+    expect(session.current).toBe(own)
+    local second = opens(3, "Player 2", 10, true)
+    session.opened(second, "player")
+    Computer.wait(1.0)
+    expect(second.workspace).toBe(1)
+    expect(session.current).toBe(1)
+    expect(app.fullscreen).toBeTrue()
+  end
+
+  test "another app's window nobody asked for leaves it on the screen" do
+    local session = Computer.session!
+    local app = Computer.window(1, "Player")
+    session.askedToFill(app, true)
+    Computer.wait(1.0)
+    local own = session.current
+    local other = opens(2, "News", 20, true)
+    session.opened(other, "news")
+    session.refresh()
+    Computer.wait(0.5)
+    expect(other.workspace).toBe(1)
+    expect(session.current).toBe(own)
+  end
+
+  test "the Dock leads to it, and to what is on the others" do
+    local session = Computer.session!
+    local notes = Computer.window(1, "Notes")
+    local video = Computer.window(2, "Video")
+    session.askedToFill(video, true)
+    Computer.wait(1.0)
+    session.reveal(notes)
+    Computer.wait(1.0)
+    expect(session.current).toBe(1)
+    session.reveal(video)
+    Computer.wait(1.0)
+    expect(session.workspace().filled).toBe(2)
+  end
+
+  test "no window goes onto its desktop" do
+    local session = Computer.session!
+    local video = Computer.window(1, "Video")
+    session.askedToFill(video, true)
+    Computer.wait(1.0)
+    local own = session.current
+    session.show(1)
+    local notes = Computer.window(2, "Notes")
+    session.moveTo(notes, own)
+    expect(notes.workspace).toBe(1)
+    session.moveTo(video, 1)
+    expect(video.workspace).toBe(own)
+  end
+
+  test "fades with motion reduced, and is there" do
+    local session = Computer.session!
+    local video = Computer.window(1, "Video", 300.0, 200.0)
+    MotionPrefs.reduced = true
+    local most = Computer.jump(fn()
+      session.askedToFill(video, true)
+    end)
+    expect(most < 0.6).toBeTrue()
+    expect(video.fullscreen).toBeTrue()
+    expect(session.workspace().filled).toBe(1)
+  end
+
+  test "arranged in tiles it fills its own desktop, as it did; windowed again, one for itself" do
+    local session = Computer.session!
+    local video = Computer.window(1, "Video")
+    session.askedToFill(video, true)
+    Computer.wait(1.0)
+    session.windowed = false
+    session.arrange(session.windowed)
+    Computer.wait(1.5)
+    expect(#session.row()).toBe(1)
+    expect(video.workspace).toBe(1)
+    expect(video.fullscreen).toBeTrue()
+    expect(video.drawnW).toBe(1280.0)
+    session.windowed = true
+    session.arrange(session.windowed)
+    Computer.wait(1.5)
+    expect(#session.row()).toBe(2)
+    expect(session.workspace().filled).toBe(1)
+  end
+end
+
+describe "An app that was asked for" do
+  before do
+    Computer.fresh()
+  end
+
+  after do
+    Computer.done()
+  end
+
+  test "opens where it was asked for, the view gone elsewhere since, which stays" do
+    local session = Computer.session!
+    Computer.desktops(3)
+    session.show(2)
+    session.opensOn.asked("Editor", 2)
+    Computer.wait(3.0)
+    session.show(3)
+    Computer.wait(3.0)
+    local editor = opens(1, "Editor", 10, true)
+    session.opened(editor, "editor")
+    Computer.wait(1.0)
+    expect(editor.workspace).toBe(2)
+    expect(session.current).toBe(3)
+    -- One nobody asked for opens on what is shown.
+    local other = opens(2, "Other", 20, true)
+    session.opened(other, "other")
+    expect(other.workspace).toBe(3)
+  end
+
+  test "open on another desktop already, is gone to, not brought" do
+    local session = Computer.session!
+    Computer.desktops(2)
+    local notes = Computer.window(1, "Notes")
+    session.show(2)
+    Computer.wait(1.0)
+    expect(#session.workspace().clients()).toBe(0)
+    session.reveal(notes)
+    Computer.wait(1.0)
+    expect(session.current).toBe(1)
+    expect(notes.workspace).toBe(1)
+  end
+end

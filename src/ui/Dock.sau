@@ -14,9 +14,10 @@
 
 import shine
 from uikit import *
-from wm import Client, Program, Session
+from wm import Client, Program, Screens, Session
 from Palette import Palette
 from AppIcon import AppIcon
+from DockFit import DockFit
 from DockKeys import DockKeys
 from Pinstripes import Pinstripes
 from DockApp import DockApp, DockRaise
@@ -237,12 +238,10 @@ export class Dock extends View
     self.session = session
   end
 
-  -- After the line, the apps open that are not kept here: the
-  -- `recentMost` used last, as an iPad's Dock shows, in the order they
-  -- are always in, so that an icon does not move as another app is
-  -- used.
-  static recentMost: integer = 3
-
+  -- After the line, the apps open that are not kept here, in the order
+  -- they are always in, so that an icon does not move as another app is
+  -- used: all of them on a computer, as a Mac's Dock shows, and the few
+  -- used last on a tablet, as an iPad's (`DockFit.most`).
   static fn recents(session: Session) -> table<Program>
     local open: table<Program> = {}
     for program in session.dockPrograms() do
@@ -250,7 +249,8 @@ export class Dock extends View
         Table.insert(open, program)
       end
     end
-    if #open <= Dock.recentMost then
+    local most = DockFit.most(Screens.box(Screens.dockOn()).width, Dock.keptCount(session), session.tablet())
+    if #open <= most then
       return open
     end
     local last: table<string, float> = {}
@@ -266,10 +266,10 @@ export class Dock extends View
     Table.sort(times, fn(a: float, b: float) -> boolean
       return a > b
     end)
-    local least = times[Dock.recentMost]!
+    local least = times[most]!
     local out: table<Program> = {}
     for program in open do
-      if #out < Dock.recentMost and (last[program.path] ?? -1.0) >= least then
+      if #out < most and (last[program.path] ?? -1.0) >= least then
         Table.insert(out, program)
       end
     end
@@ -281,27 +281,26 @@ export class Dock extends View
   -- each side, as an iPad's Dock shrinks as it fills. The Dock stays as
   -- tall; the icons are smaller in it.
   static fn iconNow(session: Session) -> float
-    local wide, _ = Window.getSize()
-    local width = (wide as float) / Window.getScale()
+    local size, _gap = Dock.fitted(session)
+    return size
+  end
+
+  -- That size, and the room between two of them.
+  static fn fitted(session: Session) -> (float, float)
+    local kept = Dock.keptCount(session)
+    local open = #Dock.recents(session)
+    return DockFit.of(Screens.box(Screens.dockOn()).width, kept + open, kept > 0 and open > 0, Dock.icon, session.tablet())
+  end
+
+  -- How many apps are kept in it.
+  static local fn keptCount(session: Session) -> integer
     local kept = 0
     for program in session.dockPrograms() do
       if session.inDock(String.lower(program.name)) then
         kept += 1
       end
     end
-    local recent = #Dock.recents(session)
-    local count = kept + recent
-    if width <= 0.0 or count == 0 then
-      return Dock.icon
-    end
-    local lines = 0
-    if kept > 0 and recent > 0 then
-      lines = 1
-    end
-    -- Its inset (12 a side), a line and its room (17), the gaps (8),
-    -- and 16 points of screen at each side.
-    local room = width - 32.0 - 24.0 - (lines as float) * 17.0 - ((count - 1) as float) * 8.0
-    return Math.clamp(room / (count as float), 28.0, Dock.icon)
+    return kept
   end
 
   -- Whether there is anything to stand in it: an app to open. With none
@@ -315,8 +314,10 @@ export class Dock extends View
   -- All that the Dock is built from, from outside it: its apps, which
   -- have windows, the one being dragged, and its size. Built again only when this changes (`Memo`).
   static fn stamp(session: Session) -> string
+    local size, room = Dock.fitted(session)
     local parts: table<string> = {
-      tostring(Dock.iconNow(session)),
+      tostring(size),
+      tostring(room),
       tostring(session.tablet()),
       session.dockDragging,
       tostring(session.dockLifted),
@@ -352,7 +353,8 @@ export class Dock extends View
     -- twice, its dot says it is open.
     local open = Dock.recents(session)
     Dock.noteLeaving(session, open)
-    local size = Dock.iconNow(session)
+    local size, room = Dock.fitted(session)
+    DockFit.set(size, room, Dock.ready() and not session.tablet())
     local place = 0
     DockKeys.begin()
     -- Room opening for an icon carried over it from the home screen
@@ -370,13 +372,9 @@ export class Dock extends View
     -- Each in a slot of its own, which opens as it comes and closes as
     -- it goes (`DockSlot`), with the room before it.
     local slot = fn(view: View, name: string, leaving: boolean) -> View
-      local gap = 8.0
-      if #items == 0 then
-        gap = 0.0
-      end
       local grows = Dock.ready() and Dock.slotsSeen[name] != true
       Dock.slotsSeen[name] = true
-      return DockSlot(view, session, gap, grows, leaving: leaving, closed: fn()
+      return DockSlot(view, session, #items > 0, grows, leaving: leaving, closed: fn()
         Dock.closed(name)
       end, key: "slot:" .. name)
     end
@@ -440,7 +438,7 @@ export class Dock extends View
       radius: corner
     )
     local pill = DockPlace(glass.background(nil, corner, border: Palette.launcherOutline))
-    DockLens.size = size
+    DockLens.size = DockFit.size()
     return VStack(alignment: StackAlignment.Center) do
       Spacer()
       show(pill)

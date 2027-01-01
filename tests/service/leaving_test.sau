@@ -1,0 +1,70 @@
+import shine
+from uikit import *
+from wm import Session, SessionEnd
+from "wmapi" import WmAppEvents
+from support.Computer import Computer
+
+-- The session's end, for an app that keeps what is not saved by itself
+-- (`WmSettings.setOpen`): told so, once, and not asked to close, which
+-- brought its question up as the screen went dark.
+
+class App implements WmAppEvents
+  ended: integer = 0
+
+  fn ending()
+    self.ended += 1
+  end
+
+  fn menuChosen(id: string)
+  end
+  fn noticeAnswered(notice: integer, action: string, reply: string)
+  end
+  fn opened(arguments: table<string>)
+  end
+  fn dropped(paths: table<string>, x: float, y: float)
+  end
+  fn dragEntered(window: integer, paths: table<string>, x: float, y: float, wish: string)
+  end
+  fn dragMoved(x: float, y: float, wish: string)
+  end
+  fn dragLeft()
+  end
+  fn dragEnded(how: string)
+  end
+  fn mediaPressed(button: string)
+  end
+  fn contextChosen(id: string)
+  end
+  fn lookSaid(what: string)
+  end
+  fn fullScreen(window: integer, on: boolean)
+  end
+  fn fileMoved(was: string, now: string)
+  end
+end
+
+describe "The session's end" do
+  after do
+    Computer.done()
+  end
+
+  test "is said once to an app that keeps what is not saved, and to no other" do
+    local session = Computer.fresh()
+    local keeps = App()
+    local other = App()
+    for id = 1, 3 do
+      local window = Computer.window(id, "~")
+      window.pid = 100
+      if id == 3 then
+        window.pid = 200
+      end
+    end
+    session.listenTo(100, keeps)
+    session.listenTo(200, other)
+    session.showing.say(100, {"--text=1"}, true)
+    session.showing.say(200, {"/a.txt"}, false)
+    session.leave(SessionEnd.logOut)
+    expect(keeps.ended).toBe(1)
+    expect(other.ended).toBe(0)
+  end
+end

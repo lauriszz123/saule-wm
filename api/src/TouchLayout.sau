@@ -112,7 +112,7 @@ export class TouchKey
   end
 
   -- What its action is ("text", "key", "keys", "macro", "dpad", "shift",
-  -- "mod", "page", "next", "hide"), and what follows the colon.
+  -- "mod", "page", "next", "clipboard", "hide"), and what follows the colon.
   fn kind() -> string
     local colon = String.indexOf(self.action, ":")
     if colon == nil then

@@ -1,0 +1,74 @@
+-- The desktops there are, kept in a file so that they are there again, in
+-- their order, at the next start: `~/.config/saule/desktops`
+-- (`Spaces.said`). Written when one is made, taken away or moved, and as
+-- the session ends, for which was on the screen: going from one to
+-- another writes nothing.
+
+from log import Logger
+from wm import Session
+from Storage import Storage
+
+export class Desktops
+  static local log: Logger = Logger("wm.desktops")
+
+  -- What the file has.
+  static local text: string = ""
+
+  static fn path() -> string
+    return Storage.settingsFolder() .. "/desktops"
+  end
+
+  -- Before the first window, and before the first frame.
+  static fn start(session: Session) -> nil
+    Desktops.text = Desktops.read()
+    local shown = session.spaces.take(Desktops.text)
+    if shown > 0 then
+      session.current = shown
+      session.settle()
+    end
+    local seen = session.spaces.changes
+    Table.insert(session.chores, fn()
+      if session.spaces.changes != seen then
+        seen = session.spaces.changes
+        Desktops.save(session.spaces.said(session.current))
+      end
+    end)
+    local before = Session.keepWindows
+    Session.keepWindows = fn()
+      if before != nil then
+        local first: fn() -> nil = before!
+        first()
+      end
+      Desktops.save(session.spaces.said(session.current))
+    end
+  end
+
+  static fn read() -> string
+    local file = Io.open(Desktops.path(), IoMode.Read)
+    if file == nil then
+      return ""
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    return text
+  end
+
+  -- Written beside and renamed over, so a power cut mid-write leaves the
+  -- old file whole.
+  static fn save(text: string) -> nil
+    if text == Desktops.text then
+      return
+    end
+    Desktops.text = text
+    Os.mkdir(Storage.settingsFolder(), true)
+    local part = Desktops.path() .. ".part"
+    local file = Io.open(part, IoMode.Write)
+    if file == nil then
+      Desktops.log.warn("the desktops could not be written down", {path: part})
+      return
+    end
+    file!.write(text)
+    file!.close()
+    Os.rename(part, Desktops.path())
+  end
+end

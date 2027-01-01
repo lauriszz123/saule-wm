@@ -5,12 +5,18 @@
 --
 --   [ Entire Screen ] [ Window ] [ Selection ]  │  Timer: [None] 5 s 10 s  │  [ × ]
 --
--- On a screen too narrow for one row (a tablet held upright), two: what
--- to take a picture of over the timer and the close button.
+-- Where this computer can record its screen (`ScreenRecording`), the bar
+-- starts with which of the two it is to do, and set to record it has a
+-- second row, with what is to be heard: off each time it opens.
+--
+--   [ Screenshot | Record ]  │  [ Entire Screen ] …  │  [ × ]
+--   [ Computer Sound ] [ Microphone ]  │  Timer: [None] 5 s 10 s
+--
+-- On a screen too narrow for that, a row each.
 
 import shine
 from uikit import *
-from wm import Session
+from wm import Screens, ScreenRecording, Session
 from Palette import Palette
 from Dock import Dock
 from HomeBar import HomeBar
@@ -51,40 +57,48 @@ export class ShotTools extends View
       local rule = Spacer().frame(width: 1.0, height: 22.0).background(Palette.launcherOutline)
       return rule.padding(insets: EdgeInsets.symmetric(horizontal: 6.0))
     end
-    local what = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 4.0) do
+    local what: View = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 4.0) do
       show(ShotTools.button("Entire Screen", false, whole))
       show(ShotTools.button("Window", false, window))
       show(ShotTools.button("Selection", false, area))
     end
-    local timing = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 4.0) do
+    local timing: View = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 4.0) do
       Text("Timer").font(13.0).foregroundStyle(Palette.dimText)
       show(ShotTools.button("None", Session.shotDelay == 0, timer(0)))
       show(ShotTools.button("5 s", Session.shotDelay == 5, timer(5)))
       show(ShotTools.button("10 s", Session.shotDelay == 10, timer(10)))
     end
-    local w, h = Window.getSize()
-    local row: View = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 4.0) do
-      show(what)
-      show(line())
-      show(timing)
-      show(line())
-      show(ShotTools.button("×", false, close))
-    end
-    -- In the window manager's points, not the screen's pixels.
-    if (w as float) / Display.scale() < ShotTools.oneRow then
-      local foot = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 4.0) do
-        show(timing)
-        show(line())
-        show(ShotTools.button("×", false, close))
+    local shut = ShotTools.button("×", false, close)
+    local wide = ShotTools.wide()
+    local rows: table<table<View>> = {}
+    if not ScreenRecording.available() then
+      rows = {{what, line(), timing, line(), shut}}
+      if wide < ShotTools.oneRow then
+        rows = {{what}, {timing, line(), shut}}
       end
-      row = VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 6.0) do
-        show(what)
-        show(foot)
+    else
+      local choice = ShotTools.choice(session)
+      if session.film.chosen then
+        local heard = ShotTools.heard(session)
+        rows = {{choice, line(), what, line(), shut}, {heard, line(), timing}}
+        if wide < ShotTools.oneRow then
+          rows = {{choice, line(), shut}, {what}, {heard}, {timing}}
+        end
+      else
+        rows = {{choice, line(), what, line(), timing, line(), shut}}
+        if wide < ShotTools.oneRow + ShotTools.choiceWidth then
+          rows = {{choice, line(), shut}, {what}, {timing}}
+        end
       end
     end
+    local lines: table<View> = {}
+    for each in rows do
+      Table.insert(lines, HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 4.0, children: each))
+    end
+    local row = VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 6.0, children: lines)
     local corner = Palette.round(12.0)
     local glass = Backdrop(
-      child: row.padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0)),
+      child: row.padding(insets: EdgeInsets.symmetric(horizontal: ShotTools.inset() + 2.0, vertical: 8.0)),
       blur: Palette.launcherBlur,
       saturation: Palette.glassSaturation,
       tint: Palette.launcher,
@@ -102,10 +116,63 @@ export class ShotTools extends View
     return placed
   end
 
+  -- How wide the choice between the two is, about.
+  static choiceWidth: float = 190.0
+
+  -- A picture or a recording, in one field, the one in force lit.
+  static fn choice(session: Session) -> View
+    local set = fn(films: boolean) -> Action
+      return fn()
+        session.film.chosen = films
+        session.refresh()
+      end
+    end
+    local films = session.film.chosen
+    local pair = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 0.0) do
+      show(ShotTools.button("Screenshot", not films, set(false)))
+      show(ShotTools.button("Record", films, set(true)))
+    end
+    return pair.padding(insets: EdgeInsets.all(2.0)).background(Palette.onGlass(0.10), Palette.round(8.0))
+  end
+
+  -- What is recorded with the picture, each lit while it is.
+  static fn heard(session: Session) -> View
+    local film = session.film
+    local sounds: table<View> = {
+      ShotTools.button("Computer Sound", film.sound, fn()
+        film.sound = not film.sound
+        session.refresh()
+      end),
+    }
+    if System.microphone then
+      Table.insert(sounds, ShotTools.button("Microphone", film.microphone, fn()
+        film.microphone = not film.microphone
+        session.refresh()
+      end))
+    end
+    return HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 4.0, children: sounds)
+  end
+
+  -- How wide the screen is, in the window manager's points, not the
+  -- screen's pixels.
+  static fn wide() -> float
+    local w, h = Screens.size()
+    return (w as float) / Display.scale()
+  end
+
+  -- The room at each end of a word: less of it on the narrowest phones,
+  -- where the longest line would be cut else.
+  static fn inset() -> float
+    if ShotTools.wide() < 360.0 then
+      return 6.0
+    end
+    return 10.0
+  end
+
   -- How far over the foot of the screen it is: clear of the Dock, and on
   -- a tablet of the home bar's strip under it too.
   static fn above() -> float
-    if System.form == "tablet" then
+    if System.touchForm() then
       return Dock.height + HomeBar.height + 10.0
     end
     return Dock.height + 10.0
@@ -122,10 +189,10 @@ export class ShotTools extends View
     end
     local high = 4.0
     if System.touchForm() then
-      high = 8.0
+      high = 14.0
     end
     local word = Text(label).font(13.0).foregroundStyle(colour)
-    local pill = word.padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: high)).background(fill, Palette.round(6.0))
+    local pill = word.padding(insets: EdgeInsets.symmetric(horizontal: ShotTools.inset(), vertical: high)).background(fill, Palette.round(6.0))
     return Pressable(pill, onTap: pressed, radius: Palette.round(6.0)).accessibility(role: AccessRole.Button, label: label, selected: on)
   end
 end

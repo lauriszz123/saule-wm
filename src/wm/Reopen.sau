@@ -1,0 +1,561 @@
+-- The windows open as the session ends, opened again at the next login, as
+-- a Mac does: each app's, at its place and size, on its workspace, in the
+-- order they stood, the one with the keyboard in front.
+--
+-- What is kept is text (`OpenWindows`), a line a window, which the service layer
+-- writes to a file (`Reopened`): as the session ends, and now and then
+-- while it runs, so that a power cut or a crash comes back too. Whether
+-- windows are opened again is what the box in the Restart, Shut Down and
+-- Log Out question last said (`wanted`); with the question not asked (a
+-- power cut), as on a Mac, the same.
+--
+-- Opening them (`step`, each frame) waits until the desktop is there and
+-- goes an app at a time, each waited for a little: an old disk reading
+-- five apps at once shows none of them for long. The window in front is
+-- opened first, and the rest come in behind it. A window that comes is
+-- known as one of these by its app (`arrived`). An app that is gone, or
+-- opens nothing, is passed over; its place is let go of after `patience`.
+--
+-- A tablet's apps are not opened again.
+
+from log import Logger
+from Client import Client
+from Launcher import Launcher
+from OpenWindows import OpenWindows, ReopenWindow
+from Program import Program
+from Showing import Showing
+from Split import Split
+from Workspace import Workspace
+
+-- An app to start: how many times, and when it was.
+class ReopenApp
+  path: string
+  name: string
+  starts: table<table<string>> = {}
+  startedAt: float = -1.0
+
+  fn init(path: string, name: string)
+    self.path = path
+    self.name = name
+  end
+end
+
+export class Reopen
+  static local log: Logger = Logger("wm.reopen")
+
+  -- After the session is let in, how long the desktop has to itself; how
+  -- long one app is waited for before the next is started; and how long a
+  -- window may take to come and still be put where it was.
+  static rest: float = 0.6
+  static turn: float = 3.0
+  static patience: float = 60.0
+  -- A window gone again this soon was not the one that is meant.
+  static brief: float = 2.0
+
+  -- The box in the question, as it is now, and as it was last answered.
+  ticked: boolean = true
+  wanted: boolean = true
+
+  -- What was open, the lowest window first; the workspace that was shown;
+  -- the screen's size then; and each workspace's tiles (`written`).
+  windows: table<ReopenWindow> = {}
+  shown: integer = 1
+  roomWidth: float = 0.0
+  roomHeight: float = 0.0
+  local trees: table<integer, string> = {}
+
+  -- The apps still to start, the next one first, and those started whose
+  -- windows are awaited.
+  local waiting: table<ReopenApp> = {}
+  local started: table<ReopenApp> = {}
+  local restUntil: float = -1.0
+  local over: boolean = true
+
+  -- The clients that are these windows, by rank, and the one last given
+  -- the keyboard from here: another having it, somebody chose, and it is
+  -- not taken from them.
+  local ranks: table<integer, integer> = {}
+  local clients: table<integer, Client> = {}
+  local given: table<integer, integer> = {}
+  -- The windows that filled the screen, by id: whether the one in front.
+  filled: table<integer, boolean> = {}
+
+  -- When each came, by its client's number, and the last of them.
+  local cameAt: table<integer, float> = {}
+  local lastCame: float = -1.0e9
+
+  -- The box ticked or cleared.
+  fn toggle() -> nil
+    self.ticked = not self.ticked
+  end
+
+  -- The question went away unanswered: the box as it was.
+  fn asked() -> nil
+    self.ticked = self.wanted
+  end
+
+  -- What was kept, taken in as the session starts: `text` as `said` gave
+  -- it.
+  fn take(text: string) -> nil
+    self.windows = {}
+    self.trees = {}
+    self.wanted = true
+    for line in String.split(text, "\n") do
+      local parts = String.split(line, "\t")
+      match parts[1]
+        case "reopen" then
+          self.wanted = parts[2] != "no"
+        case "room" then
+          self.roomWidth = (parts[2] as float?) ?? 0.0
+          self.roomHeight = (parts[3] as float?) ?? 0.0
+        case "shown" then
+          self.shown = (parts[2] as integer?) ?? 1
+        case "tiles" then
+          local number = (parts[2] as integer?) ?? 0
+          self.trees[number] = parts[3] ?? ""
+        case "window" then
+          if #parts >= 9 then
+            Table.insert(self.windows, OpenWindows.read(parts, #self.windows + 1))
+          end
+        case _ then nil
+      end
+    end
+    self.ticked = self.wanted
+  end
+
+  -- The windows open now, as text (`OpenWindows.said`).
+  fn said(
+    workspaces: table<Workspace>,
+    clients: table<Client>,
+    shown: integer,
+    front: Client?,
+    width: float,
+    height: float,
+    appOf: fn(Client) -> Program?,
+    byUse: table<Client>? = nil
+  ) -> string
+    return OpenWindows.said(self.wanted, workspaces, clients, shown, front, width, height, appOf, byUse)
+  end
+
+  -- The session was let in: the windows kept are to be opened, but for a
+  -- tablet's (`tablet`), and `logins`, the apps opened at login, after
+  -- them, each that is not one of theirs. False where there is nothing to
+  -- open, and those are the caller's to start.
+  fn begin(logins: table<Program>, tablet: boolean) -> boolean
+    if tablet or not self.wanted or #self.windows == 0 then
+      self.windows = {}
+      return false
+    end
+    self.over = false
+    self.restUntil = Os.clock() + Reopen.rest
+    self.waiting = Reopen.apps(self.windows)
+    for program in logins do
+      if self.waitingFor(program.name) == nil then
+        local app = ReopenApp(program.path, program.name)
+        app.starts = {{}}
+        Table.insert(self.waiting, app)
+      end
+    end
+    Reopen.log.info("windows to open again", {windows: #self.windows, apps: #self.waiting})
+    return true
+  end
+
+  -- The apps of `windows`, that of the front one first and then down, each
+  -- with what to start it with, a start at a time.
+  static local fn apps(windows: table<ReopenWindow>) -> table<ReopenApp>
+    local order: table<ReopenWindow> = {}
+    for window in windows do
+      if window.has("front") then
+        Table.insert(order, window)
+      end
+    end
+    for i = #windows, 1, -1 do
+      if not windows[i]!.has("front") then
+        Table.insert(order, windows[i]!)
+      end
+    end
+    local apps: table<ReopenApp> = {}
+    for window in order do
+      local app: ReopenApp? = nil
+      for one in apps do
+        if one.path == window.path then
+          app = one
+        end
+      end
+      if app == nil then
+        app = ReopenApp(window.path, window.name)
+        Table.insert(apps, app!)
+      end
+      if window.has("start") then
+        Table.insert(app!.starts, window.arguments)
+      end
+    end
+    for app in apps do
+      if #app.starts == 0 then
+        app.starts = {{}}
+      end
+    end
+    return apps
+  end
+
+  local fn waitingFor(name: string) -> ReopenApp?
+    for app in self.waiting do
+      if String.lower(app.name) == String.lower(name) then
+        return app
+      end
+    end
+    return nil
+  end
+
+  -- Whether windows are still being opened again: what is open now is not
+  -- yet all there was, and not to be kept in its place.
+  fn busy() -> boolean
+    return not self.over
+  end
+
+  -- Each frame: the next app started once the last one's window is here,
+  -- or has taken its turn.
+  fn step() -> nil
+    if self.over then
+      return
+    end
+    local now = Os.clock()
+    if now < self.restUntil then
+      return
+    end
+    for i = #self.started, 1, -1 do
+      local app = self.started[i]!
+      if not self.awaits(app) then
+        Table.remove(self.started, i)
+      elseif now - app.startedAt > Reopen.patience then
+        self.giveUp(app)
+        Table.remove(self.started, i)
+      end
+    end
+    for app in self.started do
+      if now - app.startedAt < Reopen.turn then
+        return
+      end
+    end
+    if #self.waiting > 0 then
+      local app = self.waiting[1]!
+      Table.remove(self.waiting, 1)
+      self.start(app)
+      return
+    end
+    if #self.started == 0 and now - self.lastCame > Reopen.brief then
+      self.over = true
+      self.windows = {}
+      self.trees = {}
+      Reopen.log.info("windows opened again")
+    end
+  end
+
+  local fn start(app: ReopenApp) -> nil
+    if not Reopen.there(app.path) then
+      Reopen.log.info("not opened again, as it is gone", {name: app.name})
+      self.giveUp(app)
+      return
+    end
+    app.startedAt = Os.clock()
+    for arguments in app.starts do
+      -- A file deleted since: the app without it.
+      Launcher.start(Reopen.program(app), Showing.there(arguments))
+    end
+    Table.insert(self.started, app)
+  end
+
+  static local fn program(app: ReopenApp) -> Program
+    if String.starts(app.path, Program.linuxPrefix) then
+      return Program.linux(String.sub(app.path, String.len(Program.linuxPrefix) + 1), app.name)
+    end
+    return Program(app.path)
+  end
+
+  -- Whether the app at `path` can be started: a Linux app's entry is looked
+  -- for by the bridge, which says nothing where there is none.
+  static local fn there(path: string) -> boolean
+    if String.starts(path, Program.linuxPrefix) then
+      return Launcher.linuxOn()
+    end
+    return Os.exists(path)
+  end
+
+  local fn awaits(app: ReopenApp) -> boolean
+    for window in self.windows do
+      if window.path == app.path and not window.done then
+        return true
+      end
+    end
+    return false
+  end
+
+  local fn giveUp(app: ReopenApp) -> nil
+    for window in self.windows do
+      if window.path == app.path then
+        window.done = true
+      end
+    end
+  end
+
+  -- The apps of the windows kept, the one used last first, for a tablet
+  -- to show as cards rather than open (`Asleep`); those that are gone left
+  -- out.
+  fn kept() -> table<Program>
+    local out: table<Program> = {}
+    if not self.wanted then
+      return out
+    end
+    for i = #self.windows, 1, -1 do
+      local window = self.windows[i]!
+      if Reopen.there(window.path) then
+        local app = Reopen.program(ReopenApp(window.path, window.name))
+        Table.insert(out, app.with(Showing.there(window.arguments)))
+      end
+    end
+    return out
+  end
+
+  -- The app called `name` ended, or could not be started: true where it
+  -- was one of these and never showed a window, which is not said.
+  fn failed(name: string) -> boolean
+    for i = #self.started, 1, -1 do
+      local app = self.started[i]!
+      if String.lower(app.name) == String.lower(name) and self.awaits(app) then
+        Reopen.log.info("not opened again, as it ended", {name: name})
+        self.giveUp(app)
+        Table.remove(self.started, i)
+        return true
+      end
+    end
+    return false
+  end
+
+  -- The app called `name` was asked for while its windows are on their
+  -- way: it is started now if it was not, and has the keyboard as it comes,
+  -- rather than being opened a second time. False where it is not one of
+  -- these.
+  fn hasten(name: string) -> boolean
+    if self.over then
+      return false
+    end
+    local app = self.waitingFor(name)
+    if app != nil then
+      for i = 1, #self.waiting do
+        if self.waiting[i] == app then
+          Table.remove(self.waiting, i)
+          break
+        end
+      end
+      self.restUntil = -1.0
+      self.start(app!)
+    else
+      for one in self.started do
+        if String.lower(one.name) == String.lower(name) and self.awaits(one) then
+          app = one
+        end
+      end
+    end
+    if app == nil or not self.awaits(app!) then
+      return false
+    end
+    local last: ReopenWindow? = nil
+    for window in self.windows do
+      window.drop("front")
+      if window.path == app!.path and not window.done then
+        last = window
+      end
+    end
+    Table.insert(last!.marks, "front")
+    last!.drop("minimised")
+    return true
+  end
+
+  -- `client`, a window of `app`, just opened: where it was one of these, it
+  -- is put where it was, on its workspace of `workspaces`, and true is
+  -- answered; `tiles` says whether windows are tiled now, `width` and
+  -- `height` what the screen has.
+  fn arrived(client: Client, app: Program, workspaces: table<Workspace>, tiles: boolean, width: float, height: float) -> boolean
+    if self.over or client.dialogOf != 0 then
+      return false
+    end
+    -- Of its app's windows, the one its app was started for (the same
+    -- file); else the first. One of a fixed size is none that was not: a
+    -- question the app begins with, whose window is still to come.
+    local window: ReopenWindow? = nil
+    local showing = String.join("\n", app.arguments)
+    for one in self.windows do
+      local same = one.path == app.path or String.lower(one.name) == String.lower(app.name)
+      if not one.done and same and (client.resizable or one.has("fixed")) then
+        local suits = String.join("\n", one.arguments) == showing
+        if window == nil or (suits and String.join("\n", window!.arguments) != showing) then
+          window = one
+        end
+      end
+    end
+    if window == nil then
+      return false
+    end
+    local was = window!
+    was.done = true
+    client.first = false
+    client.asked = was.has("start")
+    client.workspace = OpenWindows.desktop(workspaces, was.workspace).number
+    if was.has("full") then
+      self.filled[client.id] = was.has("front")
+    end
+    self.cameAt[client.id] = Os.clock()
+    self.lastCame = Os.clock()
+    self.ranks[client.id] = was.rank
+    self.clients[was.rank] = client
+    if was.width > 0.0 then
+      self.put(client, was, width, height)
+    end
+    if client.resizable then
+      client.byMode = not tiles and not was.has("own")
+      client.floating = not tiles or was.has("own")
+      -- Tiled, it has where it floats to go back to.
+      if not client.floating and client.placed then
+        client.floated = {client.x, client.y, client.width, client.height}
+      end
+    end
+    client.onTop = was.has("top")
+    client.zoomed = client.floating and was.has("zoomed")
+    for mark in was.marks do
+      if client.floating and String.starts(mark, "snapped:") then
+        client.snapped = String.sub(mark, 9)
+      end
+    end
+    if was.has("minimised") then
+      client.minimised = true
+      client.dockApp = String.lower(app.name)
+      return true
+    end
+    self.into(OpenWindows.desktop(workspaces, client.workspace), client, was)
+    return true
+  end
+
+  -- `client` closed. Where it had only just come, its place is the next
+  -- one's of its app: one that is shown for a moment before the window
+  -- itself, or before a question.
+  fn gone(client: Client) -> nil
+    local rank: integer? = self.ranks[client.id]
+    if self.over or rank == nil or Os.clock() - (self.cameAt[client.id] ?? -1.0e9) > Reopen.brief then
+      return
+    end
+    Table.removeKey(self.ranks, client.id)
+    Table.removeKey(self.clients, rank!)
+    for window in self.windows do
+      if window.rank == rank! then
+        window.done = false
+        for app in self.started do
+          if app.path == window.path then
+            return
+          end
+        end
+        -- Waited for anew, while the other apps go on being opened.
+        local app = ReopenApp(window.path, window.name)
+        app.startedAt = Os.clock() - Reopen.turn
+        Table.insert(self.started, app)
+      end
+    end
+  end
+
+  -- `client` at its place and size, on a screen that may be smaller now.
+  local fn put(client: Client, was: ReopenWindow, width: float, height: float) -> nil
+    if client.resizable then
+      client.width = Math.max(was.width, client.leastWidth)
+      client.height = Math.max(was.height, client.leastHeight)
+    end
+    client.x = was.x
+    client.y = was.y
+    if width < self.roomWidth then
+      client.x = Math.max(Math.min(client.x, width - client.width), 0.0)
+    end
+    if height < self.roomHeight then
+      client.y = Math.max(Math.min(client.y, client.y - (self.roomHeight - height)), 0.0)
+    end
+    client.placed = true
+  end
+
+  -- `client` into `workspace`: among its tiles as they were, or over them
+  -- in its order; the keyboard its own only where nobody has chosen another.
+  local fn into(workspace: Workspace, client: Client, was: ReopenWindow) -> nil
+    local had = workspace.focused
+    if client.floating or not self.tiled(workspace, client) then
+      workspace.add(client, Split.Horizontal)
+    end
+    if client.floating then
+      local windows = workspace.floating
+      for i = #windows, 1, -1 do
+        if windows[i] == client then
+          Table.remove(windows, i)
+        end
+      end
+      local at = #windows + 1
+      for i = #windows, 1, -1 do
+        local rank: integer? = self.ranks[windows[i]!.id]
+        if rank == nil or rank! > was.rank then
+          at = i
+        end
+      end
+      Table.insert(windows, client, at)
+      workspace.stack()
+    end
+
+    local taken = had != nil and (self.given[workspace.number] ?? 0) != had!.id
+    local keys = was.has("front") or was.has("keys")
+    local over = had == nil or (self.ranks[had!.id] ?? 0) < was.rank
+    local held = had != nil and self.keyed(had!)
+    if not taken and (keys or (over and not held)) then
+      workspace.focused = client
+      self.given[workspace.number] = client.id
+    else
+      workspace.focused = had
+    end
+  end
+
+  -- Whether `client` had the keyboard of its workspace.
+  local fn keyed(client: Client) -> boolean
+    local rank = self.ranks[client.id] ?? 0
+    for window in self.windows do
+      if window.rank == rank then
+        return window.has("front") or window.has("keys")
+      end
+    end
+    return false
+  end
+
+  -- `client` among the tiles of `workspace` as they were, with those of
+  -- them that are here; false where another window has been tiled there
+  -- since, and it goes in as any new one does.
+  local fn tiled(workspace: Workspace, client: Client) -> boolean
+    local tree: string? = self.trees[workspace.number]
+    if tree == nil then
+      return false
+    end
+    if workspace.root != nil then
+      local here: table<Client> = {}
+      Workspace.collect(workspace.root!, here)
+      for one in here do
+        if self.ranks[one.id] == nil then
+          return false
+        end
+      end
+    end
+    local clients: table<integer, Client> = {}
+    for rank, one in self.clients do
+      local still = one == client or workspace.find(one) != nil
+      if still then
+        clients[rank] = one
+      end
+    end
+    local root = OpenWindows.tree(tree!, clients)
+    if root == nil or root!.find(client) == nil then
+      return false
+    end
+    Workspace.arrangedAt = Os.clock()
+    workspace.root = root
+    return true
+  end
+end

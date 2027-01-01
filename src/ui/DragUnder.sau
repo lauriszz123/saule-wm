@@ -1,0 +1,135 @@
+-- What files being dragged are over: the window whose app is under the
+-- pointer, and where on it; or the Dock, and the icon there. Found among
+-- the views themselves, the front one first, so it is what is seen: not a
+-- window behind another or behind a menu, an app a tablet keeps behind
+-- the one in front, nor one minimised.
+
+from uikit import *
+from wm import Client, Program, Session
+from AppIcon import AppIcon
+from ClientView import ClientView
+from DeskLayer import DeskGround
+from ShotThumbnail import ShotPicture
+from DockLens import DockPlace, DockRoom
+
+export class DragUnder
+  client: Client? = nil
+  -- Where on its app's part, in points.
+  x: float = 0.0
+  y: float = 0.0
+  -- Over the Dock, and the app whose icon is there, if any.
+  dock: boolean = false
+  program: Program? = nil
+  -- Over the wallpaper.
+  desk: boolean = false
+
+  fn init()
+  end
+
+  -- What is at (`x`, `y`) on the screen, `layer` (what draws the files)
+  -- left out.
+  static fn at(session: Session, layer: Element, x: float, y: float) -> DragUnder
+    local out = DragUnder()
+    local root = layer
+    while root.parent != nil do
+      root = root.parent!
+    end
+    out.look(root, layer, x, y)
+    if out.dock then
+      out.program = DragUnder.appAt(session, x, y)
+    end
+    return out
+  end
+
+  -- Whether something in `el`, or it, is there; (`x`, `y`) from its
+  -- parent's corner.
+  local fn look(el: Element, layer: Element, x: float, y: float) -> boolean
+    if el == layer or el.still or el.unseen then
+      return false
+    end
+    local lx = x - el.offset.dx
+    local ly = y - el.offset.dy
+    if lx < 0.0 or ly < 0.0 or lx >= el.size.width or ly >= el.size.height then
+      return false
+    end
+    local view: View = el.view
+    if view is ClientView then
+      self.client = view.client
+      self.x = lx
+      self.y = ly
+      return true
+    end
+    -- Picked up and let go where it was: it is to be there still.
+    if view is ShotPicture then
+      return true
+    end
+    if view is DeskGround then
+      self.desk = true
+      return true
+    end
+    if view is DockRoom or view is DockPlace then
+      self.dock = true
+      return true
+    end
+    for i = el.childCount(), 1, -1 do
+      if self.look(el.childAt(i)!, layer, lx - el.shiftX, ly - el.shiftY) then
+        return true
+      end
+    end
+    return view.occludes(el)
+  end
+
+  -- What is seen of `box` (left, top, right, bottom), which lies round
+  -- `client`: without what the windows in front of it cover, in pieces.
+  static fn seen(session: Session, client: Client, box: table<float>) -> table<table<float>>
+    local pieces: table<table<float>> = {box}
+    local above = false
+    for other in session.workspace().floating do
+      if above and not other.minimised then
+        local left = other.drawnX
+        local top = other.drawnY
+        local right = left + other.drawnW
+        local bottom = top + other.drawnH
+        local rest: table<table<float>> = {}
+        for p in pieces do
+          if left >= p[3]! or right <= p[1]! or top >= p[4]! or bottom <= p[2]! then
+            Table.insert(rest, p)
+          else
+            -- Over it, under it, and beside it.
+            local high = Math.max(top, p[2]!)
+            local low = Math.min(bottom, p[4]!)
+            DragUnder.piece(rest, p[1]!, p[2]!, p[3]!, high)
+            DragUnder.piece(rest, p[1]!, low, p[3]!, p[4]!)
+            DragUnder.piece(rest, p[1]!, high, left, low)
+            DragUnder.piece(rest, right, high, p[3]!, low)
+          end
+        end
+        pieces = rest
+      end
+      above = above or other == client
+    end
+    return pieces
+  end
+
+  static local fn piece(pieces: table<table<float>>, left: float, top: float, right: float, bottom: float) -> nil
+    if right > left and bottom > top then
+      Table.insert(pieces, {left, top, right, bottom})
+    end
+  end
+
+  -- The app in the Dock whose icon is at (`x`, `y`), or half the gap
+  -- beside it, so that there is one all along the Dock.
+  static fn appAt(session: Session, x: float, y: float) -> Program?
+    for program in session.dockPrograms() do
+      local place = AppIcon.at("dock:" .. String.lower(program.name))
+      if place != nil then
+        local left = place![1]! - 4.0
+        local s = place![3]! + 8.0
+        if x >= left and x < left + s then
+          return program
+        end
+      end
+    end
+    return nil
+  end
+end

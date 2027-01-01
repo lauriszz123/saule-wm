@@ -1,0 +1,340 @@
+-- The start screen, taken over from the kernel, and the black the session
+-- ends in.
+--
+-- From the first framebuffer on, the kernel shows Saule's sun in white on
+-- black and a thin bar under it (saule-linux's docs/booting.md), and goes
+-- on showing it until the window manager has drawn its first frame. That
+-- frame is the same picture in the same place, the bar as far as it was:
+-- nobody sees one take over from the other. Then the bar fills, and black
+-- and sun fade away over what is there by now: the desktop, the login
+-- screen or the first start's setup.
+--
+-- After a Log Out, or a session that ended by itself, the kernel's screen
+-- is black, and so is this: only the fade.
+--
+-- Restart, Shut Down and Log Out fade to black before the session ends
+-- (`gone`), and the kernel stays black after.
+--
+-- Under it everything is already in use: what is typed is the login's. The
+-- pointer is not shown on it, and presses nothing.
+
+import shine
+from uikit import *
+from wm import Keymap, Rotation, Screens, Session
+from FrameStep import FrameStep
+from Palette import Palette
+from SunLogo import SunLogo
+
+export class StartScreen extends View
+  session: Session
+
+  -- What the kernel says it shows: "on", how far the bar is, in
+  -- millionths, and how far it all has faded in, in thousandths; "out",
+  -- "black", "failed" or "off". `SAULE_WM_START="on 800000 1000"`
+  -- stands in for it, for working on this.
+  static file: string = "/sys/module/fb/parameters/start_screen"
+
+  -- How long the bar takes to fill, the screen to fade away and, at the
+  -- end, to go black, in seconds.
+  static fills: float = Durations.base
+  static lifts: float = Durations.slow
+  static falls: float = Durations.slow
+  -- The bar waits this long at most for the desktop to draw quickly
+  -- enough for a fade: its first frames load its pictures.
+  static patience: float = 1.0
+  static quick: float = 0.12
+
+  -- Where it is: "" not looked yet, "waits", "fills", "lifts", "away",
+  -- "falls" and "black".
+  static at: string = ""
+  -- Whether the sun is there, how far the bar is (0 to 1), and how much
+  -- of the black there is.
+  static local sun: boolean = false
+  static local reached: float = 0.0
+  static local shade: float = 0.0
+  -- How far the sun and the bar have faded in: where the kernel has come
+  -- when the session is quick, and on from there.
+  static lit: float = 1.0
+  -- Frames of it drawn, since when, and whether init knows.
+  static local drawn: integer = 0
+  static local since: float = 0.0
+  static local said: boolean = false
+  static local ticked: integer = 0
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn mirrors() -> boolean
+    return false
+  end
+
+  -- What is shown as the window manager starts, looked at once.
+  static fn look() -> nil
+    if StartScreen.at != "" then
+      return
+    end
+    StartScreen.begin(StartScreen.now())
+  end
+
+  -- What the kernel says now.
+  static local fn now() -> string
+    local now = Os.getenv("SAULE_WM_START") ?? ""
+    if now == "" and Keymap.host == "saule" then
+      local file = Io.open(StartScreen.file, IoMode.Read)
+      if file != nil then
+        now = file!.read("a") ?? ""
+        file!.close()
+      end
+    end
+    return String.trim(now)
+  end
+
+  -- How far the bar is, and how far it all has faded in.
+  static local fn read(now: string) -> (float, float)
+    local said = String.split(now, " ")
+    local reached = 0.0
+    local lit = 1.0
+    if #said >= 2 then
+      reached = (((said[2] as integer?) ?? 0) as float) / 1000000.0
+    end
+    if #said >= 3 then
+      lit = (((said[3] as integer?) ?? 1000) as float) / 1000.0
+    end
+    return Math.clamp(reached, 0.0, 1.0), Math.clamp(lit, 0.0, 1.0)
+  end
+
+  -- How much light there is `at` of the way into the fade (0 to 1) of the
+  -- sun, or of the bar, which begins a little later: the kernel's numbers.
+  static local fn light(at: float, later: float) -> float
+    local t = Math.clamp((at * 500.0 - later) / 400.0, 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+  end
+
+  static fn begin(now: string) -> nil
+    StartScreen.at = "away"
+    StartScreen.sun = String.starts(now, "on ")
+    StartScreen.shade = 0.0
+    StartScreen.drawn = 0
+    StartScreen.said = false
+    StartScreen.ticked = 0
+    StartScreen.since = Os.clock()
+    if StartScreen.sun then
+      StartScreen.reached, StartScreen.lit = StartScreen.read(now)
+    end
+    if StartScreen.sun or now == "black" then
+      StartScreen.at = "waits"
+      StartScreen.shade = 1.0
+    end
+  end
+
+  -- Whether nothing under it can be seen.
+  static fn covers() -> boolean
+    return StartScreen.shade >= 1.0
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    StartScreen.look()
+    if StartScreen.sun and StartScreen.lit < 1.0 and StartScreen.drawn > 0 then
+      StartScreen.lit = Math.min(StartScreen.lit + FrameStep.of(dt) / 0.5, 1.0)
+      el.markNeedsPaint()
+    end
+    match StartScreen.at
+      case "waits" then self.wait(el, dt)
+      case "fills" then
+        local step = FrameStep.of(dt) / Palette.motion(StartScreen.fills)
+        StartScreen.reached = Math.min(StartScreen.reached + step, 1.0)
+        StartScreen.markBar(el)
+        if StartScreen.reached >= 1.0 then
+          StartScreen.at = "lifts"
+        end
+      case "lifts" then
+        StartScreen.shade = Math.max(StartScreen.shade - FrameStep.of(dt) / StartScreen.lifts, 0.0)
+        el.markNeedsPaint()
+        if StartScreen.shade <= 0.0 then
+          StartScreen.at = "away"
+        end
+      case "falls" then
+        StartScreen.shade = Math.min(StartScreen.shade + FrameStep.of(dt) / StartScreen.falls, 1.0)
+        el.markNeedsPaint()
+        if StartScreen.shade >= 1.0 then
+          StartScreen.at = "black"
+          StartScreen.drawn = 0
+        end
+      case "black" then el.markNeedsPaint()
+      -- Never there: init told all the same, a frame having been shown.
+      case _ then
+        StartScreen.ticked += 1
+        if StartScreen.ticked > 1 then
+          StartScreen.tellInit()
+        end
+    end
+  end
+
+  -- The first frames: init told once one has been shown, and the bar on
+  -- as soon as they come quickly.
+  local fn wait(el: Element, dt: float) -> nil
+    el.markNeedsPaint()
+    if StartScreen.drawn == 0 then
+      return
+    end
+    StartScreen.tellInit()
+    if StartScreen.drawn < 2 then
+      return
+    end
+    if dt < StartScreen.quick or Os.clock() - StartScreen.since > StartScreen.patience then
+      StartScreen.at = "lifts"
+      if StartScreen.sun then
+        StartScreen.at = "fills"
+      end
+    end
+  end
+
+  -- The screen is the session's now: init leaves black under it, for when
+  -- it ends.
+  static local fn tellInit() -> nil
+    if StartScreen.said then
+      return
+    end
+    StartScreen.said = true
+    local up = Os.getenv("SAULE_STARTED")
+    if up != nil then
+      local file = Io.open(up!, IoMode.Write)
+      if file != nil then
+        file!.close()
+      end
+    end
+  end
+
+  -- The session is ending: black over everything, and true once that has
+  -- been on the screen. At once where it is dark already, or in a window
+  -- of another desktop.
+  static fn gone(session: Session) -> boolean
+    if session.screenDark >= 1.0 or (Keymap.host != "saule" and Os.getenv("SAULE_WM_START") == nil) then
+      return true
+    end
+    if StartScreen.at != "falls" and StartScreen.at != "black" then
+      StartScreen.at = "falls"
+      StartScreen.sun = false
+    end
+    Repaint.requestMarked()
+    return StartScreen.at == "black" and StartScreen.drawn > 0
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  -- Nothing under it is pressed while it hides it, and there is no
+  -- pointer on it.
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    if not StartScreen.covers() and StartScreen.at != "falls" then
+      return false
+    end
+    Cursors.request("none")
+    return true
+  end
+
+  -- The sun's side, the bar's width and height, and its top under the
+  -- screen's middle, in the screen's own pixels, as the kernel works them
+  -- out (fb_start_screen.c): the two must stay the same.
+  static fn places(w: integer, h: integer) -> (integer, integer, integer, integer)
+    local least = Math.min(w, h)
+    local sun = Math.floor((least as float) / 8.0)
+    local wide = Math.floor((least as float) / 5.0)
+    if h * 5 >= w * 9 then
+      -- A phone, upright.
+      sun = Math.floor((least as float) / 5.0)
+      wide = Math.floor((least as float) * 2.0 / 5.0)
+    end
+    sun = sun - sun % 2
+    wide = wide - wide % 2
+    return sun, wide, Math.max(Math.floor((least as float) / 180.0), 3), sun
+  end
+
+  -- Only the bar is drawn again as it fills.
+  static local fn markBar(el: Element) -> nil
+    if not StartScreen.sun or Rotation.turns != 0 or Screens.several() then
+      el.markNeedsPaint()
+      return
+    end
+    local s = Display.scale()
+    local w = Math.floor(el.size.width * s + 0.5)
+    local h = Math.floor(el.size.height * s + 0.5)
+    local _, wide, high, down = StartScreen.places(w, h)
+    local left = Math.floor((w as float) / 2.0) - Math.floor((wide as float) / 2.0)
+    local top = Math.floor((h as float) / 2.0) + down
+    el.markMovedWithin(((left - 1) as float) / s, ((top - 1) as float) / s, ((left + wide + 1) as float) / s, ((top + high + 1) as float) / s, true)
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local shade = StartScreen.shade
+    if shade <= 0.0 then
+      return
+    end
+    -- The kernel's bar went on while the rest of the first frame was
+    -- drawn: as far as it is by now.
+    if StartScreen.drawn == 0 and StartScreen.sun then
+      local reached, lit = StartScreen.read(StartScreen.now())
+      StartScreen.reached = Math.max(StartScreen.reached, reached)
+      StartScreen.lit = lit
+    end
+    StartScreen.drawn += 1
+    Graphics.setColor(0.0, 0.0, 0.0, shade)
+    Graphics.rectangle("fill", x, y, el.size.width, el.size.height)
+    if not StartScreen.sun then
+      return
+    end
+    -- In the middle of each display, as the kernel has it on each.
+    if not Screens.several() then
+      StartScreen.picture(x, y, el.size.width, el.size.height)
+      return
+    end
+    for screen in Screens.all do
+      local box = Screens.box(Screens.nameOf(screen))
+      StartScreen.picture(x + box.x, y + box.y, box.width, box.height)
+    end
+  end
+
+  -- The sun and the bar on the display at (`x`, `y`), `width` by `height`,
+  -- in points.
+  static local fn picture(x: float, y: float, width: float, height: float) -> nil
+    local shade = StartScreen.shade
+    -- A tablet's screen turned: the kernel's picture is upright on the
+    -- glass, and so is this.
+    local s = Display.scale()
+    local w = Math.floor(width * s + 0.5)
+    local h = Math.floor(height * s + 0.5)
+    if Rotation.turns % 2 == 1 then
+      w, h = h, w
+    end
+    local sun, wide, high, down = StartScreen.places(w, h)
+    Graphics.push("all")
+    Graphics.scale(1.0 / s, 1.0 / s)
+    if Rotation.turns == 0 then
+      Graphics.translate(Math.floor(x * s + (w as float) / 2.0) as float, Math.floor(y * s + (h as float) / 2.0) as float)
+    else
+      Graphics.translate((x + width / 2.0) * s, (y + height / 2.0) * s)
+      Graphics.rotate(-Math.pi / 2.0 * (Rotation.turns as float))
+    end
+    SunLogo.sun(0.0, 0.0, sun as float, Color(1.0, 1.0, 1.0, shade * StartScreen.light(StartScreen.lit, 0.0)))
+    shade = shade * StartScreen.light(StartScreen.lit, 100.0)
+    local left = -((wide / 2) as float)
+    local top = down as float
+    local round = (high as float) / 2.0
+    local grey = 60.0 / 255.0
+    Graphics.setColor(grey, grey, grey, shade)
+    Graphics.rectangle("fill", left, top, wide as float, high as float, round)
+    local filled = (wide as float) * StartScreen.reached
+    if filled >= high as float then
+      Graphics.setColor(1.0, 1.0, 1.0, shade)
+      Graphics.rectangle("fill", left, top, filled, high as float, round)
+    end
+    Graphics.pop()
+  end
+end

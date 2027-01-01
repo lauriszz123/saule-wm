@@ -1,0 +1,74 @@
+-- A tablet's and a phone's apps that were open when it was last turned
+-- off: cards in the app switcher after those of the apps open now, as an
+-- iPad's are after a restart. None of them runs until its card is tapped,
+-- or it is opened in another way, so starting costs nothing for them; a
+-- card swept up is forgotten.
+--
+-- A card is a `Client` the display server has none of, its number below 0
+-- and in no workspace: only the switcher asks for them (`Session.cards`).
+
+import shine
+from Client import Client
+from Program import Program
+
+export class Asleep
+  -- The cards, the app used last first.
+  cards: table<Client> = {}
+  local apps: table<integer, Program> = {}
+  local count: integer = 0
+
+  -- `apps`, each with what it was showing, the one used last first; not
+  -- those of `open`, which open by themselves.
+  fn take(apps: table<Program>, open: table<Program>) -> nil
+    for app in apps do
+      local known = false
+      for other in open do
+        if other.isCalled(app.name) then
+          known = true
+        end
+      end
+      if not known and self.named(app.name) == nil then
+        self.count += 1
+        local title = ""
+        for argument in app.arguments do
+          if title == "" and String.starts(argument, "/") then
+            local parts = String.split(argument, "/")
+            title = parts[#parts]
+          end
+        end
+        local client = Client(-self.count, title, 1, 0.0, 0.0, true)
+        Table.insert(self.cards, client)
+        self.apps[client.id] = app
+      end
+    end
+  end
+
+  -- The app card `id` is of; nil for a window's.
+  fn app(id: integer) -> Program?
+    if id >= 0 then
+      return nil
+    end
+    return self.apps[id]
+  end
+
+  fn named(name: string) -> Client?
+    for client in self.cards do
+      local app: Program? = self.apps[client.id]
+      if app != nil and app!.isCalled(name) then
+        return client
+      end
+    end
+    return nil
+  end
+
+  -- The app called `name` is open, or its card was swept away.
+  fn drop(name: string) -> nil
+    for i = #self.cards, 1, -1 do
+      local app: Program? = self.apps[self.cards[i].id]
+      if app != nil and app!.isCalled(name) then
+        Table.removeKey(self.apps, self.cards[i].id)
+        Table.remove(self.cards, i)
+      end
+    end
+  end
+end

@@ -26,7 +26,7 @@ export class AppMenu extends View
   session: Session
 
   -- Which of the app's: 0 its own, under its name, then the menus it
-  -- gave the bar.
+  -- gave the bar; `Session.statusIndex` the one under an item in it.
   index: integer
 
   fn init(session: Session, index: integer, key: string? = nil)
@@ -37,7 +37,7 @@ export class AppMenu extends View
 
   fn body(context: BuildContext) -> View
     local session = self.session
-    local client = session.focused
+    local client = session.inUse()
     local items: table<View> = {}
     MenuKeys.begin("app " .. tostring(self.index))
 
@@ -46,8 +46,16 @@ export class AppMenu extends View
     if client != nil then
       menus = session.menusOf(client!)
     end
-    if self.index > 0 and self.index <= #menus then
-      items = AppMenu.given(session, client!, menus[self.index])
+    if self.index == Session.statusIndex then
+      if session.statusMenu != nil then
+        items = AppMenu.given(session.statusMenu!, fn(id: string)
+          session.chooseStatus(id)
+        end)
+      end
+    elseif self.index > 0 and self.index <= #menus then
+      items = AppMenu.given(menus[self.index], fn(id: string)
+        session.chooseMenu(client!, id)
+      end)
     elseif client != nil then
       local info = session.appInfo(client!)
       -- An app that is itself an About window ("About This System") has
@@ -65,6 +73,10 @@ export class AppMenu extends View
           end)
         )
       end
+      -- The desktop is no window: nothing to close or put away.
+      if client!.under then
+        return AppMenu.list(items)
+      end
       if #items > 0 then
         Table.insert(items, SystemMenu.separator())
       end
@@ -74,6 +86,18 @@ export class AppMenu extends View
           session.minimise()
         end)
       )
+      local full = "Enter Full Screen"
+      if client!.fullscreen then
+        full = "Exit Full Screen"
+      end
+      if not session.tablet() then
+        Table.insert(
+          items,
+          SystemMenu.item(full, Keymap.fullScreen, client!.fullscreen or client!.canFill(), fn()
+            session.toggleFull()
+          end)
+        )
+      end
       local arrange = "Float Window"
       if client!.floating then
         arrange = "Tile Window"
@@ -122,13 +146,17 @@ export class AppMenu extends View
       )
     end
 
+    return AppMenu.list(items)
+  end
+
+  static local fn list(items: table<View>) -> View
     local fill = StackAlignment.Fill
     local list = VStack(alignment: fill, sizing: StackSize.Fit, spacing: 1.0, children: items)
     return list.padding(5.0).accessibility(role: AccessRole.Menu, modal: true)
   end
 
-  -- The items of a menu the app gave: chosen, the app is told which.
-  static fn given(session: Session, client: Client, menu: BarMenu) -> table<View>
+  -- The items of a menu an app gave: `choose` is told which is chosen.
+  static fn given(menu: BarMenu, choose: fn(string) -> nil) -> table<View>
     local items: table<View> = {}
     local room = false
     for item in menu.items do
@@ -146,7 +174,7 @@ export class AppMenu extends View
           keys = KeyActions.split(item.keys)
         end
         local pick = fn()
-          session.chooseMenu(client, id)
+          choose(id)
         end
         Table.insert(items, SystemMenuItem(item.title, keys, item.enabled, pick, checked: item.checked, room: room, place: MenuKeys.add(item.enabled, pick)))
       end

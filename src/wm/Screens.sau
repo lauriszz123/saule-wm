@@ -1,0 +1,352 @@
+-- The displays the desktop is on: `Screens.all`, the main one first. With
+-- one display (nearly always), and on a tablet or a phone, which mirror as
+-- an iPad and an iPhone do, there is nothing here: `several` is false, and
+-- what asks for the screen's size gets the window's.
+--
+-- Shine says when a display comes or goes (`Displays.changes`, a number);
+-- `follow`, once a frame, looks at that number, and only when it is another
+-- are the displays read and arranged: by what was chosen for just these
+-- together (`ScreenChoices`), or beside one another.
+--
+-- One of them is active: the one whose desktop has the keyboard, where the
+-- launcher, a question and the panels come. "" names the main one, as in
+-- `Workspace.display`.
+
+import shine
+from uikit import *
+from log import Logger
+from ScreenLayout import Monitor, ScreenLayout
+from ScreenChoices import ScreenChoices
+from System import System
+
+export class Screens
+  static local log: Logger = Logger("wm.screens")
+
+  -- The displays the desktop is spread over, each showing its part; empty
+  -- with one, or mirrored.
+  static all: table<Monitor> = {}
+  -- Every display there is, dark ones too: what Settings shows.
+  static there: table<Monitor> = {}
+  -- The main one's id; "-" in a window on another desktop.
+  static main: string = "-"
+  -- They all show the same.
+  static mirrored: boolean = false
+  static choices: ScreenChoices = ScreenChoices()
+  -- Called when what was chosen has changed: the service layer keeps it.
+  static keep: (fn(ScreenChoices) -> nil)? = nil
+
+  -- Which is active: "" for the main one, or an id.
+  static active: string = ""
+
+  -- The display scale chosen in Settings, 0 for what suits: the only
+  -- display's, or the computer's own while there are several.
+  static wanted: float = 0.0
+
+  -- The scale last asked of Shine: with several displays the finest one's.
+  static drawn: float = 0.0
+
+  -- The display the Dock is on, where it was brought to another than the
+  -- main one.
+  static dock: string = ""
+
+  -- What `Displays.changes` said when they were last read.
+  static local seen: integer = -1
+  -- The lid, as it was then: closed, a laptop's own display is dark.
+  static local lid: string = ""
+  static local touch: boolean = false
+
+  -- Whether the desktop is spread over more than one.
+  static fn several() -> boolean
+    return #Screens.all > 1
+  end
+
+  -- The computer's own display: the one built in, or the first there was.
+  -- It is as large as the scale in Settings says (`wanted`).
+  static fn own() -> string
+    for screen in Screens.there do
+      if screen.builtIn then
+        return screen.id
+      end
+    end
+    if #Screens.there > 0 then
+      return Screens.there[1]!.id
+    end
+    return ""
+  end
+
+  -- The displays that have desktops of their own, by id, the main one
+  -- first: all it is spread over, or the one the others mirror.
+  static fn rows() -> table<string>
+    local ids: table<string> = {}
+    for screen in Screens.all do
+      Table.insert(ids, screen.id)
+    end
+    if #ids == 0 then
+      Table.insert(ids, Screens.main)
+    end
+    return ids
+  end
+
+  -- What the desktops of `screen` say theirs is: "" for the main one.
+  static fn nameOf(screen: Monitor) -> string
+    if #Screens.all > 0 and Screens.all[1]! == screen then
+      return ""
+    end
+    return screen.id
+  end
+
+  -- The Dock's display as it is now: the main one again once its own is
+  -- gone.
+  static fn dockOn() -> string
+    if Screens.dock != "" and Screens.named(Screens.dock) == nil then
+      Screens.dock = ""
+    end
+    return Screens.dock
+  end
+
+  static fn named(display: string) -> Monitor?
+    if #Screens.all == 0 then
+      return nil
+    end
+    if display == "" then
+      return Screens.all[1]
+    end
+    for screen in Screens.all do
+      if screen.id == display then
+        return screen
+      end
+    end
+    return nil
+  end
+
+  -- The screen, in pixels, for whatever fills one: the active display's
+  -- part of the frame, or with one display all of it.
+  static fn size() -> (integer, integer)
+    if #Screens.all > 1 then
+      local screen = Screens.named(Screens.active)
+      if screen != nil then
+        return screen!.w, screen!.h
+      end
+    end
+    return Window.getSize()
+  end
+
+  -- Where `display` is in the frame, in the points things are laid out in.
+  static fn box(display: string) -> Rect
+    local s = Display.scale()
+    local screen = Screens.named(display)
+    if screen == nil or #Screens.all < 2 then
+      local w, h = Window.getSize()
+      return Rect(0.0, 0.0, (w as float) / s, (h as float) / s)
+    end
+    local it = screen!
+    return Rect((it.x as float) / s, (it.y as float) / s, (it.w as float) / s, (it.h as float) / s)
+  end
+
+  -- The active display's top left, in points: what a place on it is from.
+  static fn origin() -> Offset
+    if #Screens.all < 2 then
+      return Offset(0.0, 0.0)
+    end
+    local box = Screens.box(Screens.active)
+    return Offset(box.x, box.y)
+  end
+
+  -- The display that has the point (`x`, `y`) of the frame, in points; the
+  -- active one where none has.
+  static fn at(x: float, y: float) -> string
+    for screen in Screens.all do
+      local name = Screens.nameOf(screen)
+      local box = Screens.box(name)
+      if x >= box.x and y >= box.y and x < box.x + box.width and y < box.y + box.height then
+        return name
+      end
+    end
+    return Screens.active
+  end
+
+  -- Whether a laptop is in use closed: its lid down, another display lit.
+  static fn coversLid() -> boolean
+    if System.lid != "closed" then
+      return false
+    end
+    for screen in Screens.there do
+      if not screen.builtIn then
+        return true
+      end
+    end
+    return false
+  end
+
+  -- Each frame: whether the displays are others than they were, or are
+  -- laid out another way. True once for each change.
+  static fn follow() -> boolean
+    local now = Displays.changes()
+    if now == Screens.seen and Screens.lid == System.lid and Screens.touch == System.touchForm() then
+      return false
+    end
+    Screens.seen = now
+    Screens.lid = System.lid
+    Screens.touch = System.touchForm()
+    local screens: table<Monitor> = {}
+    for row in Displays.list() do
+      local screen = Monitor.read(row)
+      if screen != nil then
+        Table.insert(screens, screen!)
+      end
+    end
+    local first = #Screens.there == 0
+    Screens.there = screens
+    if first and #screens < 2 then
+      -- One, as nearly always: only a mode chosen for it to set.
+      for screen in screens do
+        Screens.useMode(screen)
+        Screens.main = screen.id
+      end
+      Screens.seen = Displays.changes()
+      return false
+    end
+    Screens.apply()
+    return true
+  end
+
+  -- Set each display to its mode, and lay them out as was chosen.
+  static fn apply() -> nil
+    local lit: table<Monitor> = {}
+    for screen in Screens.there do
+      if not (screen.builtIn and Screens.coversLid()) then
+        Table.insert(lit, screen)
+      end
+    end
+    Screens.mirrored = false
+    if #lit == 0 then
+      Screens.all = {}
+      return
+    end
+    for screen in lit do
+      if screen.id == Screens.own() and Screens.wanted > 0.0 then
+        screen.suited = Screens.wanted
+      end
+      Screens.useMode(screen)
+    end
+    local ordered = Screens.choices.arrange(lit)
+    local ids: table<string> = {}
+    for screen in ordered do
+      Table.insert(ids, screen.id)
+    end
+    Screens.main = ordered[1]!.id
+    -- A tablet's and a phone's picture is mirrored, as an iPad's; turned,
+    -- the picture on the other display turns too, which Shine does.
+    if System.touchForm() then
+      if Screens.several() then
+        Screens.mirror(ordered)
+      end
+      Screens.all = {}
+      Screens.mirrored = #lit > 1
+    elseif #ordered == 1 then
+      local only = ordered[1]!
+      Screens.all = {}
+      Displays.arrange(only.pixelsW, only.pixelsH, {Screens.place(only, 0, 0, only.pixelsW, only.pixelsH)})
+      -- What suits it (0) is asked of the first display, which under a
+      -- closed lid is not this one.
+      if only.id == Screens.own() then
+        Screens.draw(Screens.wanted)
+      else
+        Screens.draw(only.scale)
+      end
+    elseif Screens.choices.set(ids).mirrored or not Screens.spread(ordered) then
+      Screens.mirror(ordered)
+    end
+    if not Screens.several() or Screens.named(Screens.active) == nil then
+      Screens.active = ""
+    end
+    -- What this itself changed is not news.
+    Screens.seen = Displays.changes()
+    Screens.log.info("displays", {count: #Screens.there, spread: #Screens.all, mirrored: Screens.mirrored})
+  end
+
+  -- `ordered` side by side; one under another where the chip draws no
+  -- frame as wide as that. False where it draws neither.
+  static local fn spread(ordered: table<Monitor>) -> boolean
+    local most = Displays.largest()
+    local w, h, scale = ScreenLayout.cut(ordered)
+    if most > 0 and Math.max(w, h) > most then
+      ScreenLayout.column(ordered)
+      w, h, scale = ScreenLayout.cut(ordered)
+      if Math.max(w, h) > most then
+        return false
+      end
+    end
+    local places: table<string> = {}
+    for screen in ordered do
+      Table.insert(places, Screens.place(screen, screen.x, screen.y, screen.w, screen.h))
+    end
+    if not Displays.arrange(w, h, places) then
+      Screens.log.warn("a display could not be used", {count: #ordered})
+      return false
+    end
+    Screens.all = ordered
+    Screens.draw(scale)
+    return true
+  end
+
+  -- Every one of `ordered` shows what the main one does.
+  static local fn mirror(ordered: table<Monitor>) -> nil
+    local main = ordered[1]!
+    local places: table<string> = {}
+    for screen in ordered do
+      Table.insert(places, Screens.place(screen, 0, 0, main.pixelsW, main.pixelsH))
+    end
+    Displays.arrange(main.pixelsW, main.pixelsH, places)
+    Screens.all = {}
+    Screens.mirrored = true
+    Screens.draw(main.scale)
+  end
+
+  static local fn place(screen: Monitor, x: integer, y: integer, w: integer, h: integer) -> string
+    return screen.id .. "\t" .. tostring(x) .. " " .. tostring(y) .. " " .. tostring(w) .. " " .. tostring(h)
+  end
+
+  -- `screen` at the mode chosen for it, where one was.
+  static local fn useMode(screen: Monitor) -> nil
+    local chosen = Screens.choices.display(screen.id)
+    if chosen.width <= 0 then
+      return
+    end
+    local same = chosen.width == screen.pixelsW and chosen.height == screen.pixelsH
+    if same and Math.abs(chosen.rate - screen.rate) < 0.02 then
+      return
+    end
+    if Displays.setMode(screen.id, chosen.width, chosen.height, chosen.rate) then
+      screen.pixelsW = chosen.width
+      screen.pixelsH = chosen.height
+      screen.rate = chosen.rate
+    end
+  end
+
+  -- The scale chosen in Settings (`wanted`) is now `scale`.
+  static fn useScale(scale: float) -> nil
+    Screens.wanted = scale
+    if Screens.several() or Screens.mirrored or Screens.coversLid() then
+      Screens.seen = -1
+    else
+      Screens.draw(scale)
+    end
+  end
+
+  -- Everything is drawn at `scale` from now on (0, at what suits).
+  static local fn draw(scale: float) -> nil
+    Screens.drawn = scale
+    Window.setScale(scale)
+  end
+
+  -- What was chosen has changed: used and kept.
+  static fn chosen() -> nil
+    Screens.apply()
+    -- Read again in the next frame, as they now are.
+    Screens.seen = -1
+    if Screens.keep != nil then
+      Screens.keep!(Screens.choices)
+    end
+  end
+end

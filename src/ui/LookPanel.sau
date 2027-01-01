@@ -1,0 +1,363 @@
+-- Quick Look's panel (`QuickLook`): over the windows and the Dock, in the
+-- middle of the screen, as large as the file in it is best seen; on a
+-- tablet or phone it fills the screen between its bars, as an iPad's.
+--
+-- It grows out of the file's icon and goes back into it, as a Mac's, and
+-- goes over to its new size where the next file has another. Preview
+-- draws what is in it: on the way its picture is stretched with the
+-- panel, and until it has one the panel is there empty, so that the press
+-- is answered at once. With motion reduced it fades where it will be.
+
+import shine
+from uikit import AnimationController, Constraints, Display, Durations, EasingTypes, Element, MotionPrefs, PointerEvent, PointerKind, Rect, Size, View, motionIn
+from wm import Screens, Session
+from ClientView import ClientView
+from FrameStep import FrameStep
+from Dock import Dock
+from HomeBar import HomeBar
+from Palette import Palette
+from PictureCursor import PictureCursor
+
+export class LookPanel extends View
+  session: Session
+
+  -- Its size before the file's is known, and the room left round it.
+  static first: Size = Size(640.0, 460.0)
+  static room: float = 40.0
+  static least: Size = Size(320.0, 200.0)
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn mirrors() -> boolean
+    return false
+  end
+
+  static local panel: Element? = nil
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    LookPanel.panel = el
+    return constraints.biggest()
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- How far it has come (0 to 1), and how far what is in it has faded in.
+  local static fn seen(el: Element) -> AnimationController
+    return motionIn(el.data.scratch, "seen", Durations.base, EasingTypes.OutCubic)
+  end
+
+  local static fn filled(el: Element) -> AnimationController
+    return motionIn(el.data.scratch, "filled", Durations.fast)
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local look = self.session.look
+    local seen = LookPanel.seen(el)
+    if not look.open() and seen.value <= 0.0 then
+      return
+    end
+    local scratch = el.data.scratch
+    local step = FrameStep.of(dt)
+    seen.duration = Durations.base
+    if not look.open() then
+      seen.duration = Durations.away(Durations.base)
+    end
+    -- Opened: from this icon, at the size it will have.
+    local wanted = self.place(el)
+    if look.open() and seen.value <= 0.0 then
+      scratch.box = nil
+      LookPanel.filled(el).value = 0.0
+    end
+    if look.open() then
+      scratch.origin = look.origin
+    end
+    local box = (scratch.box as Rect?) ?? wanted
+    local moving = false
+    if look.open() then
+      self.configure(el, wanted)
+      local share = Math.min(step * MotionPrefs.rate(Durations.base), 1.0)
+      if seen.value <= 0.0 or MotionPrefs.reduced then
+        share = 1.0
+      end
+      local next = LookPanel.toward(box, wanted, share)
+      moving = not LookPanel.same(next, box)
+      box = next
+    end
+    local before = scratch.drawn as Rect?
+    scratch.box = box
+    seen.animate(look.open())
+    moving = seen.step(step) or moving
+    local filled = LookPanel.filled(el)
+    filled.animate(look.ready and self.picture() != nil)
+    moving = filled.step(step) or moving
+    if not moving and before != nil then
+      return
+    end
+    local now = LookPanel.shown(el)
+    scratch.drawn = now
+    LookPanel.mark(el, before)
+    LookPanel.mark(el, now)
+    if seen.value <= 0.0 and not look.open() then
+      scratch.drawn = nil
+      scratch.askedW = nil
+    end
+  end
+
+  static local fn mark(el: Element, box: Rect?) -> nil
+    if box != nil then
+      local r = box!
+      el.markMovedWithin(r.x - 30.0, r.y - 30.0, r.x + r.width + 30.0, r.y + r.height + 30.0, true)
+    end
+  end
+
+  static local fn toward(a: Rect, b: Rect, share: float) -> Rect
+    local go = fn(x: float, y: float) -> float
+      if Math.abs(y - x) < 0.5 then
+        return y
+      end
+      return x + (y - x) * share
+    end
+    return Rect(go(a.x, b.x), go(a.y, b.y), go(a.width, b.width), go(a.height, b.height))
+  end
+
+  static local fn same(a: Rect, b: Rect) -> boolean
+    return a.x == b.x and a.y == b.y and a.width == b.width and a.height == b.height
+  end
+
+  -- Where it is to be: the file's own size, as far as the screen has room
+  -- for it, in the middle.
+  local fn place(el: Element) -> Rect
+    local look = self.session.look
+    local size = el.size
+    local top = Palette.barHeight
+    if self.session.tablet() then
+      -- Down to the home bar, whose line and swipe are as in any app.
+      return Rect(0.0, top, size.width, Math.max(size.height - top - HomeBar.height, 1.0))
+    end
+    local wide = look.wide
+    local high = look.high
+    if not look.ready or wide <= 0.0 or high <= 0.0 then
+      wide = LookPanel.first.width
+      high = LookPanel.first.height
+      local kept = el.data.scratch.size as Size?
+      if kept != nil and not look.open() then
+        wide = kept!.width
+        high = kept!.height
+      end
+    end
+    -- The Dock, where it stands, is not covered.
+    local tall = size.height - top
+    if self.session.dock and not Dock.autohide and Dock.shown(self.session) then
+      tall -= Dock.height
+    end
+    if look.shaped and look.open() then
+      local share = Math.min(
+        (size.width - 2.0 * LookPanel.room) / wide,
+        (tall - 2.0 * LookPanel.room) / high
+      )
+      wide = wide * Math.min(share, 1.0)
+      high = high * Math.min(share, 1.0)
+    end
+    wide = Math.clamp(wide, LookPanel.least.width, Math.max(size.width - 2.0 * LookPanel.room, LookPanel.least.width))
+    high = Math.clamp(high, LookPanel.least.height, Math.max(tall - 2.0 * LookPanel.room, LookPanel.least.height))
+    wide = Math.floor(wide) as float
+    high = Math.floor(high) as float
+    el.data.scratch.size = Size(wide, high)
+    return Rect(
+      Math.floor((size.width - wide) / 2.0) as float,
+      top + Math.floor((tall - high) / 2.0) as float,
+      wide,
+      high
+    )
+  end
+
+  -- Preview told how large it is to draw, as that changes.
+  local fn configure(el: Element, box: Rect) -> nil
+    local client = self.session.look.client
+    if client == nil then
+      return
+    end
+    local s = Display.scale()
+    local w = Math.floor(box.width * s + 0.5)
+    local h = Math.floor(box.height * s + 0.5)
+    local scratch = el.data.scratch
+    local asked = tostring(client!.id) .. " " .. tostring(w) .. " " .. tostring(h)
+    if asked == scratch.askedW as string? then
+      return
+    end
+    scratch.askedW = asked
+    -- Clear of a tablet's bars: as an app started there it would keep off
+    -- them itself (`Launcher`'s insets).
+    Compositor.setInsets(client!.id, 0, 0, 0, 0)
+    Compositor.configure(client!.id, w, h)
+  end
+
+  local fn picture() -> Image?
+    local client = self.session.look.client
+    if client == nil then
+      return nil
+    end
+    return Compositor.image(client!.id) ?? client!.picture
+  end
+
+  -- Where it is drawn now: between the icon and its place.
+  static local fn shown(el: Element) -> Rect
+    local scratch = el.data.scratch
+    local box = (scratch.box as Rect?) ?? Rect(0.0, 0.0, 0.0, 0.0)
+    local origin = scratch.origin as Rect?
+    local at = LookPanel.seen(el).value
+    if origin == nil or MotionPrefs.reduced or origin!.width <= 0.0 then
+      return box
+    end
+    local a = origin!
+    return Rect(
+      a.x + (box.x - a.x) * at,
+      a.y + (box.y - a.y) * at,
+      a.width + (box.width - a.width) * at,
+      a.height + (box.height - a.height) * at
+    )
+  end
+
+  -- Where it is on the screen now; nil where it is not.
+  static fn now() -> Rect?
+    local el = LookPanel.panel
+    if el == nil or LookPanel.seen(el!).value <= 0.0 then
+      return nil
+    end
+    return LookPanel.shown(el!)
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local at = LookPanel.seen(el).value
+    if at <= 0.0 then
+      return
+    end
+    local box = LookPanel.shown(el)
+    local tablet = self.session.tablet()
+    local r = Palette.radius
+    if tablet then
+      r = r * (1.0 - at) * 2.0
+    end
+    local was = Graphics.getOpacity()
+    -- Out of the icon: there at once, but for the first of it.
+    local opacity = Math.min(at * 3.0, 1.0)
+    if MotionPrefs.reduced then
+      opacity = at
+    end
+    Graphics.setOpacity(was * opacity)
+    local px = x + box.x
+    local py = y + box.y
+    if not tablet then
+      ClientView.floatShadow(px, py, box.width, box.height, true)
+    end
+    Palette.windowBlank.apply()
+    Graphics.rectangle("fill", px, py, box.width, box.height, r)
+    local image = self.picture()
+    local filled = LookPanel.filled(el).value
+    if image != nil and filled > 0.0 and image!.getWidth() > 0 and image!.getHeight() > 0 then
+      Graphics.push("all")
+      Graphics.setOpacity(was * opacity * filled)
+      Graphics.setColor(1.0, 1.0, 1.0)
+      local kx = box.width / (image!.getWidth() as float)
+      local ky = box.height / (image!.getHeight() as float)
+      -- There, a pixel to a pixel.
+      local s = Display.scale()
+      if Math.abs(kx * s - 1.0) < 0.002 then
+        kx = 1.0 / s
+      end
+      if Math.abs(ky * s - 1.0) < 0.002 then
+        ky = 1.0 / s
+      end
+      Graphics.translate(px, py)
+      Graphics.scale(kx, ky)
+      Graphics.drawRounded(image!, 0.0, 0.0, r / Math.max(kx, ky), box.width / kx, box.height / ky)
+      Graphics.pop()
+    end
+    if not tablet then
+      Palette.outline.apply()
+      Graphics.setLineWidth(1.0)
+      Graphics.rectangle("line", px + 0.5, py + 0.5, box.width - 1.0, box.height - 1.0, r)
+    end
+    Graphics.setOpacity(was)
+  end
+
+  -- The pointer over it is Preview's, in its own pixels. Its press is
+  -- heard to its end; the keyboard stays with the app the file is in.
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local look = self.session.look
+    local data = el.data
+    local client = look.client
+    if not look.open() then
+      data.pressed = false
+      return false
+    end
+    local box = LookPanel.shown(el)
+    local over = inside and x >= box.x and y >= box.y and x < box.x + box.width and y < box.y + box.height
+    local there = client != nil and LookPanel.seen(el).value >= 1.0
+    local s = Display.scale()
+    local tell = fn()
+      if there then
+        Compositor.sendPointer(client!.id, (x - box.x) * s, (y - box.y) * s)
+      end
+    end
+    match event.kind
+      case PointerKind.Move then
+        if over or data.pressed then
+          tell()
+        elseif data.hovered and there then
+          Compositor.sendLeave(client!.id)
+        end
+        if over and client != nil then
+          PictureCursor.request(client!.cursor)
+        end
+        data.hovered = over or data.pressed
+        return over
+      case PointerKind.Down then
+        if not over then
+          return false
+        end
+        if there then
+          data.pressed = true
+          tell()
+          Compositor.sendButton(client!.id, event.button, true)
+        end
+        return true
+      case PointerKind.Up then
+        if not data.pressed then
+          return over
+        end
+        data.pressed = false
+        tell()
+        if client != nil then
+          Compositor.sendButton(client!.id, event.button, false)
+        end
+        return true
+      case PointerKind.Scroll then
+        if over and there then
+          Compositor.sendWheel(client!.id, event.scrollX, event.scrollY)
+        end
+        return over
+      case PointerKind.Zoom then
+        if over and there then
+          Compositor.sendZoom(client!.id, event.scrollX, (x - box.x) * s, (y - box.y) * s)
+        end
+        return over
+    end
+    return false
+  end
+
+  -- The window `id` has a new picture: its box again, where it is the
+  -- one shown here.
+  static fn newFrame(session: Session, id: integer) -> nil
+    local el = LookPanel.panel
+    local client = session.look.client
+    if el != nil and el!.isMounted() and client != nil and client!.id == id then
+      LookPanel.mark(el!, el!.data.scratch.drawn as Rect?)
+    end
+  end
+end

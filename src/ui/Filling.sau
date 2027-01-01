@@ -19,8 +19,10 @@
 -- turns round again.
 --
 -- Until the window is there, presses go nowhere; while the picture fades
--- they are the window's. With motion reduced, the window fills the screen
--- or leaves it at once.
+-- they are the window's. With motion reduced it only fades; on a tablet, and
+-- where windows are tiled, the window then fills the screen or leaves it at
+-- once. Where windows float and change size, it is not used at all: the
+-- window is seen to grow (`FullPages`).
 
 import shine
 from uikit import *
@@ -73,7 +75,7 @@ export class Filling extends View
   -- it is to be done at once (motion reduced, or another window in the
   -- middle of it), false where it is done once the screen has been
   -- captured, or turns round.
-  static fn begin(client: Client, on: boolean) -> boolean
+  static fn begin(session: Session, client: Client, on: boolean) -> boolean
     if Filling.busy() then
       if Filling.client != client then
         return true
@@ -86,7 +88,9 @@ export class Filling extends View
       Repaint.request("Filling")
       return false
     end
-    if MotionPrefs.reduced then
+    -- Where windows float it fades without a motion of its own, as one
+    -- desktop does into another.
+    if MotionPrefs.reduced and not session.floats() then
       return true
     end
     Filling.phase = "capture"
@@ -115,7 +119,11 @@ export class Filling extends View
       Filling.done()
       return false
     end
-    local way = FrameStep.of(dt) / Math.max(MotionPrefs.time(Filling.fadeTime), 0.01)
+    local time = MotionPrefs.time(Filling.fadeTime)
+    if MotionPrefs.reduced then
+      time = MotionPrefs.crossFade
+    end
+    local way = FrameStep.of(dt) / Math.max(time, 0.01)
     -- Closed on its way, there is only the picture to fade.
     local closed = client!.leaving or session.find(client!.id) == nil
     if client!.fullscreen != Filling.on and not closed then
@@ -129,8 +137,7 @@ export class Filling extends View
       Filling.waited = 0.0
       Filling.phase = "waiting"
       Filling.drawnWidth = Filling.width()
-      client!.fullscreen = Filling.on
-      session.refresh()
+      session.fill(client!, Filling.on)
       return true
     end
     if phase == "waiting" and not closed then
@@ -224,7 +231,7 @@ export class Filling extends View
     end
     -- What is under it is what it is of: it only fades.
     local client = Filling.client
-    if client != nil and client!.fullscreen == Filling.was then
+    if MotionPrefs.reduced or (client != nil and client!.fullscreen == Filling.was) then
       grow = 0.0
     end
     local size = 1.0 + grow * e

@@ -1,0 +1,86 @@
+-- Recording the screen from a tablet's or a phone's Control Centre, as an
+-- iPad's: a round sign among its buttons, red while it records, when a
+-- tap stops it. Otherwise it opens out into what is to be heard, chosen
+-- each time, and the button that starts it, three seconds after Control
+-- Centre has gone.
+
+import shine
+from uikit import *
+from wm import ScreenRecording, Session, System
+from Palette import Palette
+
+export class RecordingCard
+  static wait: float = 3.0
+  static button: float = 48.0
+
+  -- As tall as the card is (`ControlCards.height`).
+  static fn height() -> float
+    local rows = 1.0
+    if System.microphone then
+      rows = 2.0
+    end
+    return 36.0 + 36.0 + rows * 46.0 + 8.0 + RecordingCard.button + (rows + 2.0) * 10.0
+  end
+
+  static fn sign(session: Session) -> View
+    local ink = Palette.text
+    if session.recording then
+      ink = Palette.red
+    end
+    return RecordSign(ink).frame(width: 32.0, height: 32.0)
+      .accessibility(role: AccessRole.Button, label: "Screen Recording", selected: session.recording)
+  end
+
+  -- `row` as Control Centre's other cards have theirs.
+  static fn card(session: Session, row: fn(string, boolean, fn(boolean) -> nil) -> View) -> View
+    local film = session.film
+    local heading = Text("Screen Recording", style: TextStyle(Palette.text, TextRole.Title2.size(), Palette.boldFace()))
+    local rows: table<View> = {heading.lineLimit(1).frame(height: 36.0), row("Computer Sound", film.sound, fn(next: boolean)
+      film.sound = next
+      session.refresh()
+    end)}
+    if System.microphone then
+      Table.insert(rows, row("Microphone", film.microphone, fn(next: boolean)
+        film.microphone = next
+        session.refresh()
+      end))
+    end
+    local start = fn()
+      session.dismissPanel()
+      session.recordScreen(RecordingCard.wait)
+    end
+    local face = Text("Start Recording").font(TextRole.Body.size()).foregroundStyle(Palette.white()).centered()
+    Table.insert(rows, Spacer().expanded())
+    Table.insert(rows, Pressable(
+      face.frame(height: RecordingCard.button).background(Palette.red, 12.0),
+      onTap: start,
+      shrink: 0.97,
+      radius: 12.0
+    ).accessibility(role: AccessRole.Button, label: "Start Recording"))
+    return VStack(alignment: StackAlignment.Fill, spacing: 10.0, children: rows)
+  end
+end
+
+-- A dot in a ring: record.
+class RecordSign extends View
+  ink: Color
+
+  fn init(ink: Color, key: string? = nil)
+    self.super(key)
+    self.ink = ink
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local s = Math.min(el.size.width, el.size.height)
+    local cx = x + el.size.width / 2.0
+    local cy = y + el.size.height / 2.0
+    self.ink.apply()
+    Graphics.setLineWidth(s * 0.07)
+    Graphics.circle("line", cx, cy, s * 0.42)
+    Graphics.circle("fill", cx, cy, s * 0.24)
+  end
+end

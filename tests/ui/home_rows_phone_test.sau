@@ -1,0 +1,115 @@
+import shine
+from uikit import *
+from wm import LinuxApps, Search
+from support.Tablet import Pad
+from ui.AppIcon import AppIcon
+from ui.Dock import Dock
+from ui.HomeBar import HomeBar
+from ui.HomeGrid import HomeGrid
+from ui.Palette import Palette
+
+-- The home screen of a phone as small as they come, 320 by 640 points: a
+-- fifth row of icons was behind the Dock, and the sixth off the screen.
+
+describe "A small phone's home screen" do
+  local apps = Os.getenv("SAULE_APPS") ?? ""
+  local list = Search.linuxList
+  local folder = ""
+
+  before do
+    folder = Os.tmpname()
+    Os.remove(folder)
+    Os.mkdir(folder, true)
+    for i = 1, 17 do
+      Io.open(folder .. "/app" .. (i + 10), IoMode.Write)!.close()
+    end
+    Os.setenv("SAULE_APPS", folder)
+    Search.linuxList = folder .. ".list"
+    Pad.phone = 320
+    Pad.fresh()
+    Pad.session!.settingUp = false
+    Pad.session!.locked = false
+    Pad.session!.refresh()
+    Pad.t!.wait(1.0)
+  end
+
+  after do
+    Search.linuxList = list
+    Os.remove(folder .. ".list")
+    for name in Os.list(folder) do
+      Os.remove(folder .. "/" .. name)
+    end
+    Os.remove(folder)
+    Os.setenv("SAULE_APPS", apps)
+    Pad.done()
+  end
+
+  test "has as many rows as there is room for, and another page" do
+    local session = Pad.session!
+    local pages = session.homeLayout(HomeGrid.perPage(session))
+    expect(#pages).toBe(2)
+    expect(#pages[1]).toBe(16)
+    local _, h = Window.getSize()
+    local foot = (h as float) / Window.getScale() - HomeBar.height - Dock.height
+    -- From the first row, as the test's window has a bar of its own above.
+    local first = AppIcon.at("home:" .. String.lower(pages[1][1].name))!
+    local last = AppIcon.at("home:" .. String.lower(pages[1][16].name))!
+    local under = Palette.barHeight + HomeGrid.top + last[2] - first[2] + HomeGrid.cell
+    expect(under <= foot).toBeTrue()
+    expect(under + HomeGrid.gap + HomeGrid.cell > foot).toBeTrue()
+    -- The one left is on the next page, a swipe away.
+    expect(AppIcon.at("home:app27") == nil).toBeTrue()
+    session.homePage = 2
+    session.refresh()
+    Pad.t!.wait(1.0)
+    expect(AppIcon.at("home:app27") == nil).toBeFalse()
+  end
+
+  test "keeps the order of a page arranged where there was more room" do
+    local session = Pad.session!
+    session.homePages = {{}, {}}
+    for i = 1, 10 do
+      Table.insert(session.homePages[1], "app" .. (28 - i))
+    end
+    for i = 11, 17 do
+      Table.insert(session.homePages[2], "app" .. i)
+    end
+    local pages = session.homeLayout(8)
+    expect(#pages[1]).toBe(8)
+    expect(pages[1][1].name).toBe("App27")
+    -- The two too many, before the page that followed.
+    expect(pages[2][1].name).toBe("App19")
+    expect(#pages[2]).toBe(2)
+    expect(pages[3][1].name).toBe("App11")
+  end
+
+  test "has the apps installed with pkg, and not the system's own" do
+    local session = Pad.session!
+    local file = Io.open(Search.linuxList, IoMode.Write)!
+    file.write("gimp\tGIMP\t\t\nmpv\tmpv Media Player\t\tsystem\nother\tApp11\t\t\n")
+    file.close()
+    for i = 1, 90 do
+      Fake.advance(Tester.frameTime)
+      Pad.t!.pump()
+    end
+    local names = ""
+    for page in session.homeLayout(HomeGrid.perPage(session)) do
+      for program in page do
+        names ..= program.name .. " "
+      end
+    end
+    expect(String.contains(names, "GIMP")).toBeTrue()
+    expect(String.contains(names, "mpv")).toBeFalse()
+    -- Called as an app here is: told apart.
+    expect(String.contains(names, "App11 (Linux)")).toBeTrue()
+    -- After a start, before the bridge has said them: as they were.
+    Search.linuxList = folder .. ".other"
+    expect(LinuxApps.installed()[1].name).toBe("GIMP")
+    Os.remove(LinuxApps.kept())
+    Search.linuxList = folder .. ".list"
+    -- Taken off it as the others are: there is nothing of the App Store's
+    -- to delete.
+    session.showOnHome("gimp", false)
+    expect(session.onHome("gimp")).toBeFalse()
+  end
+end

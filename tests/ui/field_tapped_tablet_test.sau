@@ -1,0 +1,50 @@
+import shine
+from uikit import *
+from wm import Client, Session, TouchInput
+from support.Tablet import Pad, app
+
+-- A Linux app that opens with its cursor in a field (a text editor): its
+-- field has the keyboard before any touch, and says so again with a tap.
+-- The touch keyboard never came up.
+describe "A field that had the keyboard already" do
+  local letter: Client? = nil
+
+  before do
+    Pad.fresh()
+    local session = Pad.session!
+    session.settingUp = false
+    session.locked = false
+    letter = app(session, 7, "Letter")
+    session.focus(letter!)
+    for i = 1, 60 do
+      Fake.advance(Tester.frameTime)
+      Pad.t!.pump()
+    end
+  end
+
+  after do
+    Pad.done()
+  end
+
+  test "brings up the keyboard as it is tapped, and not before" do
+    local session = Pad.session!
+    local client = letter!
+    expect(session.textAsked(client, true)).toBeTrue()
+    expect(TouchInput.showsKeyboard(session)).toBeFalse()
+    -- Said again with no touch: nothing new.
+    expect(session.textAsked(client, true)).toBeFalse()
+    client.touchedAt = Os.clock()
+    expect(session.textAsked(client, true)).toBeTrue()
+    expect(TouchInput.showsKeyboard(session)).toBeTrue()
+    -- Tapped with it up, it stays as it is; put away, it comes back.
+    expect(session.textAsked(client, true)).toBeFalse()
+    session.keyboardAway = true
+    expect(TouchInput.showsKeyboard(session)).toBeFalse()
+    expect(session.textAsked(client, true)).toBeTrue()
+    expect(TouchInput.showsKeyboard(session)).toBeTrue()
+    -- Typed on with no touch for a while: still up.
+    client.touchedAt = -100.0
+    expect(session.textAsked(client, true)).toBeFalse()
+    expect(TouchInput.showsKeyboard(session)).toBeTrue()
+  end
+end

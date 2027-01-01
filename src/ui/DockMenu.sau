@@ -17,7 +17,7 @@
 --   Quit
 
 from uikit import *
-from wm import Launcher, Program, Session
+from wm import Launcher, Program, Screens, Session
 from Palette import Palette
 from MenuKeys import MenuKeys
 from Dock import Dock
@@ -102,7 +102,11 @@ export class DockMenu extends View
           session.closeDockMenu()
           Launcher.start(app)
         end))
-        Table.insert(items, DockMenu.separator(session))
+        -- Files, which stays in the Dock, may have nothing between this
+        -- line and the one over Quit.
+        if not Session.fixedInDock(name, session.tablet()) or (session.tablet() and not session.onHome(name)) then
+          Table.insert(items, DockMenu.separator(session))
+        end
       end
       if Session.fixedInDock(name, session.tablet()) then
         -- Files stays in the Dock: moved about, never taken off.
@@ -164,7 +168,7 @@ export class DockMenu extends View
     local held = GestureArea(child: card.frame(width: width), onTap: nothing)
     -- Over the icon, its middle over the icon's, kept on the screen.
     local room = context.element().size.width
-    local left = session.dockMenuX - width / 2.0
+    local left = session.dockMenuX - Screens.box(Screens.dockOn()).x - width / 2.0
     if room > 0.0 then
       left = Math.clamp(left, 6.0, Math.max(room - width - 6.0, 6.0))
     end

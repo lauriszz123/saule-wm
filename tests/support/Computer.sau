@@ -4,7 +4,7 @@ from wm import Session, Client, Keymap, Search, System, Workspace
 from ui.Desktop import Desktop
 from ui.Dock import Dock
 from ui.WindowMotion import WindowMotion
-from support.Display import startDisplay
+from support.Display import startDisplay, ownSettings
 
 -- A computer's screen to test on, windows floating: one window for all of
 -- a file's tests (the window manager's pictures are kept for the window
@@ -23,6 +23,7 @@ export class Computer
   -- draws: `sized` false is a computer without one.
   static fn fresh(windowed: boolean = true, sized: boolean = true, width: integer = 1280, height: integer = 800) -> Session
     AppLoop.partial = true
+    ownSettings()
     System.askedForm = "laptop"
     MotionPrefs.reduced = false
     MotionPrefs.pace = 1.0
@@ -31,6 +32,7 @@ export class Computer
     session.locked = false
     session.windowed = windowed
     session.arrangedWindowed = windowed
+    Keymap.arranged(windowed)
     Keymap.useSuper()
     Computer.session = session
     Computer.round += 1
@@ -50,6 +52,14 @@ export class Computer
     Session.modeChangedAt = -10.0
     Computer.frames(3)
     return session
+  end
+
+  -- As many desktops as `count`, the first on the screen.
+  static fn desktops(count: integer) -> nil
+    while #Computer.session!.row() < count do
+      Computer.session!.addSpace()
+    end
+    Computer.frames(2)
   end
 
   -- Linux apps of these names, open or not, kept in the Dock.

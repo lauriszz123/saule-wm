@@ -8,7 +8,7 @@
 -- each icon's middle is as it is drawn (`DockApp`).
 
 import shine
-from uikit import *
+from uikit import KeyEvent, lower
 from wm import Program, Session
 from MenuKeys import MenuKeys
 

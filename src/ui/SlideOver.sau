@@ -2,7 +2,7 @@
 -- `TabletApps.slideOver`): a view of its own, so the grabber's drag is
 -- kept on its own element.
 
-from uikit import *
+from uikit import BuildContext, View
 from wm import Session
 from TabletApps import TabletApps
 

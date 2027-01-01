@@ -11,6 +11,7 @@
 
 import shine
 from uikit import *
+from BarHere import BarHere
 from wm import Session
 
 export class MenuKeys
@@ -112,8 +113,8 @@ export class MenuKeys
   -- The menu `by` along the bar from the one open: the system menu
   -- before the app's name, then the app's own menus.
   static local fn beside(session: Session, by: integer) -> boolean
-    local client = session.focused
-    if session.dockMenu != "" or client == nil then
+    local client = session.inUse()
+    if session.dockMenu != "" or client == nil or session.statusMenuOf != 0 then
       return false
     end
     local last = #session.menusOf(client!)
@@ -155,7 +156,9 @@ export class MenuPlace extends View
   end
 
   fn paint(el: Element, x: float, y: float) -> nil
-    MenuKeys.lefts[self.index] = x
+    if BarHere.active(el) then
+      MenuKeys.lefts[self.index] = x
+    end
     el.paintChildren(x, y)
   end
 end

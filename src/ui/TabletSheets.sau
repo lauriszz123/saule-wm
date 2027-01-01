@@ -1,0 +1,88 @@
+-- The dialogs of a Linux app's window on a tablet and a phone, as an
+-- iPad's sheets: each over the middle of its app, which is dimmed and out
+-- of reach until they are answered, with the size its app gave it where
+-- there is room for that, clear of the status bar, the keyboard and the
+-- home bar.
+
+import shine
+from uikit import *
+from wm import Client, Session, TouchInput
+from Palette import Palette
+from ClientWindow import ClientWindow
+from HomeBar import HomeBar
+from TabletApps import TabletApps
+
+export class TabletSheets extends View
+  session: Session
+  front: Client
+
+  -- The room left round a sheet; and how far below its place it comes
+  -- from as it opens.
+  static gap: float = 8.0
+  static rises: float = 60.0
+  static dim: float = 0.28
+
+  fn init(session: Session, front: Client, key: string? = nil)
+    self.super(key)
+    self.session = session
+    self.front = front
+  end
+
+  fn keepsDirection() -> boolean
+    return true
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local layers: table<View> = {Spacer()}
+    local w, h = Window.getSize()
+    local wide = (w as float) / Window.getScale()
+    local high = TabletApps.appHeight(session)
+    if not TouchInput.showsKeyboard(session) then
+      high -= HomeBar.height
+    end
+    for client in session.sheets(self.front) do
+      client.sheet = true
+      local shown = TabletSheets.size(client.width, client.height, wide, high, client.resizable)
+      local rise = fn() -> float
+        return TabletSheets.left(client) * MotionPrefs.travel(TabletSheets.rises)
+      end
+      local seen = fn() -> float
+        return 1.0 - TabletSheets.left(client)
+      end
+      local id = tostring(client.id)
+      -- What is under it is not to be pressed.
+      local shade = GestureArea(child: Spacer().background(Palette.black(TabletSheets.dim)), onTap: fn()
+      end)
+      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Motion(child: shade, opacity: seen), key: "shade " .. id))
+      Table.insert(layers, Positioned(
+        left: Math.floor((wide - shown.width) / 2.0) as float,
+        top: Palette.barHeight + Math.floor((high - shown.height) / 2.0) as float,
+        width: shown.width,
+        height: shown.height,
+        child: Motion(child: ClientWindow(client, session, key: "sheet window " .. id), dy: rise, opacity: seen),
+        key: "sheet " .. id
+      ))
+    end
+    return ZStack(children: layers)
+  end
+
+  -- How large a sheet that wants to be `width` by `height` is in a room
+  -- `wide` by `high`.
+  static fn size(width: float, height: float, wide: float, high: float, resizable: boolean = true) -> Size
+    local most = 2.0 * TabletSheets.gap
+    local w = Math.min(width, wide - most)
+    -- One that keeps its size is drawn smaller (`AppFit`): as much lower.
+    local h = height
+    if not resizable and width > w then
+      h = Math.ceil(height * w / width) as float
+    end
+    return Size(w, Math.min(h, high - most))
+  end
+
+  -- How much of its way `client` still has to come, from 1 to 0.
+  static fn left(client: Client) -> float
+    local went = Math.clamp((Os.clock() - client.openedAt) / MotionPrefs.time(Durations.base), 0.0, 1.0)
+    return (1.0 - went) * (1.0 - went) * (1.0 - went)
+  end
+end

@@ -7,6 +7,7 @@ from uikit import *
 from wm import Client
 from Palette import Palette
 from ClientView import ClientView
+from BarCover import BarCover
 
 export class WindowPicture extends View
   client: Client
@@ -69,6 +70,7 @@ export class WindowPicture extends View
     Graphics.translate(x, y)
     Graphics.scale(k, k)
     Graphics.drawRounded(image!, 0.0, 0.0, r / k, w / k, Math.min(h / k, ih - cut), 0.0, cut)
+    BarCover.draw(self.client, image!, 0.0, 0.0 - cut)
     Graphics.pop()
   end
 end

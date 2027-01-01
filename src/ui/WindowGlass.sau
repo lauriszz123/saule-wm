@@ -1,0 +1,75 @@
+-- The glass of a window whose app made part of it see-through (a sidebar,
+-- a whole window): what is behind it, blurred as the desktop's glass is.
+
+import shine
+from uikit import *
+from Palette import Palette
+from Frost import Frost
+
+export class WindowGlass
+  -- What is behind a window's `glass` (its parts, in the window's own
+  -- pixels), the window at (`x`, `y`), `w` by `h`, its corners `r`
+  -- round: blurred as the desktop's glass is, or, where there is none
+  -- (`Palette.windowGlass`), the window's own dark. A part of it running
+  -- to the window's corner is rounded with the window; its other corners
+  -- are square, the blur going on past them out of sight. Drawn smaller
+  -- or larger than it is (`kx`, `ky`, as a window opening is), the parts
+  -- are too; `opacity` shows that much of it.
+  static fn behind(
+    glass: table<table<integer>>,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    r: float,
+    kx: float = 1.0,
+    ky: float = 1.0,
+    opacity: float = 1.0
+  ) -> nil
+    local s = Display.scale()
+    local blurs = Palette.windowGlass()
+    for part in glass do
+      local gx = Math.max(x + (part[1] as float) / s * kx, x)
+      local gy = Math.max(y + (part[2] as float) / s * ky, y)
+      local gw = Math.min(x + ((part[1] + part[3]) as float) / s * kx, x + w) - gx
+      local gh = Math.min(y + ((part[2] + part[4]) as float) / s * ky, y + h) - gy
+      if gw > 0.0 and gh > 0.0 then
+        Graphics.push("all")
+        Graphics.intersectScissor(gx, gy, gw, gh)
+        if blurs then
+          local bx = gx
+          local by = gy
+          local bw = gw
+          local bh = gh
+          if gx > x + 0.5 then
+            bx -= r
+            bw += r
+          end
+          if gx + gw < x + w - 0.5 then
+            bw += r
+          end
+          if gy > y + 0.5 then
+            by -= r
+            bh += r
+          end
+          if gy + gh < y + h - 0.5 then
+            bh += r
+          end
+          Blur.draw(
+            bx, by, bw, bh, Palette.glassBlur, r, opacity, 0.0, "", true,
+            Palette.glassSaturation, Backdrop.ceiling(Palette.windowBlank)
+          )
+          Frost.draw(bx, by, bw, bh, r, opacity)
+          -- The blur takes in all of the part: a change under any of it
+          -- (a window button lit) draws all of it again, not that patch
+          -- alone blurred from what was left on the screen around it.
+          Repaint.panel(bx, by, bx + bw, by + bh)
+        else
+          Palette.windowBlank.withAlpha(opacity).apply()
+          Graphics.rectangle("fill", x, y, w, h, r)
+        end
+        Graphics.pop()
+      end
+    end
+  end
+end

@@ -1,0 +1,321 @@
+-- The clipboard history (Command+Shift+V), in the launcher's style: what
+-- was copied lately, newest first, with a look at the one picked beside
+-- the list. The keyboard does all of it:
+--
+--   typing        only what has the words in it
+--   Up, Down      pick one
+--   Return        paste it into the window in front
+--   Delete        remove it from the history (Backspace too, with nothing
+--                 typed)
+--   Escape        close
+--
+-- A click on one pastes it, a click beside the panel closes it.
+--
+--   ╭────────────────────────────────────────────────────────────╮
+--   │ 🔍  Search Clipboard History                  Clear History │
+--   │ ────────────────────────────────────────────────────────── │
+--   │ ▣  Meet at the bridge at… 14:05 │ Meet at the bridge at    │
+--   │ ▣  report.pdf and 2 more  14:02 │ three, and bring the…    │
+--   │ ▣  Picture                13:40 │                          │
+--   │                                 │ Copied in   Editor       │
+--   │                                 │ Time        14:05        │
+--   ╰────────────────────────────────────────────────────────────╯
+--
+-- What was typed and which one is picked belong to this view, and are
+-- forgotten as it closes. Long texts are cut here only: what is pasted is
+-- all of it.
+
+import shine
+from uikit import *
+from wm import Copied, Screens, Session
+from Palette import Palette
+from SearchGlyph import SearchGlyph
+from AppIcon import AppIcon
+from Clock import Clock
+from Keys import Keys
+from CopyPicture import CopyPicture
+from LauncherView import LauncherView
+
+export class ClipboardPanel extends View
+  session: Session
+
+  static wide: float = 780.0
+  static listWidth: float = 360.0
+  static tall: float = 344.0
+  static rowHeight: float = 36.0
+  -- How much of a long text the look beside the list has.
+  static most: integer = 1600
+  -- Narrower than this, the list alone.
+  static narrow: float = 640.0
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  -- How wide the panel is on this screen.
+  static fn width() -> float
+    local wide: integer, _ = Screens.size()
+    return Math.min(ClipboardPanel.wide, (wide as float) / Display.scale() - 2.0 * Space.s4)
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local copies = session.copies
+    local query = context.state("query", "")
+    local picked = context.state("picked", 1)
+    -- The row past the picked one, the way it was moved, is kept in sight
+    -- too: at the very edge the list fades out.
+    local toward = context.state("toward", 0)
+
+    local typed = query.text()
+    local items = copies.matching(String.trim(typed))
+    local count = #items
+    local index = Math.clamp(picked.int(1), 1, Math.max(count, 1))
+
+    local paste = fn(i: integer)
+      if i >= 1 and i <= count then
+        session.pasteCopy(items[i])
+      end
+    end
+    local remove = fn()
+      if count > 0 then
+        copies.remove(items[index].id)
+        picked.set(index)
+        context.markNeedsBuild()
+      end
+    end
+    local clear = fn()
+      copies.clear()
+      query.set("")
+      context.markNeedsBuild()
+    end
+    local seek = fn(text: string)
+      query.set(text)
+      picked.set(1)
+    end
+
+    -- Not a text field: Delete is the list's here, where a field would
+    -- keep it to itself.
+    local keys = fn(e: KeyEvent) -> boolean
+      if e.ctrl or e.alt or e.meta then
+        return false
+      end
+      match e.key
+        case "down" then 
+          toward.set(1)
+          picked.set(Math.min(index + 1, Math.max(count, 1)))
+        case "up" then
+          toward.set(-1)
+          picked.set(Math.max(index - 1, 1))
+        case "home" then picked.set(1)
+        case "end" then picked.set(Math.max(count, 1))
+        case "return" then paste(index)
+        case "delete" then remove()
+        case "backspace" then
+          if typed != "" then
+            seek(String.sub(typed, 1, String.len(typed) - 1))
+          else
+            remove()
+          end
+        case "escape" then session.closeCopies()
+        case _ then
+          return false
+      end
+      return true
+    end
+
+    local field = EditableText(
+      typed,
+      caret: String.len(typed),
+      anchor: String.len(typed),
+      caretVisible: true,
+      style: TextStyle(Palette.text, 20.0),
+      placeholder: "Search Clipboard History",
+      placeholderStyle: TextStyle(Palette.dimText, 20.0)
+    )
+    local named = field.accessibility(role: AccessRole.TextField, label: "Search Clipboard History", value: typed)
+
+    local top: table<View> = {
+      SearchGlyph(Palette.dimText).frame(width: 20.0, height: 20.0),
+      named.expanded(),
+    }
+    if #copies.items > 0 then
+      local said = Text("Clear History").font(TextRole.Callout.size()).foregroundStyle(Palette.text)
+      local button = said.padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 5.0))
+        .background(Palette.badge, 8.0)
+      Table.insert(top, Pressable(button, onTap: clear).accessibility(role: AccessRole.Button, label: "Clear History"))
+    end
+    local search = HStack(alignment: StackAlignment.Center, spacing: Space.s3, children: top)
+    local column: table<View> = {
+      search.padding(insets: EdgeInsets.symmetric(horizontal: 16.0)).frame(height: Palette.launcherRadius * 2.0),
+      LauncherView.divider(),
+    }
+
+    local width = ClipboardPanel.width()
+    if count == 0 then
+      local said = "No Copied Items"
+      if String.trim(typed) != "" then
+        said = "No results for “" .. String.trim(typed) .. "”"
+      end
+      local none = Text(said).font(TextRole.Title3.size()).foregroundStyle(Palette.dimText).lineLimit(1)
+      Table.insert(column, none.padding(insets: EdgeInsets.symmetric(horizontal: 28.0, vertical: 20.0)))
+    else
+      local list = ClipboardPanel.list(items, index, index + toward.int(0), copies.round, paste)
+      local tall = ClipboardPanel.tall
+      if width < ClipboardPanel.narrow then
+        Table.insert(column, list.frame(height: tall))
+      else
+        local line = VerticalDivider(color: Palette.rule())
+        local look = ClipboardPanel.look(items[index])
+        local beside = HStack(alignment: StackAlignment.Fill, children: {
+          list.frame(width: ClipboardPanel.listWidth),
+          line.padding(insets: EdgeInsets.symmetric(vertical: 12.0)),
+          look.expanded(),
+        })
+        Table.insert(column, beside.frame(height: tall))
+      end
+    end
+
+    local glass = Backdrop(
+      child: VStack(alignment: StackAlignment.Fill, children: column),
+      blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
+      tint: Palette.launcher,
+      radius: Palette.launcherRadius
+    )
+    local card = glass.background(nil, Palette.launcherRadius, border: Palette.launcherOutline)
+      .accessibility(role: AccessRole.Group, label: "Clipboard History", modal: true)
+
+    -- A press on the panel's own background is the panel's.
+    local nothing = fn()
+    end
+    local held = Focus(
+      child: GestureArea(child: card, onTap: nothing),
+      autofocus: true,
+      wantsText: true,
+      onKeyDown: keys,
+      onText: fn(text: string) -> boolean
+        -- Typed with the window manager's key held, it was a shortcut's.
+        if not Keys.modDown() then
+          seek(typed .. text)
+        end
+        return true
+      end
+    )
+    local placed = VStack(alignment: StackAlignment.Center) do
+      Spacer().frame(height: Palette.launcherTop)
+      held.frame(width: width)
+      Spacer()
+    end
+    local close = fn()
+      session.closeCopies()
+    end
+    return GestureArea(child: placed, onTap: close)
+  end
+
+  -- The rows in sight, row `reveal` always among them.
+  static fn list(
+    items: table<Copied>,
+    index: integer,
+    reveal: integer,
+    round: integer,
+    paste: ValueChanged<integer>
+  ) -> View
+    return LazyList(
+      count: #items,
+      extent: ClipboardPanel.rowHeight,
+      spacing: 2.0,
+      reveal: Math.clamp(reveal, 1, #items),
+      padding: EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
+      stamp: fn(i: integer) -> string
+        return "${items[i].id} ${i == index} ${round}"
+      end,
+      builder: fn(i: integer) -> View
+        return ClipboardPanel.row(items[i], i == index, fn()
+          paste(i)
+        end)
+      end
+    )
+  end
+
+  -- One thing copied: the app it was copied in (a picture, itself), what
+  -- it says, and when.
+  static fn row(item: Copied, picked: boolean, onPaste: Action) -> View
+    local fill: Color? = nil
+    local text = Palette.dimText
+    if picked then
+      fill = Palette.accent
+      text = Palette.text
+    end
+    local title = item.title()
+    local time = Clock.timeOf(item.at)
+    local shown = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      ClipboardPanel.sign(item, 22.0)
+      Text(title).font(14.0).foregroundStyle(text).lineLimit(1).expanded()
+      Text(time).font(12.0).foregroundStyle(Palette.dimText)
+    end
+    local inset = EdgeInsets.symmetric(horizontal: 12.0)
+    local row = shown.padding(insets: inset).frame(height: ClipboardPanel.rowHeight).background(fill, 8.0)
+    return Pressable.row(row, onTap: onPaste, radius: 8.0)
+      .accessibility(role: AccessRole.Button, label: title, value: time, selected: picked)
+  end
+
+  static fn sign(item: Copied, size: float) -> View
+    if item.kind == "picture" then
+      return CopyPicture(item.path, small: true).frame(width: size, height: size)
+    end
+    local name = item.app
+    if item.kind == "files" then
+      name = "Files"
+    end
+    if name == "" then
+      name = "Text"
+    end
+    return AppIcon(name).frame(width: size, height: size)
+  end
+
+  -- The one picked, as what it is: a text's words, a picture, the files'
+  -- names; and under it where it was copied and when.
+  static fn look(item: Copied) -> View
+    local shown: View = Spacer()
+    if item.kind == "picture" then
+      shown = CopyPicture(item.path)
+    elseif item.kind == "files" then
+      shown = ClipboardPanel.names(item.files())
+    else
+      local words = String.replace(Copied.start(item.words, ClipboardPanel.most), "\t", "  ")
+      shown = Text(words).font(TextRole.Body.size()).foregroundStyle(Palette.text).lineLimit(14)
+    end
+    local parts: table<View> = {
+      Clip(child: shown).expanded(),
+      Spacer().frame(height: 10.0),
+      Divider(color: Palette.rule()),
+      Spacer().frame(height: 8.0),
+    }
+    if item.app != "" then
+      Table.insert(parts, LauncherView.fact("Copied in", item.app))
+    end
+    Table.insert(parts, LauncherView.fact("Time", Clock.timeOf(item.at)))
+    if item.kind == "text" and #item.words > ClipboardPanel.most then
+      Table.insert(parts, LauncherView.fact("Characters", "${#item.words}"))
+    end
+    return VStack(alignment: StackAlignment.Fill, spacing: 2.0, children: parts)
+      .padding(insets: EdgeInsets.symmetric(horizontal: 18.0, vertical: 14.0))
+  end
+
+  -- Files, by name, a line each.
+  static fn names(paths: table<string>) -> View
+    local rows: table<View> = {}
+    for path in paths do
+      if #rows == 9 then
+        local more = "and ${#paths - 9} more"
+        Table.insert(rows, Text(more).font(TextRole.Callout.size()).foregroundStyle(Palette.dimText))
+        break
+      end
+      local parts = String.split(path, "/")
+      Table.insert(rows, Text(parts[#parts]).font(TextRole.Body.size()).foregroundStyle(Palette.text).lineLimit(1))
+    end
+    return VStack(alignment: StackAlignment.Leading, spacing: 6.0, children: rows)
+  end
+end

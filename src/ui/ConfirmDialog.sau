@@ -3,10 +3,11 @@
 -- dimmed, and in the middle a card of frosted glass with the sun, what is
 -- about to happen, and two buttons side by side across its width —
 -- Cancel, and the action in the accent. Enter does it, Escape or Cancel
--- doesn't (see `Desktop.overlayKey`).
+-- doesn't (see `Desktop.overlayKey`). Over the buttons, whether the
+-- windows open now are opened again (`Reopen`), which Space ticks.
 
 from uikit import *
-from wm import Session, System
+from wm import Session, System, WindowsPrograms
 from Palette import Palette
 from SunLogo import SunLogo
 from AppIcon import AppIcon
@@ -23,10 +24,20 @@ export class ConfirmDialog extends View
     self.session = session
   end
 
+  -- How tall its buttons are: a finger's end on a tablet and a phone.
+  static fn high(session: Session) -> float
+    if session.tablet() then
+      return 44.0
+    end
+    return Palette.confirmButton
+  end
+
   fn body(context: BuildContext) -> View
     local session = self.session
     local title = "Shut Down"
     local question = "Are you sure you want to shut down your " .. System.kind() .. " now?"
+    -- The heading, where it is not what the button says.
+    local head = ""
     local asked = session.confirming
     if asked == "" then
       asked = ConfirmDialog.last
@@ -39,6 +50,10 @@ export class ConfirmDialog extends View
       case "logOut" then
         title = "Log Out"
         question = "Are you sure you want to quit all apps and log out now?"
+      case "stopRecording" then
+        title = "Stop"
+        head = "Screen Recording"
+        question = "Stop recording the screen?"
       case "power" then
         title = "Turn Off"
         question = "Turn off this " .. System.kind() .. ", or restart it?"
@@ -49,6 +64,10 @@ export class ConfirmDialog extends View
         end
         title = "Delete"
         question = "Delete " .. name .. "? Deleting this app also removes what it needs that nothing else uses."
+      case "openWindows" then
+        title = "Open"
+        head = "Open Windows Program"
+        question = "“" .. WindowsPrograms.named(session.windows.path) .. "” opens with Wine and can read and change your files. Are you sure you want to open it?"
       case _ then nil
     end
 
@@ -78,9 +97,12 @@ export class ConfirmDialog extends View
     local fill = StackAlignment.Fill
     local row = HStack(alignment: fill, spacing: 10.0, children: buttons)
 
-    local heading = Text(title).font(TextRole.Title3.size()).foregroundStyle(Palette.text)
+    if head == "" then
+      head = title
+    end
+    local heading = Text(head).font(TextRole.Title3.size()).foregroundStyle(Palette.text)
     local text = Text(question).font(TextRole.Callout.size()).foregroundStyle(Palette.dimText)
-    local said = text.multilineTextAlignment(TextAlign.Center).lineLimit(3)
+    local said = text.multilineTextAlignment(TextAlign.Center).lineLimit(5)
     -- An app to delete shows its own icon, as an iPad's question does.
     local logo: View = SunLogo(Palette.text).frame(width: 46.0, height: 46.0)
     if asked == "removeApp" and session.removing != nil then
@@ -92,8 +114,12 @@ export class ConfirmDialog extends View
       heading.centered(),
       said.centered(),
       Spacer().frame(height: 8.0),
-      row.frame(height: Palette.confirmButton),
     }
+    if session.offersReopen(asked) then
+      Table.insert(items, ConfirmDialog.reopenBox(session, Theme.of(context)).centered())
+      Table.insert(items, Spacer().frame(height: 8.0))
+    end
+    Table.insert(items, row.frame(height: ConfirmDialog.high(session)))
     -- As tall as what is in it: a card, not a column down the screen.
     local fit = StackSize.Fit
     local column = VStack(
@@ -135,6 +161,21 @@ export class ConfirmDialog extends View
       tint: Palette.confirmScreenTint
     )
     return GestureArea(child: screen, onTap: nothing)
+  end
+
+  -- Whether the windows are opened again: a box and what it says, pressed
+  -- anywhere. Not a `Checkbox`, which would take the keyboard from the
+  -- window that has it.
+  static fn reopenBox(session: Session, theme: ThemeData) -> View
+    local said = "Reopen windows when logging back in"
+    local on = session.reopen.ticked
+    local row = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: Space.s2) do
+      CheckMark(checked: on, state: ControlState(false, false, false, true, theme), side: 16.0)
+      Text(said).font(TextRole.Callout.size()).foregroundStyle(Palette.text).lineLimit(1)
+    end
+    return Pressable(row.padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 6.0)), onTap: fn()
+      session.tickReopen()
+    end, radius: 6.0).accessibility(role: AccessRole.Checkbox, label: said, checked: on)
   end
 
   -- One of the two buttons: its title in the middle of a rounded pill.

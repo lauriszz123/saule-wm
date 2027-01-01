@@ -20,6 +20,8 @@ from uikit import *
 from wm import Session, OnScreen, TouchInput
 from "wmapi" import TouchLayout, TouchKey, TouchFrame, TouchPage
 from Palette import Palette
+from CopyKeys import CopyKeys, KeyboardFace
+from KeySigns import KeySigns
 
 export class TouchKeyboard extends View
   session: Session
@@ -45,10 +47,17 @@ export class TouchKeyboard extends View
   end
 
   fn body(context: BuildContext) -> View
+    local session = self.session
+    local keys = fn() -> View
+      return TouchKeys(session, key: "keys")
+    end
+    local typeText = fn(text: string)
+      TouchKeyboard.typeText(session, text)
+    end
     -- Frosted glass, as an iPad's keyboard: what is behind it shows
     -- through blurred.
     return Backdrop(
-      child: TouchKeys(self.session, key: "keys"),
+      child: KeyboardFace(session, keys, typeText, key: "face"),
       blur: Palette.launcherBlur,
       saturation: Palette.glassSaturation,
       tint: Palette.keyboardGlass
@@ -104,6 +113,7 @@ export class TouchKeyboard extends View
         end
       case "page" then OnScreen.turnTo(layout, value)
       case "next" then TouchInput.nextTouchLayout(session)
+      case "clipboard" then OnScreen.copies = not session.locked
       case "hide" then TouchInput.hideKeyboard(session)
       case _ then nil
     end
@@ -118,9 +128,10 @@ export class TouchKeyboard extends View
       TouchKeyboard.chord(session, {String.lower(key.value())})
       return
     end
-    -- Two spaces after a word: a full stop and a space, as an iPad's.
+    -- Two spaces after a word: a full stop and a space, as an iPad's; not
+    -- in the lock screen's password.
     local now = Os.clock()
-    if text == " " and String.ends(TouchKeyboard.typed, " ") and now - TouchKeyboard.spaceAt < TouchKeyboard.twice and String.len(TouchKeyboard.typed) >= 2 then
+    if text == " " and not session.locked and String.ends(TouchKeyboard.typed, " ") and now - TouchKeyboard.spaceAt < TouchKeyboard.twice and String.len(TouchKeyboard.typed) >= 2 then
       local before = String.sub(TouchKeyboard.typed, -2, -2)
       if before != " " and before != "." then
         TouchKeyboard.tap(session, "backspace")
@@ -328,9 +339,12 @@ export class TouchKeys extends View
     local name = OnScreen.pageIn(layout)
     local page = layout.page(name)
     local scratch = el.data.scratch
-    local stamp = layout.name .. "|" .. name .. "|" .. tostring(el.size.width) .. "|" .. tostring(#page.rows)
+    local stamp = layout.name .. "|" .. name .. "|" .. tostring(el.size.width) .. "|" .. tostring(#page.rows) .. tostring(self.session.locked)
     if (scratch.stamp as string?) != stamp then
       scratch.stamp = stamp
+      if self.session.locked then
+        page = CopyKeys.without(page)
+      end
       scratch.frames = layout.frames(page, el.size.width, el.size.height)
       scratch.pressed = nil
       scratch.more = nil
@@ -522,10 +536,14 @@ export class TouchKeys extends View
         label = "⇪"
       end
       local size = 18.0
+      local room = f.width
+      if kind != "text" then
+        room -= 4.0
+      end
       if String.len(label) > 2 and kind != "text" then
         size = 14.0
       end
-      TouchKeys.label(label, x + f.left + f.width / 2.0, y + f.top + f.height / 2.0, size, Palette.text)
+      KeySigns.label(label, x + f.left + f.width / 2.0, y + f.top + f.height / 2.0, size, Palette.text, room: room)
     end
     -- The key pressed, bigger, over it, as a phone's (not where there is
     -- no room above it).
@@ -536,7 +554,7 @@ export class TouchKeys extends View
         local by = y + f.top - f.height - 8.0
         Graphics.setColor(Palette.keyBubble.r, Palette.keyBubble.g, Palette.keyBubble.b, 1.0)
         Graphics.rectangle("fill", bx, by, f.width + 12.0, f.height + 8.0, 8.0)
-        TouchKeys.label(f.key.shown(upper), bx + (f.width + 12.0) / 2.0, by + (f.height + 8.0) / 2.0, 26.0, Palette.text)
+        KeySigns.label(f.key.shown(upper), bx + (f.width + 12.0) / 2.0, by + (f.height + 8.0) / 2.0, 26.0, Palette.text)
       end
     end
     -- A letter held: its accents, the one under the finger lit.
@@ -562,40 +580,9 @@ export class TouchKeys extends View
           if upper then
             letter = String.upper(letter)
           end
-          TouchKeys.label(letter, cx + each / 2.0, top + high / 2.0, 20.0, Palette.text)
+          KeySigns.label(letter, cx + each / 2.0, top + high / 2.0, 20.0, Palette.text)
         end
       end
     end
-  end
-
-  -- A globe of radius `r` round (cx, cy): its outline, a meridian and
-  -- the equator, as the key that changes the layout shows.
-  static fn globe(cx: float, cy: float, r: float, color: Color) -> nil
-    Graphics.setColor(color.r, color.g, color.b, color.a)
-    Graphics.setLineWidth(1.5)
-    Graphics.circle("line", cx, cy, r)
-    Graphics.ellipse("line", cx, cy, r * 0.45, r)
-    Graphics.line(cx - r, cy, cx + r, cy)
-    Graphics.line(cx, cy - r, cx, cy + r)
-  end
-
-  -- `text` drawn with its middle at (cx, cy).
-  static fn label(text: string, cx: float, cy: float, size: float, color: Color) -> nil
-    if text == "" then
-      return
-    end
-    -- The globe, drawn: the system's fonts have no emoji.
-    if text == "🌐" then
-      TouchKeys.globe(cx, cy, size * 0.5, color)
-      return
-    end
-    local style = TextStyle(color, size)
-    local measured = style.measure(text)
-    style.apply()
-    local scale = Display.scale()
-    Graphics.push()
-    Graphics.scale(1.0 / scale, 1.0 / scale)
-    Graphics.print(text, (cx - measured.width / 2.0) * scale, (cy - measured.height / 2.0) * scale)
-    Graphics.pop()
   end
 end

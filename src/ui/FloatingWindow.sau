@@ -10,7 +10,7 @@
 
 import shine
 from uikit import *
-from wm import Client, Session, SnapPlaces
+from wm import Client, Screens, Session, SnapPlaces
 from Palette import Palette
 from ClientWindow import ClientWindow
 from ClientView import ClientView
@@ -19,6 +19,7 @@ from TitleBar import TitleBar
 from WindowDrag import WindowDrag
 from Shadow import Shadow
 from SnapPreview import SnapPreview
+from SpaceEdge import SpaceEdge
 from Pinstripes import Pinstripes
 from WindowMotion import WindowMotion
 from Chrome import Chrome
@@ -65,15 +66,16 @@ export class FloatingWindow extends View
       -- Its app draws the strip across its top: only the buttons over
       -- that, the room round them moving the window as a title bar's
       -- does, and the window moved when the app asks (`MoveArea`). One
-      -- that draws its own buttons too has none of these.
+      -- with no strip at all has none of these.
       Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: app))
-      if not client.ownFrame then
+      if client.barWanted > 0.0 then
         local buttons = TitleBar(client, session, mover, bare: true)
-        Table.insert(layers, Positioned(
-          left: 0.0,
-          top: 0.0,
-          child: buttons.frame(width: Chrome.reach(client), height: client.barWanted)
-        ))
+        local over = buttons.frame(width: Chrome.reach(client), height: client.barWanted)
+        if Chrome.turned(client) then
+          Table.insert(layers, Positioned(right: 0.0, top: 0.0, child: over))
+        else
+          Table.insert(layers, Positioned(left: 0.0, top: 0.0, child: over))
+        end
       end
       if not self.tiled then
         Table.insert(layers, Positioned(
@@ -185,7 +187,18 @@ export class FloatingWindow extends View
     if sides != "" then
       return DragArea(cursor, steps.start, steps.move)
     end
-    return DragArea(cursor, steps.start, steps.move, onEnd: steps.finish, held: "grab")
+    return DragArea(cursor, steps.start, steps.move, onEnd: steps.finish, held: "grab", resumes: fn() -> boolean
+      return FloatingWindow.takenOver(self.client)
+    end)
+  end
+
+  -- Whether `client` came to this desktop in the hand, asked once.
+  static fn takenOver(client: Client) -> boolean
+    if client.takenOver and client.held and PointerEvent.primaryHeld then
+      client.takenOver = false
+      return true
+    end
+    return false
   end
 
   -- What a drag of the title bar (`sides` "") or of a side or corner does
@@ -224,7 +237,16 @@ export class FloatingWindow extends View
       if resizing then
         FloatingWindow.keepShown(client)
       end
-      el.data.scratch.moved = false
+      el.data.scratch.moved = client.carried
+      -- In the hand from another display: as far as the pointer went before
+      -- there was a title bar here to hear it, the window goes too.
+      if client.takenAt != nil then
+        if client.held and not resizing then
+          client.x += x - client.takenAt!.dx
+          client.y += y - client.takenAt!.dy
+        end
+        client.takenAt = nil
+      end
       if not resizing then
         client.held = true
       end
@@ -280,7 +302,21 @@ export class FloatingWindow extends View
         end
         client.x = drag!.x + dx
         client.y = drag!.y + dy
+        if Screens.several() then
+          -- Over another display it is there, and goes on from there.
+          local display = Screens.at(x, y)
+          if display != session.workspaceWith(client).display and not client.pip then
+            session.snapHint = ""
+            el.data.scratch.drag = nil
+            client.takenOver = true
+            client.takenAt = Offset(x, y)
+            session.across(client, display)
+            WindowMotion.use(display)
+            return
+          end
+        end
         FloatingWindow.hintAt(client, session, x, y)
+        SpaceEdge.at(client, x)
       end
       -- Laid out again, the window is somewhere else: where it was and
       -- where it is are what is drawn again (the layer places it).
@@ -293,6 +329,7 @@ export class FloatingWindow extends View
     local finish = fn(el: Element, x: float, y: float)
       client.held = false
       client.carried = false
+      client.takenAt = nil
       if client.pip then
         FloatingWindow.nearestCorner(client)
         client.reshapedAt = Os.clock()
@@ -470,6 +507,15 @@ class MoveArea extends View
 
   fn layout(el: Element, constraints: Constraints) -> Size
     return constraints.biggest()
+  end
+
+  fn mounting(el: Element) -> nil
+    if not FloatingWindow.takenOver(self.client) then
+      return
+    end
+    el.data.dragging = true
+    local x, y = Mouse.getPosition()
+    self.steps.start(el, x, y)
   end
 
   fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean

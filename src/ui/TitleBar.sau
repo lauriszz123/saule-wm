@@ -1,16 +1,17 @@
 -- A floating window's title bar, as a Mac draws one: close, minimise and
--- zoom on the left, the title in the middle. Dragging it moves the window
+-- full screen (`GreenButton`) on the left, the title in the middle. Dragging it moves the window
 -- (see `FloatingWindow`, which gives it `mover`); pressing it gives the
 -- window the keyboard.
 --
--- Zoom tiles the window, as Super+Shift+Space does; a window of a fixed
--- size (About) can't be tiled, so on it zoom stays grey. Minimise has
--- nowhere to put a window yet, so it stays grey.
+-- A window that fills the screen has it too, while the pointer is at the
+-- screen's top (`FullReveal`).
 
 import shine
 from uikit import *
 from wm import Client, Session
 from Palette import Palette
+from Chrome import Chrome
+from GreenButton import GreenButton
 from WindowButton import WindowButton, WindowButtons
 
 export class TitleBar extends View
@@ -43,26 +44,32 @@ export class TitleBar extends View
     local away = fn()
       session.minimise(client)
     end
-    local tile = fn()
-      session.toggleFloating(client)
-    end
     local size = Palette.buttonSize
     local hide = Palette.minimiseButton
     -- Which side the buttons are on, where the window is on its way to
     -- another width (`BoxShift`).
     local start = 0.0
-    if Locale.rightToLeft() then
+    if Chrome.atRight(client) then
       start = 1.0
     end
     -- Pressed anywhere in a target wider than the circle, the targets
     -- touching, so the circles stand where a Mac's do.
+    local first = TitleBar.button(Palette.closeButton, "close", lit, true, close)
+    local last: View = GreenButton(client, session, lit, fn(mark: string, enabled: boolean, press: fn() -> nil) -> View
+      return TitleBar.button(Palette.zoomButton, mark, lit, enabled, press)
+    end, key: "green")
+    local turned = Chrome.turned(client)
+    if turned then
+      first, last = last, first
+    end
     local row = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
-      show(TitleBar.button(Palette.closeButton, "close", lit, true, close))
+      if turned and Chrome.pinned(client) then
+        PinMark().frame(width: size, height: size).padding(insets: EdgeInsets.only(right: (Palette.buttonTarget - size) / 2.0))
+      end
+      show(first)
       show(TitleBar.button(hide, "minimise", lit, true, away))
-      show(
-        TitleBar.button(Palette.zoomButton, "zoom", lit, client.resizable, tile)
-      )
-      if client.onTop then
+      show(last)
+      if not turned and Chrome.pinned(client) then
         PinMark().frame(width: size, height: size).padding(insets: EdgeInsets.only(left: (Palette.buttonTarget - size) / 2.0))
       end
     end
@@ -99,9 +106,14 @@ export class TitleBar extends View
     if self.bare then
       -- Over an app's own strip: the room round the buttons moves the
       -- window, as a Mac's does.
+      local inset = 10.0 - (reach - size) / 2.0
       return ZStack(alignment: Alignment.center()) do
         show(self.mover)
-        Positioned(left: 10.0 - (reach - size) / 2.0, top: 0.0, bottom: 0.0, child: buttons)
+        if turned then
+          Positioned(right: inset, top: 0.0, bottom: 0.0, child: buttons)
+        else
+          Positioned(left: inset, top: 0.0, bottom: 0.0, child: buttons)
+        end
       end
     end
     -- Slate: Windows' caption buttons, made a Mac's: the thin marks and
@@ -117,7 +129,9 @@ export class TitleBar extends View
       local captions = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
         show(caption(Palette.closeButton, "close", true, close))
         show(caption(hide, "minimise", true, away))
-        show(caption(Palette.zoomButton, "zoom", client.resizable, tile))
+        show(GreenButton(client, session, lit, fn(mark: string, enabled: boolean, press: fn() -> nil) -> View
+          return caption(Palette.zoomButton, mark, enabled, press)
+        end))
         if client.onTop then
           PinMark().frame(width: size, height: size).padding(insets: EdgeInsets.only(left: 8.0))
         end
@@ -137,9 +151,9 @@ export class TitleBar extends View
     -- and the zoom and minimise boxes at the right.
     if Palette.theme == "retro" then
       local right = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
-        show(
-          TitleBar.button(Palette.zoomButton, "zoom", lit, client.resizable, tile)
-        )
+        show(GreenButton(client, session, lit, fn(mark: string, enabled: boolean, press: fn() -> nil) -> View
+          return TitleBar.button(Palette.zoomButton, mark, lit, enabled, press)
+        end))
         show(TitleBar.button(hide, "minimise", lit, true, away))
       end
       local shut = TitleBar.button(Palette.closeButton, "close", lit, true, close)
@@ -174,23 +188,24 @@ export class TitleBar extends View
     local size = Palette.buttonSize
     -- (Each made only where it is used: a view made inside a builder
     -- block and not given to another is a child of the block's row.)
-    -- What it does, said once the pointer rests on it.
+    -- What it does, said once the pointer rests on it: by its mark, so that
+    -- what it did before Option was held does not stay there said.
     local said = ""
     if enabled then
       said = WindowButton.name(mark)
     end
     -- Slate's fill the space they are given (`body`).
     if Palette.theme == "slate" then
-      return Tooltip(child: WindowButton(colour, mark, lit, enabled, press), message: said, delay: 0.6)
+      return Tooltip(child: WindowButton(colour, mark, lit, enabled, press), message: said, delay: 0.6, key: mark)
     end
     -- Retro's boxes are pressed where they are drawn, as they were.
     if Palette.theme == "retro" then
       local box = WindowButton(colour, mark, lit, enabled, press)
-      return Tooltip(child: box.frame(width: size, height: size), message: said, delay: 0.6)
+      return Tooltip(child: box.frame(width: size, height: size), message: said, delay: 0.6, key: mark)
     end
     local reach = Palette.buttonTarget
     local roomy = WindowButton(colour, mark, lit, enabled, press, dot: size)
-    return Tooltip(child: roomy.frame(width: reach, height: reach), message: said, delay: 0.6)
+    return Tooltip(child: roomy.frame(width: reach, height: reach), message: said, delay: 0.6, key: mark)
   end
 end
 

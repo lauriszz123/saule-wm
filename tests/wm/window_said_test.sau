@@ -1,0 +1,97 @@
+import shine
+from wm import Client, Popups, WindowSaid
+
+-- What the Wayland bridge says of a window in its title.
+
+describe "What the bridge says of a window" do
+  test "an app's own title says nothing" do
+    expect(WindowSaid.of("Letter to Ada") == nil).toBeTrue()
+    expect(WindowSaid.of("") == nil).toBeTrue()
+  end
+
+  test "a menu: whose it is and where" do
+    local said = WindowSaid.of("\tpopup\t12\t-30\t40")!
+    expect(said.kind).toBe("popup")
+    expect({said.parent, said.x, said.y}).toEqual({12, -30, 40})
+  end
+
+  test "a dialog, with a title of its own" do
+    local said = WindowSaid.of("\tover\t7\tmodal\tOpen File")!
+    expect(said.parent).toBe(7)
+    expect(said.modal).toBeTrue()
+    expect(said.title).toBe("Open File")
+    expect(WindowSaid.of("\tover\t7\t\t")!.modal).toBeFalse()
+  end
+
+  test "the app it is of, and how much of its bar to cover" do
+    local said = WindowSaid.of("\tapp\torg.kde.okular\tOkular\tManual.pdf")!
+    expect(said.app).toBe("org.kde.okular\tOkular")
+    expect(said.title).toBe("Manual.pdf")
+    local cover = WindowSaid.of("\tcover\t116\tleft")!
+    expect(cover.across).toBe(116.0)
+    expect(cover.right).toBeFalse()
+    expect(WindowSaid.of("\tcover\t90\tright")!.right).toBeTrue()
+  end
+
+  test "how small it can be shown" do
+    local said = WindowSaid.of("\tleast\t340\t616")!
+    expect({said.wide, said.high}).toEqual({340.0, 616.0})
+  end
+
+  test "a word it has not heard of is no title either" do
+    expect(WindowSaid.of("\tlater\t1")!.title).toBe("")
+    expect(WindowSaid.of("\tpopup")!.parent).toBe(0)
+  end
+end
+
+describe "Menus, pointers and items of the bar" do
+  test "are no windows of the desktop's, and gone once closed" do
+    local popups = Popups()
+    expect(popups.take(WindowEventKind.Opened, 1, "Notes")).toBeFalse()
+    expect(popups.take(WindowEventKind.Opened, 2, "\tpopup\t1\t10\t20")).toBeTrue()
+    expect(popups.take(WindowEventKind.Opened, 3, "\tpopup\t1\t60\t40")).toBeTrue()
+    expect(#popups.open).toBe(2)
+    -- Moved.
+    expect(popups.take(WindowEventKind.Title, 2, "\tpopup\t1\t11\t22")).toBeTrue()
+    expect({popups.find(2)!.x, popups.find(2)!.y}).toEqual({11, 22})
+    expect(popups.take(WindowEventKind.Frame, 1, "")).toBeFalse()
+    expect(popups.take(WindowEventKind.Closed, 2, "")).toBeTrue()
+    expect(popups.take(WindowEventKind.Frame, 2, "")).toBeFalse()
+    expect(popups.find(3) != nil).toBeTrue()
+  end
+
+  test "a dialog and an app's window are windows" do
+    local popups = Popups()
+    expect(popups.take(WindowEventKind.Opened, 1, "\tover\t7\tmodal\tOpen")).toBeFalse()
+    expect(popups.take(WindowEventKind.Opened, 2, "\tapp\ta\tA\tOne")).toBeFalse()
+  end
+
+  test "an item keeps its place as its name changes" do
+    local popups = Popups()
+    popups.take(WindowEventKind.Opened, 1, "\tstatus\tchat\tChat")
+    popups.take(WindowEventKind.Opened, 2, "\tstatus\tsync\tSync")
+    local round = popups.statusRound
+    popups.take(WindowEventKind.Title, 1, "\tstatus\tchat\tChat: 2 new")
+    expect(popups.status[1]!.name).toBe("Chat: 2 new")
+    expect(popups.statusRound > round).toBeTrue()
+    popups.take(WindowEventKind.Closed, 1, "")
+    expect(#popups.status).toBe(1)
+    expect(popups.status[1]!.key).toBe("sync")
+  end
+end
+
+describe "A window whose app said how small it can be" do
+  test "is made as large, and no smaller afterwards" do
+    local client = Client(1, "Calculator", 1, 800.0, 560.0, true)
+    expect(client.leastSaid(340.0, 616.0)).toBeTrue()
+    expect({client.width, client.height}).toEqual({800.0, 616.0})
+    expect({client.leastWidth, client.leastHeight}).toEqual({340.0, 616.0})
+    expect(client.leastSaid(340.0, 616.0)).toBeFalse()
+  end
+
+  test "has the usual least where its app says none" do
+    local client = Client(1, "Notes", 1, 800.0, 560.0, true)
+    expect(client.leastSaid(0.0, 0.0)).toBeFalse()
+    expect({client.leastWidth, client.leastHeight}).toEqual({Client.leastWide, Client.leastHigh})
+  end
+end

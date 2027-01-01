@@ -6,7 +6,7 @@
 
 import shine
 from uikit import *
-from wm import Search, System
+from wm import Launcher, LinuxApps, Program, Search, System
 from Shadow import Shadow
 from DockLens import DockLens
 
@@ -144,17 +144,38 @@ export class AppIcon extends View
     local now = Os.clock()
     if now - AppIcon.shippedAt > AppIcon.shippedFor or now < AppIcon.shippedAt then
       AppIcon.shippedAt = now
+      Launcher.installed()
       local found: table<string, string> = {}
       for line in String.split(System.read(Search.linuxList), "\n") do
         local parts = String.split(line, "\t")
         local file = parts[3] ?? ""
         if file != "" then
-          found[String.lower(parts[2] ?? "")] = file
+          found[String.lower(Program.apart(parts[2] ?? ""))] = file
         end
       end
       AppIcon.shipped = found
     end
     return AppIcon.shipped[String.lower(name)]
+  end
+
+  -- The bridge's list written anew (it starts after the home screen is
+  -- up, and as an app is installed): the icons shown are drawn again,
+  -- which at rest nothing else has done, and an app's stayed a letter.
+  static local listed: string = ""
+  static fn follow() -> nil
+    local said = LinuxApps.stamp()
+    if said == AppIcon.listed then
+      return
+    end
+    AppIcon.listed = said
+    AppIcon.shippedAt = -1000.0
+    for place in Table.keys(AppIcon.shown) do
+      for el in AppIcon.shown[place] ?? {} do
+        if el.isMounted() then
+          el.markNeedsPaint()
+        end
+      end
+    end
   end
 
   -- `el` drawn as `place`: last of those there, the ones gone left out.

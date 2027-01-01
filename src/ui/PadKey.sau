@@ -12,6 +12,35 @@ export class PadKey extends View
   digit: integer
 
   static size: float = 76.0
+  -- What is written on the passcode's glass, which is dark in Light too.
+  static ink: Color = Color(1.0, 1.0, 1.0)
+  static faint: Color = Color(1.0, 1.0, 1.0, 0.78)
+
+  -- How high the screen is where a test has it smaller than its window;
+  -- 0: the window's.
+  static given: float = 0.0
+  -- Too low for the pad as it is, as a phone on its side: closer together,
+  -- and smaller keys (`PadKey.side`).
+  static fn low() -> boolean
+    return PadKey.high() < 500.0
+  end
+
+  static fn high() -> float
+    if PadKey.given > 0.0 then
+      return PadKey.given
+    end
+    local _, h = Window.getSize()
+    return (h as float) / Window.getScale()
+  end
+
+  -- As wide as it is high: smaller where four rows would not fit.
+  static fn side() -> float
+    if not PadKey.low() then
+      return PadKey.size
+    end
+    -- Over and between the rows: the words, the dots, OK, and the gaps.
+    return Math.clamp((PadKey.high() - 130.0) / 4.0, 36.0, PadKey.size)
+  end
   -- The letters under each, from 1, as a phone's.
   static letters: table<string> = {"", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"}
 
@@ -36,14 +65,14 @@ export class PadKey extends View
     local session = self.session
     local digit = tostring(self.digit)
     local letters = PadKey.letters[self.digit] ?? ""
-    local size = PadKey.size
+    local size = PadKey.side()
     local bag = context.data().scratch
     local lit = pressMotion(bag, bag.down == true)
     local face = VStack(alignment: StackAlignment.Center, spacing: 0.0) do
       Spacer().expanded()
-      Text(digit).font(32.0).foregroundStyle(Palette.text)
-      if letters != "" then
-        Text(letters).font(10.0).foregroundStyle(Palette.text)
+      Text(digit).font(32.0 * size / PadKey.size).foregroundStyle(PadKey.ink)
+      if letters != "" and size >= 60.0 then
+        Text(letters).font(10.0).foregroundStyle(PadKey.ink)
       end
       Spacer().expanded()
     end
@@ -63,9 +92,9 @@ export class PadKey extends View
   end
 
   -- Letters, Cancel and Delete: words in the pad's corners.
-  static fn word(title: string, act: Action) -> View
+  static fn word(title: string, act: Action, wide: float = 0.0) -> View
     return Pressable(
-      Text(title).font(16.0).foregroundStyle(Palette.text).centered().frame(width: PadKey.size, height: PadKey.size),
+      Text(title).font(16.0).foregroundStyle(PadKey.ink).centered().frame(width: Math.max(wide, PadKey.size), height: PadKey.side()),
       onTap: act
     )
   end
@@ -73,7 +102,7 @@ export class PadKey extends View
   -- OK, under the dots.
   static fn ok(session: Session) -> View
     return Pressable(
-      Text("OK").font(16.0).foregroundStyle(Palette.text)
+      Text("OK").font(16.0).foregroundStyle(PadKey.ink)
         .padding(insets: EdgeInsets.symmetric(horizontal: 26.0, vertical: 7.0))
         .background(Palette.washFirm, radius: 17.0),
       radius: 17.0,

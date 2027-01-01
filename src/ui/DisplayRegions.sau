@@ -1,0 +1,191 @@
+-- The desktop over several displays (`Screens`), as a Mac's: each has its
+-- own wallpaper, bar and desktops, in the part of the frame that is its
+-- own; the Dock is on one of them. With one display none of this is built:
+-- `Desktop` makes the one screen itself.
+--
+-- A window is on one display at a time: what stands over the edge is cut
+-- off there, and dragged across the edge the window goes on over there
+-- under the pointer (`Session.across`).
+
+import shine
+from uikit import *
+from wm import Screens, Session
+from BarHere import BarHere
+from Dock import Dock
+from FullPages import FullPages
+from LockScreen import LockScreen
+from MissionControl import MissionControl
+from StatusBar import StatusBar
+from WindowMotion import WindowMotion
+
+export class DisplayRegions
+  -- `view` over `display`'s part of the frame, as the layer called `name`.
+  static fn over(display: string, view: View, name: string) -> View
+    local box = Screens.box(display)
+    return Positioned(left: box.x, top: box.y, width: box.width, height: box.height, child: view, key: name)
+  end
+
+  -- Every display's desktop: `windows(display)` its windows, `dock` the
+  -- Dock's strip, in the one that has it.
+  static fn all(session: Session, windows: fn(string) -> View, dock: View?, bar: boolean) -> View
+    local layers: table<View> = {}
+    for screen in Screens.all do
+      local display = Screens.nameOf(screen)
+      local parts: table<View> = {}
+      if bar then
+        Table.insert(parts, BarHere(display, StatusBar(session, display: display)))
+      end
+      Table.insert(parts, windows(display).expanded())
+      if dock != nil and display == Screens.dockOn() then
+        Table.insert(parts, dock!)
+      end
+      local content = FullPages.over(session, VStack(alignment: StackAlignment.Fill, children: parts), display)
+      Table.insert(layers, DisplayRegions.over(display, RegionClip(session, display, content), "display " .. screen.id))
+    end
+    return ZStack(mirrored: false, children: layers)
+  end
+
+  -- Mission Control, over each display its own.
+  static fn missions(session: Session) -> View
+    if not Screens.several() then
+      return MissionControl(session, key: "missionControl")
+    end
+    local layers: table<View> = {}
+    for screen in Screens.all do
+      local display = Screens.nameOf(screen)
+      local one = Clip(child: MissionControl(session, display, key: "missionControl"))
+      Table.insert(layers, DisplayRegions.over(display, one, "mission " .. screen.id))
+    end
+    return ZStack(mirrored: false, children: layers)
+  end
+
+  -- The lock screen on every display: the one that asks on the active one,
+  -- the time on the others.
+  static fn locks(session: Session, asking: View, lock: fn(View) -> View) -> View
+    local layers: table<View> = {}
+    for screen in Screens.all do
+      local display = Screens.nameOf(screen)
+      local view = asking
+      if display != session.activeDisplay then
+        view = lock(LockScreen(session, apart: true))
+      end
+      Table.insert(layers, DisplayRegions.over(display, Clip(child: view), "lock " .. screen.id))
+    end
+    return ZStack(mirrored: false, children: layers)
+  end
+end
+
+-- One display's desktop, cut off at its edges. What its windows go by
+-- (`WindowMotion`) is its own while it is drawn, and the active one's
+-- otherwise.
+export class RegionClip extends SingleChildView
+  session: Session
+  display: string
+
+  fn init(session: Session, display: string, child: View, key: string? = nil)
+    self.super(child, key)
+    self.session = session
+    self.display = display
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local sx, sy, sw, sh = Graphics.getScissor()
+    Graphics.intersectScissor(x, y, el.size.width, el.size.height)
+    WindowMotion.use(self.display)
+    el.paintChildren(x, y)
+    WindowMotion.use(self.session.activeDisplay)
+    Graphics.setScissor(sx, sy, sw, sh)
+  end
+end
+
+-- Where a display's windows have their room: noted as it is drawn.
+export class WindowRoom extends SingleChildView
+  display: string
+
+  fn init(display: string, child: View, key: string? = nil)
+    self.super(child, key)
+    self.display = display
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    WindowMotion.areas[self.display] = Rect(x, y, el.size.width, el.size.height)
+    WindowMotion.use(self.display)
+    el.paintChildren(x, y)
+  end
+end
+
+-- In front of everything while there are several displays, and in nobody's
+-- way: it hears a press first, makes the display pressed the active one, and
+-- lets the press go on to what is there. And it brings the Dock: the
+-- pointer pushed against the foot of a display without it, and held there a
+-- moment, as on a Mac.
+export class DisplayScout extends View
+  session: Session
+
+  -- How long the pointer is held at the foot for the Dock to come, seconds.
+  static push: float = 0.45
+  static local at: string = ""
+  static local since: float = 0.0
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    local rawX, rawY = Mouse.getPos()
+    local x = Display.toLogical(rawX)
+    local y = Display.toLogical(rawY)
+    local display = Screens.at(x, y)
+    local box = Screens.box(display)
+    local away = display != Screens.dockOn()
+    local full = session.fullscreenOn(display)
+    local free = session.dock and not session.locked and not PointerEvent.primaryHeld and (full == nil or not full!.holdsPointer)
+    if not (away and free and y >= box.y + box.height - 2.0) then
+      DisplayScout.at = ""
+      return
+    end
+    local now = Os.clock()
+    if DisplayScout.at != display then
+      DisplayScout.at = display
+      DisplayScout.since = now
+    elseif now - DisplayScout.since >= DisplayScout.push then
+      DisplayScout.at = ""
+      Screens.dock = display
+      session.note("dock")
+    else
+      -- Once more, for the moment to end though the pointer is still.
+      Repaint.request("DisplayScout")
+    end
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local session = self.session
+    if event.kind != PointerKind.Down or not inside then
+      return false
+    end
+    if session.locked or session.settingUp or session.confirming != "" or session.shooting != "" then
+      return false
+    end
+    local display = Screens.at(x, y)
+    if display == session.activeDisplay then
+      return false
+    end
+    -- What is open over the one it was goes, as a click beside it does.
+    if session.closeOver() then
+      return true
+    end
+    session.activate(display)
+    WindowMotion.use(display)
+    return false
+  end
+end

@@ -5,8 +5,8 @@
 -- names, as uikit's `Shortcut` shows them: {"ctrl", "alt", "d"}. Written
 -- down they are joined with "+": "ctrl+alt+d".
 --
--- Moving between windows and workspaces (Mod and the arrows or a number)
--- is not here: those are whole families of keys, held with the window
+-- Moving between windows (Mod and the arrows) and to a desktop by its
+-- number is not here: those are whole families of keys, held with the window
 -- manager's key, whichever it is.
 
 from KeyAction import KeyAction
@@ -15,16 +15,21 @@ export class KeyActions
   -- The system's: in the order Settings lists them.
   static system: KeyAction[] = {
     KeyAction("launcher", "Open launcher"),
+    KeyAction("clipboard", "Clipboard history"),
     KeyAction("missionControl", "Mission Control"),
+    KeyAction("previousDesktop", "Move to the previous desktop"),
+    KeyAction("nextDesktop", "Move to the next desktop"),
     KeyAction("menuBar", "Move focus to the menu bar"),
     KeyAction("dock", "Move focus to the Dock"),
     KeyAction("lock", "Lock screen"),
+    KeyAction("quitApp", "Quit app"),
     KeyAction("forceQuit", "Force quit app"),
     KeyAction("layout", "Switch keyboard layout"),
     KeyAction("screenshot", "Take screenshot"),
     KeyAction("screenshotScreen", "Screenshot of the entire screen"),
     KeyAction("screenshotArea", "Screenshot of a selected area"),
     KeyAction("screenshotTools", "Screenshot and recording options"),
+    KeyAction("stopRecording", "Stop screen recording"),
     KeyAction("report", "Save system report to USB drive"),
     KeyAction("quit", "Quit window manager"),
   }
@@ -34,6 +39,7 @@ export class KeyActions
     KeyAction("close", "Close window"),
     KeyAction("float", "Float or tile window"),
     KeyAction("minimise", "Minimise window"),
+    KeyAction("fullScreen", "Enter or exit full screen"),
     KeyAction("windowed", "Switch between tiled and windowed"),
     KeyAction("resize", "Resize window"),
     KeyAction("beside", "Open next window beside"),

@@ -41,6 +41,8 @@ from LevelRow import LevelRow
 export class ControlCentre
   -- As wide as a Mac's: wider than the bar's other menus.
   static width: float = 320.0
+  -- A tile under Do Not Disturb, where nothing stands beside it.
+  static tileHeight: float = 68.0
   -- Airplane Mode: on, and which radios were on before it, to be put
   -- back as they were when it is switched off.
   static airplane: boolean = false
@@ -203,14 +205,21 @@ export class ControlCentre
       end
     end
     -- Its tiles take what is left of the row's height under Do Not
-    -- Disturb, ending level with the connections.
-    local right = VStack(alignment: StackAlignment.Fill, spacing: 8.0) do
-      ControlCentre.module(ControlCentre.switch(switches["focus"]!))
-      HStack(alignment: StackAlignment.Fill, spacing: 8.0) do
-        ControlCentre.tile(ControlCentre.lockSwitch(session)).expanded()
-        ControlCentre.tile(switches["awake"]!).expanded()
-      end.expanded()
+    -- Disturb, ending level with the connections. A computer without
+    -- Wi-Fi or Bluetooth has fewer of those, or none, to be level with.
+    local tiles: View = HStack(alignment: StackAlignment.Fill, spacing: 8.0) do
+      ControlCentre.tile(ControlCentre.lockSwitch(session)).expanded()
+      ControlCentre.tile(switches["awake"]!).expanded()
     end
+    if #connections == 3 then
+      tiles = tiles.expanded()
+    else
+      tiles = tiles.frame(height: ControlCentre.tileHeight)
+    end
+    local right = VStack(alignment: StackAlignment.Fill, spacing: 8.0, children: {
+      ControlCentre.module(ControlCentre.switch(switches["focus"]!)),
+      tiles,
+    })
     local top: table<View> = {}
     if #connections > 0 then
       Table.insert(top, ControlCentre.module(VStack(alignment: StackAlignment.Leading, spacing: 10.0, children: connections)))

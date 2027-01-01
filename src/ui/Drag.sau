@@ -10,7 +10,7 @@
 -- where it was in the view. What it keeps of the finger is on the
 -- element, which outlives this view as the screen is built again.
 
-from uikit import *
+from uikit import Action, BuildContext, Element, PointAction, PointerEvent, PointerKind, ValueChanged, View, claimed
 from Fling import Fling
 
 export class Drag extends View

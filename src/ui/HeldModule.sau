@@ -5,7 +5,7 @@
 -- to `held`.
 
 import shine
-from uikit import *
+from uikit import Element, MotionPrefs, SingleChildView, View
 
 export class HeldModule extends SingleChildView
   -- How far the hold has gone, 0 to 1: a press on any part of it.

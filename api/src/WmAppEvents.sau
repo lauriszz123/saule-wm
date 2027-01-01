@@ -24,7 +24,47 @@ export extern interface WmAppEvents
   -- one of this app's windows, at (`x`, `y`) in its points. Said only to
   -- an app that takes them (`WmSettings.takeDrops`).
   async fn dropped(paths: table<string>, x: float, y: float)
+  -- Files carried onto the app's window `window` (the display server's
+  -- number for it), at (`x`, `y`) in its points. `wish` is what the keys
+  -- held ask for: "copy" (Option), "move" (Command), or "" for what the
+  -- app does by itself. These three are said only to an app that asked
+  -- for them (`WmSettings.followDrags`), which answers with
+  -- `WmSettings.dragSays`.
+  async fn dragEntered(window: integer, paths: table<string>, x: float, y: float, wish: string)
+  -- They were carried on within it, or other keys are held.
+  async fn dragMoved(x: float, y: float, wish: string)
+  -- They are no longer over it, or are carried no more.
+  async fn dragLeft()
+  -- What the app dragged out (`WmSettings.startDrag`) was let go of:
+  -- "copy", "move" or "link" as the one that took it said, or "" where
+  -- none did. Said to every app that drags, once it listens.
+  async fn dragEnded(how: string)
   -- A button of what the app plays (`WmSettings.setPlaying`) pressed in
   -- Now Playing or on the keyboard: "playpause", "next" or "previous".
   async fn mediaPressed(button: string)
+
+  -- The item `id` of the menu the app opened at the pointer chosen
+  -- (`WmSettings.contextMenu`).
+  async fn contextChosen(id: string)
+
+  -- Of the file the app shows in Quick Look (`WmSettings.quickLook`):
+  -- "closed", however it was; "next" or "previous", for the file beside
+  -- it; "open", to open it in its app. And to Preview, which shows it:
+  -- "show PATH", the file to show now, and "closed".
+  async fn lookSaid(what: string)
+
+  -- The session ends, now: what is not saved is to be put where the app
+  -- finds it again, at once and without a question. Said, in place of its
+  -- windows being asked to close, to an app that keeps it
+  -- (`WmSettings.setOpen`).
+  async fn ending()
+
+  -- The app's window `window` (the display server's number for it) fills the
+  -- screen now, or no longer does, without the app having asked: the way out
+  -- of it in Mission Control, or a window as it was before a restart.
+  async fn fullScreen(window: integer, on: boolean)
+
+  -- A file the app has open (`WmSettings.holdFiles`) was at `was`, and is
+  -- at `now`: moved in Files, renamed there, or thrown away.
+  async fn fileMoved(was: string, now: string)
 end

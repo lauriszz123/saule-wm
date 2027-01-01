@@ -2,10 +2,14 @@
 -- zone, and whether the first-start setup has been through.
 --
 -- On Saule Linux these are small files on the data disk, in
--- `$SAULE_DATA/system`, which init reads and acts on as they change
+-- `$SAULE_DATA/system/session`, which init reads and acts on as they change
 -- (saule-linux's `init/src/system.rs`): naming the computer and setting
 -- its clock take root, and the window manager has none. Anywhere else
 -- they are kept beside the settings and nothing acts on them.
+--
+-- `$SAULE_DATA/system` itself is root's: what the installer, or a window
+-- manager from before `session`, wrote there is read where nothing has
+-- been said since.
 --
 --   hostname   the computer's name
 --   timezone   the zone it is in: `Europe/Vilnius`
@@ -42,7 +46,7 @@ export class Machine
   static fn folder() -> string
     local data = Os.getenv("SAULE_DATA")
     if data != nil then
-      return data! .. "/system"
+      return data! .. "/system/session"
     end
     local home = Os.getenv("HOME") ?? ""
     local config = Os.getenv("XDG_CONFIG_HOME") ?? (home .. "/.config")
@@ -52,6 +56,10 @@ export class Machine
   -- The first line of the file called `name`, or "" when there is none.
   static fn read(name: string) -> string
     local file = Io.open(Machine.folder() .. "/" .. name, IoMode.Read)
+    local data = Os.getenv("SAULE_DATA")
+    if file == nil and data != nil then
+      file = Io.open(data! .. "/system/" .. name, IoMode.Read)
+    end
     if file == nil then
       return ""
     end
@@ -208,6 +216,18 @@ export class Machine
     -- Init answers within a moment: look again at once, not in half a
     -- second.
     Machine.readAt = -1.0
+  end
+
+  -- The country or region it is used in, as the system says ("LT
+  -- lt_LT.UTF-8", the formats' name after it); "" when none was chosen.
+  static fn region() -> string
+    local file = Io.open((Os.getenv("SAULE_SYSTEM") ?? "/run/saule/system") .. "/region", IoMode.Read)
+    if file == nil then
+      return ""
+    end
+    local line = file!.read("l") ?? ""
+    file!.close()
+    return String.split(line, " ")[1] ?? ""
   end
 
   -- Now, as `Os.date` should be given it to show the time where the

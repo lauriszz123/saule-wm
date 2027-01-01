@@ -4,6 +4,7 @@
 import shine
 from uikit import *
 from wm import Program, Session
+from DockFit import DockFit
 from DockLens import DockLens
 from FrameStep import FrameStep
 
@@ -106,24 +107,23 @@ export class DockEntry
 end
 
 -- A place in the Dock's row: an app's icon, or the line before those
--- open. Coming, it opens from nothing, `gap` and all, the icon growing
+-- open. Coming, it opens from nothing, the room before it and all, the icon growing
 -- and showing in it; going, it closes, the icon shrinking and fading.
 -- The icons after it move along as it does, and the Dock's glass with
 -- them, so nothing passes over anything.
 export class DockSlot extends SingleChildView
   session: Session
-  gap: float
+  -- Another is before it, with room between them.
+  after: boolean
   grows: boolean
   leaving: boolean
   -- Told once it has closed.
   closed: Action?
 
-  static time: float = Durations.fast
-
   fn init(
     child: View,
     session: Session,
-    gap: float,
+    after: boolean,
     grows: boolean,
     leaving: boolean = false,
     closed: Action? = nil,
@@ -131,7 +131,7 @@ export class DockSlot extends SingleChildView
   )
     self.super(child, key)
     self.session = session
-    self.gap = gap
+    self.after = after
     self.grows = grows
     self.leaving = leaving
     self.closed = closed
@@ -139,16 +139,6 @@ export class DockSlot extends SingleChildView
 
   fn ticks() -> boolean
     return true
-  end
-
-  -- How open it is, eased.
-  static fn opened(p: float) -> float
-    local s = Math.clamp(p, 0.0, 1.0)
-    if s < 0.5 then
-      return 4.0 * s * s * s
-    end
-    local f = 2.0 - 2.0 * s
-    return 1.0 - f * f * f / 2.0
   end
 
   fn tick(el: Element, dt: float) -> nil
@@ -159,6 +149,14 @@ export class DockSlot extends SingleChildView
       else
         state.p = 1.0
       end
+    end
+    -- The icons on their way to another size, this one with them.
+    local drawn = DockFit.k * 1000.0 + DockFit.gap
+    if state.drawn != drawn then
+      if state.drawn != nil then
+        DockSlot.mark(el)
+      end
+      state.drawn = drawn
     end
     local p = (state.p as float?) ?? 1.0
     local wanted = 1.0
@@ -175,7 +173,7 @@ export class DockSlot extends SingleChildView
       end
       return
     end
-    local step = FrameStep.of(dt) / MotionPrefs.time(DockSlot.time)
+    local step = FrameStep.of(dt) / MotionPrefs.time(DockFit.time)
     if MotionPrefs.reduced then
       step = 1.0
     end
@@ -185,11 +183,23 @@ export class DockSlot extends SingleChildView
       p = Math.max(wanted, p - step)
     end
     state.p = p
-    -- All along the row moves with it, and the glass round it.
+    DockSlot.mark(el)
+  end
+
+  -- All along the row moves with it, and the glass round it.
+  static local fn mark(el: Element) -> nil
     local m = Element.paintMargin
     el.markMovedWithin(-2000.0, -m, 2000.0, el.size.height + m, false)
     el.markNeedsLayout()
     Repaint.request("Dock")
+  end
+
+  -- The room before it.
+  fn gap() -> float
+    if self.after then
+      return DockFit.gap
+    end
+    return 0.0
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
@@ -198,12 +208,13 @@ export class DockSlot extends SingleChildView
       return constraints.smallest()
     end
     local inner = child!.layout(constraints.loosen())
-    local e = DockSlot.opened((el.data.scratch.p as float?) ?? 1.0)
+    local e = DockFit.eased((el.data.scratch.p as float?) ?? 1.0)
     if el.data.scratch.p == nil and self.grows and not MotionPrefs.reduced then
       e = 0.0
     end
-    child!.offset = Offset(self.gap * e, 0.0)
-    return Size((inner.width + self.gap) * e, inner.height)
+    local gap = self.gap()
+    child!.offset = Offset(gap * e, 0.0)
+    return Size((inner.width * DockFit.k + gap) * e, inner.height * DockFit.k)
   end
 
   fn paint(el: Element, x: float, y: float) -> nil
@@ -211,7 +222,7 @@ export class DockSlot extends SingleChildView
     if el.data.scratch.p == nil and self.grows and not MotionPrefs.reduced then
       p = 0.0
     end
-    local e = DockSlot.opened(p)
+    local e = DockFit.eased(p)
     if e <= 0.0 then
       return
     end
@@ -220,25 +231,27 @@ export class DockSlot extends SingleChildView
       return
     end
     -- Under the lens, along where that puts it, and as large.
+    local gap = self.gap()
+    local wide = child!.size.width * DockFit.k
     if DockLens.drawing then
-      local at = x + self.gap * e + child!.size.width / 2.0
-      local moved, k = DockLens.under(at, child!.size.width, DockLens.at)
+      local at = x + gap * e + wide / 2.0
+      local moved, k = DockLens.under(at, wide, DockLens.at)
       x += moved - at
       DockLens.scale = k
     end
-    if e >= 1.0 then
+    if e >= 1.0 and DockFit.k == 1.0 then
       el.paintChildren(x, y)
       return
     end
     -- Grown about its middle, in the room the slot has so far.
-    local width = child!.size.width
-    local middle = x + self.gap * e + width / 2.0
-    local to = x + self.gap * e + width * e / 2.0
-    local cy = y + el.size.height / 2.0
+    local middle = x + gap * e + child!.size.width / 2.0
+    local to = x + gap * e + wide * e / 2.0
+    local cy = y + child!.size.height / 2.0
+    local large = e * DockFit.k
     local was = Graphics.getOpacity()
     Graphics.push()
-    Graphics.translate(to, cy)
-    Graphics.scale(e, e)
+    Graphics.translate(to, y + el.size.height / 2.0)
+    Graphics.scale(large, large)
     Graphics.translate(-middle, -cy)
     Graphics.setOpacity(was * e)
     el.paintChildren(x, y)

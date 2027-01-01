@@ -9,6 +9,9 @@ from support.Display import startDisplay
 -- maximise and close among it (the Super Mario Sunshine recomp's
 -- launcher): the window manager draws no title bar and no buttons over
 -- it, or there were two sets of buttons. Any other window keeps its.
+--
+-- One whose bar has its buttons where the window manager's go (a GNOME
+-- app's) has those instead, its own covered with the bar's colour.
 
 class Opened
   static t: Tester? = nil
@@ -69,5 +72,49 @@ describe "A window whose app draws its whole frame" do
     local t = window(false)
     expect(Chrome.bar(Opened.client!) > 0.0).toBeTrue()
     expect(t.has("Minimise")).toBeTrue()
+  end
+
+  test "has the window manager's over its own where its bar has room for them" do
+    local t = window(true)
+    local client = Opened.client!
+    client.picture = Graphics.newImage("tests/support/gnome-bar.png")
+    -- Drawn from the start again.
+    local again = fn() -> nil
+      Opened.client = nil
+      t.pump(2)
+      Opened.client = client
+      t.pump(3)
+    end
+    again()
+    -- The app's third button, and the bar beside it.
+    local r, g, b = Tester.rgb(t.pixel(99.0, 22.0))
+    client.barWanted = 44.0
+    client.cover = 116.0
+    again()
+    expect(Chrome.bar(client)).toBe(0.0)
+    expect(t.has("Minimise")).toBeTrue()
+    local cr, cg, cb = Tester.rgb(t.pixel(99.0, 22.0))
+    local br, bg, bb = Tester.rgb(t.pixel(120.0, 22.0))
+    expect(Math.abs(cr - br) < 3).toBeTrue()
+    expect(Math.abs(r - br) > 20).toBeTrue()
+    -- No press reaches the app's under them.
+    expect(Chrome.reach(client)).toBe(116.0)
+  end
+
+  test "has them at the other end over an app written right to left, close outermost" do
+    local t = window(true)
+    local client = Opened.client!
+    client.barWanted = 44.0
+    client.cover = 90.0
+    client.coverRight = true
+    Opened.client = nil
+    t.pump(2)
+    Opened.client = client
+    t.pump(3)
+    local close = t.find("Close").frame
+    local minimise = t.find("Minimise").frame
+    expect(close.x > minimise.x).toBeTrue()
+    expect(minimise.x > 1000.0 - 90.0).toBeTrue()
+    expect(close.x < 1000.0).toBeTrue()
   end
 end

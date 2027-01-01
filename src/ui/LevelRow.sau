@@ -3,7 +3,7 @@
 -- whose two columns end together as a Mac's do. (A stack that fills
 -- its cross axis takes all the height there is, none in a list.)
 
-from uikit import *
+from uikit import Constraints, Element, Offset, Size, View
 
 export class LevelRow extends View
   children: table<View>

@@ -1,0 +1,44 @@
+import shine
+from uikit import *
+from wm import EmptyBattery, System
+from ui.EmptyCard import EmptyCard
+from support.Tablet import Pad
+
+-- "Low Battery", over the lock screen of a tablet about to be shut down.
+
+describe "A tablet's empty battery" do
+  after do
+    Pad.done()
+  end
+
+  test "is said over the lock screen, counting down, and goes again" do
+    Pad.fresh()
+    local session = Pad.session!
+    session.settingUp = false
+    session.lock()
+    Pad.t!.pump(30)
+    expect(Pad.t!.has(EmptyCard.says(30))).toBeFalse()
+    session.rest.empty.at = Os.clock()
+    session.note("battery")
+    for i = 1, 90 do
+      Fake.advance(1.0 / 60.0)
+      Pad.t!.pump()
+    end
+    local left = session.rest.empty.left()
+    expect(left < 30).toBeTrue()
+    expect(Pad.t!.has("Low Battery")).toBeTrue()
+    expect(Pad.t!.has(EmptyCard.says(left))).toBeTrue()
+    session.rest.empty.at = -1.0
+    session.note("battery")
+    for i = 1, 60 do
+      Fake.advance(1.0 / 60.0)
+      Pad.t!.pump()
+    end
+    expect(Pad.t!.has("Low Battery")).toBeFalse()
+  end
+
+  test "counts down to one second" do
+    System.askedForm = "tablet"
+    expect(EmptyCard.says(1)).toBe("This tablet will shut down in 1 second unless it is plugged in.")
+  end
+end

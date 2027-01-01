@@ -146,7 +146,7 @@ export class AppSwitcher extends View
   static fn groups(session: Session) -> table<table<Client>>
     local out: table<table<Client>> = {}
     local taken: table<integer, boolean> = {}
-    for client in session.windowsInUse() do
+    for client in session.cards() do
       local seen: boolean? = taken[client.id]
       if seen == nil then
         local partner = session.splitPartner(client)
@@ -870,9 +870,16 @@ export class AppSwitcher extends View
         share = client.height
       end
       local weight = Math.max(1, Math.floor(share))
-      Table.insert(pictures, WindowPicture(client, radiusOf: fn() -> float
+      local picture: View = WindowPicture(client, radiusOf: fn() -> float
         return at().radius
-      end, key: "card" .. tostring(client.id)).expanded(weight))
+      end, key: "card" .. tostring(client.id))
+      -- An app not started since the tablet was (`Asleep`) has no picture:
+      -- its icon, as it shows while it opens.
+      if client.id < 0 then
+        local mark = AppIcon(name, key: "asleep" .. tostring(client.id)).frame(width: 72.0, height: 72.0)
+        picture = ZStack(children: {picture, mark.centered()})
+      end
+      Table.insert(pictures, picture.expanded(weight))
     end
     local face = VStack(alignment: StackAlignment.Fill) do
       Motion(child: HStack(alignment: StackAlignment.Center, children: labels), opacity: fn() -> float

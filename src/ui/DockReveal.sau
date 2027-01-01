@@ -3,10 +3,12 @@
 
 import shine
 from uikit import *
-from wm import Session, WindowSpring
+from wm import Screens, Session, WindowSpring
 from Dock import Dock
 from DockKeys import DockKeys
 from DockLens import DockLens
+from FullPages import FullPages
+from FullReveal import FullReveal
 from FrameStep import FrameStep
 
 -- The Dock sliding as it is set to hide or to stay (`Dock.sliding`): down
@@ -56,12 +58,18 @@ end
 -- going once it has left the Dock. It slides up from under the edge as
 -- it fades in, and back down as it fades out, as a Mac's does. Hidden,
 -- it is not there to click.
+--
+-- Over an app that fills the screen it comes the same way, set to hide or
+-- not: but not while a button is held, or the app has the pointer held.
 export class DockReveal extends View
   session: Session
 
   -- How far it is out, 0 (hidden) to 1, and whether it is wanted.
   static at: float = 0.0
   static revealed: boolean = false
+  -- An app fills the screen it is on, and it is not out over that: the Dock
+  -- in its strip is there still, not seen.
+  static under: boolean = false
   -- How fast it is moving, a second; and its spring's swing, coming.
   static local speed: float = 0.0
   static local swing: float = 0.42
@@ -81,9 +89,29 @@ export class DockReveal extends View
   -- apps' menus is open. Then it moves towards that a step a frame, a
   -- thirtieth of a second at most.
   fn tick(el: Element, dt: float) -> nil
+    local session = self.session
+    local display = session.activeDisplay
+    if Screens.several() then
+      display = Screens.dockOn()
+    end
+    local covered = FullPages.covers(session, display)
+    DockReveal.under = covered and DockReveal.at <= 0.0
+    if DockReveal.at <= 0.0 and not covered and not Dock.autohide then
+      DockReveal.revealed = false
+      return
+    end
     local rawX, rawY = Mouse.getPos()
     local y = Display.toLogical(rawY)
     local foot = el.size.height
+    if Screens.several() then
+      -- From the top of the Dock's own display; over another, nowhere near.
+      local corner = el.inWindow()
+      local x = Display.toLogical(rawX) - corner.dx
+      y -= corner.dy
+      if x < 0.0 or x >= el.size.width or y >= foot then
+        y = 0.0
+      end
+    end
     local wanted = y >= foot - 2.0
       or (DockReveal.revealed and y >= foot - Dock.height - 6.0)
       or (DockReveal.at > 0.0 and self.session.dockMenu != "")
@@ -92,6 +120,12 @@ export class DockReveal extends View
       or (DockReveal.at > 0.0 and DockLens.over)
       -- An app opened from it, until a second after it has appeared.
       or (DockReveal.at > 0.0 and self.session.dockKeptFor != "")
+    if covered and (FullReveal.busy(session) or (DockReveal.at <= 0.0 and FullReveal.kept(session.fullscreenOn(display)))) then
+      wanted = false
+    end
+    if not covered and not Dock.autohide then
+      wanted = false
+    end
     DockReveal.revealed = wanted
     local to = 0.0
     if wanted and Dock.shown(self.session) then

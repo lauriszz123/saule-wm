@@ -1,0 +1,119 @@
+import shine
+from uikit import *
+from wm import CopyHistory, KeyStroke, Keymap, Session
+from support.Computer import Computer
+
+-- The clipboard history's panel, by the keyboard alone. `SHOTS=folder`
+-- keeps pictures of it.
+
+describe "The clipboard panel" do
+  local on = ""
+  local read = CopyHistory.read
+  local write = CopyHistory.write
+  local copied = fn(session: Session, texts: table<string>)
+    for text in texts do
+      on = text
+      Computer.wait(0.5)
+    end
+  end
+  local shot = fn(name: string)
+    local shots = Os.getenv("SHOTS")
+    if shots != nil then
+      Computer.wait(1.0)
+      Graphics.captureScreenshot(shots! .. "/" .. name .. ".png")
+      Computer.frames(2)
+    end
+  end
+
+  before do
+    on = "there before"
+    CopyHistory.read = fn() -> string
+      return on
+    end
+    CopyHistory.write = fn(text: string)
+      on = text
+    end
+  end
+
+  after do
+    CopyHistory.read = read
+    CopyHistory.write = write
+    Computer.done()
+  end
+
+  test "opens on Command+Shift+V, and pastes the one picked into the window in front" do
+    local session = Computer.fresh()
+    local t = Computer.t!
+    local window = Computer.window(1, "Letter")
+    copied(session, {"https://saule.example/a/long/way", "Milk, bread and 12 eggs", "Dear all,\n\nWe meet at the bridge at three. Bring the map, the rope and something warm to drink; the path along the river is wet after the rain, so take boots.\n\nUntil then"})
+    t.press("super+shift+v")
+    Computer.wait(1.0)
+    expect(session.copies.open).toBeTrue()
+    expect(session.ownsKeyboard()).toBeTrue()
+    expect(t.has("Clear History")).toBeTrue()
+    shot("clipboard")
+    t.press("down")
+    t.press("return")
+    expect(on).toBe("Milk, bread and 12 eggs")
+    expect(session.copies.open).toBeFalse()
+    Computer.wait(1.0)
+    -- The window has the keyboard again, and had Command and V.
+    expect(session.focused == window).toBeTrue()
+    expect(session.copies.pasting()).toBeFalse()
+  end
+
+  test "filters by what is typed, removes with Delete and closes with Escape" do
+    local session = Computer.fresh()
+    local t = Computer.t!
+    Computer.window(1, "Letter")
+    copied(session, {"one apple", "two pears", "three apples"})
+    t.press("super+shift+v")
+    Computer.wait(0.5)
+    t.typeText("apple")
+    Computer.wait(0.5)
+    expect(t.has("two pears")).toBeFalse()
+    expect(t.has("one apple")).toBeTrue()
+    shot("clipboard-typed")
+    t.press("delete")
+    Computer.wait(0.5)
+    expect(#session.copies.items).toBe(2)
+    expect(t.has("three apples")).toBeFalse()
+    for i = 1, 5 do
+      t.press("backspace")
+    end
+    Computer.wait(0.5)
+    expect(#session.copies.items).toBe(2)
+    expect(t.has("two pears")).toBeTrue()
+    -- With nothing typed, Backspace is a Mac's Delete.
+    t.press("backspace")
+    expect(#session.copies.items).toBe(1)
+    t.press("escape")
+    Computer.wait(0.5)
+    expect(session.copies.open).toBeFalse()
+    expect(on).toBe("three apples")
+  end
+
+  test "keeps the picked one in sight in a long list, and is emptied by Clear History" do
+    local session = Computer.fresh()
+    local t = Computer.t!
+    for i = 1, 40 do
+      session.copies.take("copy number ${i}", "Editor", 1765700000 + i * 60)
+    end
+    t.press("super+shift+v")
+    Computer.wait(0.5)
+    for i = 1, 25 do
+      t.press("down")
+    end
+    Computer.wait(1.0)
+    expect(t.has("copy number 14")).toBeTrue()
+    shot("clipboard-long")
+    t.tap("Clear History")
+    Computer.wait(0.5)
+    expect(#session.copies.items).toBe(0)
+    expect(t.has("No Copied Items")).toBeTrue()
+    shot("clipboard-none")
+    t.press("super+shift+v")
+    Computer.wait(0.5)
+    expect(session.copies.open).toBeFalse()
+  end
+end

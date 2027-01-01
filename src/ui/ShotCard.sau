@@ -2,7 +2,8 @@
 -- white flash, then the screen as it was shrinking into a card in the
 -- bottom right corner. Tapped, the picture opens in Preview; swiped off
 -- to the right, or left alone for `ShotThumbnail.time`, the card slides
--- away, and the picture stays in Pictures.
+-- away, and the picture stays in Pictures. Held, it is lifted, and goes
+-- where the finger lets it go (`FileDrag`).
 --
 -- The screen as it was is taken off the screen itself on the first
 -- frame drawn whole after the picture (`Graphics.capture`): reading the
@@ -87,6 +88,13 @@ export class ShotCard extends View
         dx = 0.0
       end
       scratch.dx = dx
+    end
+    -- Held still, it is lifted to be dragged somewhere.
+    if held and ((scratch.moved as float?) ?? 0.0) < 8.0 and Os.clock() - ((scratch.heldAt as float?) ?? 0.0) > GestureArea.holdTime then
+      held = false
+      scratch.held = false
+      local parts = String.split(session.lastShot, "/")
+      session.drag.start(0, {session.lastShot}, parts[#parts] ?? "")
     end
     -- Pressed, it sinks a little, and is back once let go or swiped.
     local press = pressMotion(scratch, held and ((scratch.moved as float?) ?? 0.0) < 8.0)
@@ -194,6 +202,7 @@ export class ShotCard extends View
       scratch.held = true
       scratch.startX = x - ((scratch.dx as float?) ?? 0.0)
       scratch.moved = 0.0
+      scratch.heldAt = Os.clock()
       Fling.begin(scratch, x, y)
       Repaint.request("ShotCard")
       return true

@@ -1,0 +1,133 @@
+import shine
+from uikit import *
+from service.Reopened import Reopened
+from wm import Session, SessionEnd
+from support.Computer import Computer
+
+-- The file the windows open are kept in, and the box in the question that
+-- says whether they are opened again.
+
+describe "The windows open" do
+  local home = Os.getenv("XDG_CONFIG_HOME") ?? ""
+  local folder = ""
+  local kept = fn() -> string
+    local file = Io.open(folder .. "/saule/windows", IoMode.Read)
+    if file == nil then
+      return ""
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    return text
+  end
+  local started = fn() -> Session
+    local session = Computer.fresh()
+    Reopened.start(session)
+    -- Let in already as its screen was made, with nothing kept then.
+    session.reopen.begin({}, false)
+    Computer.wait(0.5)
+    return session
+  end
+
+  before do
+    folder = Os.tmpname()
+    Os.remove(folder)
+    Os.mkdir(folder .. "/saule", true)
+    Os.setenv("XDG_CONFIG_HOME", folder)
+  end
+
+  after do
+    Session.keepWindows = nil
+    Os.remove(folder .. "/saule/windows")
+    Os.setenv("XDG_CONFIG_HOME", home)
+    Computer.done()
+  end
+
+  test "are written down a while after they changed, and only then" do
+    local session = started()
+    local foot = Computer.window(1, "~", 120.0, 80.0, 500.0, 300.0)
+    foot.said = "foot\tfoot"
+    foot.asked = true
+    Computer.wait(12.0)
+    expect(String.contains(kept(), "window\tlinux:foot\tfoot\t1\t120.0\t80.0\t500.0\t300.0\tfront,start")).toBeTrue()
+    Os.remove(folder .. "/saule/windows")
+    Computer.wait(12.0)
+    expect(kept()).toBe("")
+    foot.x = 300.0
+    Computer.wait(12.0)
+    expect(String.contains(kept(), "\t300.0\t80.0\t")).toBeTrue()
+    expect(session.reopen.busy()).toBeFalse()
+  end
+
+  test "are kept as the session ends, or not, as the box says" do
+    local session = started()
+    Computer.window(1, "~").said = "foot\tfoot"
+    local t = Computer.t!
+    session.confirm("restart")
+    Computer.wait(1.0)
+    expect(t.has("Reopen windows when logging back in")).toBeTrue()
+    local shots = Os.getenv("SHOTS")
+    if shots != nil then
+      Graphics.captureScreenshot(shots! .. "/reopen-on.png")
+    end
+    t.press("space")
+    Computer.wait(0.5)
+    expect(session.reopen.ticked).toBeFalse()
+    t.tap("Reopen windows when logging back in")
+    expect(session.reopen.ticked).toBeTrue()
+    t.tap("Reopen windows when logging back in")
+    Computer.wait(0.5)
+    if shots != nil then
+      Graphics.captureScreenshot(shots! .. "/reopen-off.png")
+    end
+    -- Not answered, it is as it was.
+    session.cancelConfirm()
+    expect(session.reopen.ticked).toBeTrue()
+    session.confirm("logOut")
+    session.tickReopen()
+    session.leave(SessionEnd.logOut)
+    -- The next test goes on with the same screen.
+    session.exitCode = 0
+    expect(kept()).toBe("# The windows open, for the next login. Written by the window manager.\nreopen\tno\n")
+  end
+
+  test "are not lost where the session ends before they are all back" do
+    local text = "reopen\tyes\nwindow\tlinux:foot\tfoot\t1\t0\t0\t0\t0\tstart"
+    local file = Io.open(folder .. "/saule/windows", IoMode.Write)!
+    file.write(text .. "\n")
+    file.close()
+    local session = started()
+    expect(session.reopen.busy()).toBeTrue()
+    expect(String.starts(kept(), "trying\t1\n")).toBeTrue()
+    session.leave(SessionEnd.reboot)
+    -- The next test goes on with the same screen.
+    session.exitCode = 0
+    expect(kept()).toBe(text .. "\n")
+  end
+
+  -- An app that asks a question first is waited for a good while, and a
+  -- power cut in that time is not its window's doing.
+  test "have been lived through a while after they were opened, though one is still to come" do
+    local file = Io.open(folder .. "/saule/windows", IoMode.Write)!
+    file.write("trying\t1\nreopen\tyes\nwindow\t/bin/sh\tsh\t1\t0\t0\t0\t0\tstart\n")
+    file.close()
+    local session = started()
+    expect(String.starts(kept(), "trying\t2\n")).toBeTrue()
+    Computer.wait(20.0)
+    expect(session.reopen.busy()).toBeTrue()
+    expect(String.starts(kept(), "reopen\tyes\nwindow\t/bin/sh")).toBeTrue()
+  end
+
+  test "are left alone after two starts that did not live through them" do
+    local file = Io.open(folder .. "/saule/windows", IoMode.Write)!
+    file.write("trying\t2\nreopen\tyes\nwindow\tlinux:foot\tfoot\t1\t0\t0\t0\t0\tstart\n")
+    file.close()
+    expect(started().reopen.busy()).toBeFalse()
+  end
+
+  test "are no concern of a tablet's question, nor of deleting an app" do
+    local session = started()
+    expect(session.offersReopen("shutDown")).toBeTrue()
+    expect(session.offersReopen("removeApp")).toBeFalse()
+    expect(session.offersReopen("power")).toBeFalse()
+  end
+end

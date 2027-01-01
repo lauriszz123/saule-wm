@@ -1,0 +1,120 @@
+import shine
+from uikit import *
+from wm import Launcher, Program, Session
+from support.Tablet import Pad
+
+-- A tablet's apps after a restart: cards in the switcher, none started
+-- until its card is tapped. `SHOTS=folder` keeps a picture.
+
+describe "A tablet's apps after a restart" do
+  local folder = ""
+  local asked = fn() -> integer
+    return #Os.list(folder .. "/requests")
+  end
+  local frames = fn(count: integer)
+    for i = 1, count do
+      Fake.advance(Tester.frameTime)
+      Pad.t!.pump()
+    end
+  end
+  -- A tablet started with these windows kept.
+  local started = fn(logins: table<string>) -> Session
+    Pad.fresh()
+    local session = Pad.session!
+    session.settingUp = false
+    session.locked = false
+    session.loginApps = logins
+    session.asleep.cards = {}
+    session.reopen.take(String.join("\n", {
+      "reopen\tyes",
+      "window\t${folder}/files\tFiles\t1\t0.0\t0.0\t0.0\t0.0\tstart\t${folder}/Trips",
+      "window\t${folder}/gone\tGone\t1\t0.0\t0.0\t0.0\t0.0\tstart",
+      "window\t${folder}/editor\tEditor\t1\t0.0\t0.0\t0.0\t0.0\tstart,front",
+    }))
+    session.asleep.take(session.reopen.kept(), {})
+    session.home = true
+    session.refresh()
+    frames(20)
+    return session
+  end
+
+  before do
+    folder = Os.tmpname()
+    Os.remove(folder)
+    Os.mkdir(folder .. "/requests", true)
+    Os.mkdir(folder .. "/Trips", true)
+    for name in {"files", "editor"} do
+      Io.open(folder .. "/" .. name, IoMode.Write)!.close()
+    end
+    Launcher.asking = folder
+  end
+
+  after do
+    Launcher.asking = ""
+    Pad.done()
+  end
+
+  test "are cards in the switcher, the one used last first, and not started" do
+    local session = started({})
+    local names: table<string> = {}
+    for client in session.cards() do
+      Table.insert(names, session.appName(client))
+    end
+    expect(String.join(" ", names)).toBe("Editor Files")
+    expect(#session.windowsInUse()).toBe(0)
+    session.openSwitcher()
+    frames(60)
+    expect(session.switcherShown()).toBeTrue()
+    expect(Pad.t!.has("Trips")).toBeTrue()
+    local shots = Os.getenv("SHOTS")
+    if shots != nil then
+      Graphics.captureScreenshot(shots! .. "/asleep.png")
+      frames(2)
+    end
+    expect(asked()).toBe(0)
+  end
+
+  test "open with what they showed as the card is tapped, and are forgotten swept up" do
+    local session = started({})
+    session.openSwitcher()
+    frames(60)
+    local cards = session.cards()
+    session.quitGroup({cards[1]})
+    expect(#session.cards()).toBe(1)
+    session.switchTo(cards[2])
+    -- Out of its icon, home under it until its window is here, which then
+    -- is in front: started behind the home screen, it stayed there.
+    expect(session.zoomName).toBe("Files")
+    expect(session.zoomHome and session.zoomTo == 1.0).toBeTrue()
+    expect(#session.cards()).toBe(0)
+    frames(60)
+    expect(session.switcherShown()).toBeFalse()
+    local requests = Os.list(folder .. "/requests")
+    expect(#requests).toBe(1)
+    local file = Io.open(folder .. "/requests/" .. requests[1], IoMode.Read)!
+    local text = file.read("a") ?? ""
+    file.close()
+    expect(String.contains(text, "/Trips")).toBeTrue()
+  end
+
+  test "open with that by their icon, too" do
+    local session = started({})
+    session.launch(Program(folder .. "/files"))
+    local requests = Os.list(folder .. "/requests")
+    expect(#requests).toBe(1)
+    local file = Io.open(folder .. "/requests/" .. requests[1], IoMode.Read)!
+    local text = file.read("a") ?? ""
+    file.close()
+    expect(String.contains(text, "/Trips")).toBeTrue()
+  end
+
+  test "are kept from one restart to the next, after the apps opened since" do
+    local session = started({})
+    local said = session.windowsSaid()
+    session.reopen.take(said)
+    local again = session.reopen.kept()
+    expect(#again).toBe(2)
+    expect(again[1].name).toBe("Editor")
+    expect(again[2].arguments[1]).toBe(folder .. "/Trips")
+  end
+end

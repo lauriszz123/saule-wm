@@ -13,7 +13,7 @@
 -- pressed by a hand holding the tablet.
 
 import shine
-from uikit import *
+from uikit import Constraints, Durations, Element, MotionPrefs, PointerEvent, Size, View
 from wm import Session, System
 
 export class ScreenOff extends View

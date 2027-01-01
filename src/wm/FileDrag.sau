@@ -1,0 +1,320 @@
+-- Files dragged out of an app's window (`WmSettings.startDrag`), while the
+-- press that began it lasts: what they are, which window they are over,
+-- and what its app says letting go of them there would do. The app they
+-- come from says only what it drags; `DragLayer` follows the pointer and
+-- draws what is carried.
+--
+-- An app that follows drags (`WmSettings.followDrags`) is told where they
+-- are and answers place by place; one that only takes drops
+-- (`takeDrops`) takes them anywhere on its windows but where they came
+-- from.
+
+import shine
+from Client import Client
+from "wmapi" import WmAppEvents
+
+export class FileDrag
+  -- What is carried: paths, what they are called by the pointer, and the
+  -- process they came from (0 for the window manager's own: a picture
+  -- just taken). None while nothing is carried.
+  paths: table<string> = {}
+  label: string = ""
+  source: integer = 0
+  -- Which of `paths` are folders, as the app they come from said: the
+  -- window manager cannot look into a person's home.
+  folders: table<string, boolean> = {}
+
+  -- The apps that take files, by process: "all", or "asks" for one that
+  -- follows them.
+  takers: table<integer, string> = {}
+
+  -- The window they are over, where its app takes files, and where on it
+  -- in its points; and what its app last said ("" where they are not
+  -- taken), whether it said anything yet, and whether it shows the place
+  -- itself.
+  over: Client? = nil
+  overX: float = 0.0
+  overY: float = 0.0
+  how: string = ""
+  answered: boolean = false
+  marked: boolean = false
+
+  -- When they were let go, and not yet answered for; below 0 while they
+  -- are held.
+  givenAt: float = -1.0
+  -- What became of the last ones ("copy", "move", "open", or "" for
+  -- nothing), and how many drags have ended: the layer draws the end of
+  -- each.
+  ended: string = ""
+  lastPaths: table<string> = {}
+  ends: integer = 0
+
+  -- The last press: whose window it began on, when it ended, and where,
+  -- on the screen. A flick is over before its app says it drags.
+  pressPid: integer = -1
+  upAt: float = -10.0
+  upX: float = 0.0
+  upY: float = 0.0
+
+  -- A window behind another, pressed: it comes to the front when the
+  -- press ends, not as it begins, as on a Mac, so what is dragged out of
+  -- it can be let go on the window in front (`DragLayer`). And the window
+  -- that had the keyboard then, which has it back if a drag begins.
+  waits: Client? = nil
+  before: Client? = nil
+
+  -- What the keys held asked for as the app was last told, and when.
+  local wish: string = ""
+  local toldAt: float = -10.0
+
+  -- At most this often is an app told that they moved (seconds): it may
+  -- have to look at a folder for each.
+  static every: float = 0.03
+  -- How long an app has to say what became of what it was given.
+  static patience: float = 1.0
+  -- An app that says it drags this long after its press ended was too
+  -- slow for a flick: nothing is carried.
+  static flick: float = 1.0
+
+  -- How many drags have begun, and the window that took the last one.
+  starts: integer = 0
+  took: Client? = nil
+
+  local tell: fn(integer, fn(WmAppEvents) -> nil) -> nil
+
+  fn init(tell: fn(integer, fn(WmAppEvents) -> nil) -> nil)
+    self.tell = tell
+  end
+
+  fn on() -> boolean
+    return #self.paths > 0
+  end
+
+  -- Whether they are held: not let go, waiting for an answer.
+  fn held() -> boolean
+    return self.on() and self.givenAt < 0.0
+  end
+
+  -- The app `pid` drags `paths`, called `label`. Not where the press is
+  -- over and was not a flick on one of its windows.
+  fn start(pid: integer, paths: table<string>, label: string) -> nil
+    if #paths == 0 or self.on() then
+      return
+    end
+    if not Mouse.isDown(1) and (self.pressPid != pid or Os.clock() - self.upAt > FileDrag.flick) then
+      self.tell(pid, fn(events: WmAppEvents)
+        events.dragEnded("")
+      end)
+      return
+    end
+    self.folders = {}
+    self.paths = {}
+    for path in paths do
+      local plain = path
+      if String.len(path) > 1 and String.ends(path, "/") then
+        plain = String.sub(path, 1, String.len(path) - 1)
+        self.folders[plain] = true
+      end
+      Table.insert(self.paths, plain)
+    end
+    self.label = label
+    self.source = pid
+    self.starts += 1
+    self.took = nil
+    self.clear()
+    self.givenAt = -1.0
+  end
+
+  -- The app `pid` is another one now, or has said again what it takes.
+  fn forget(pid: integer) -> nil
+    Table.removeKey(self.takers, pid)
+  end
+
+  -- What the keys held ask for, as on a Mac: Option copies, Command
+  -- moves. (Control is Command in an app with no Super key to hold.)
+  static fn wished() -> string
+    if FileDrag.asked != nil then
+      return FileDrag.asked!
+    end
+    if Keyboard.isAnyDown({"lalt", "ralt"}) then
+      return "copy"
+    end
+    if Keyboard.isAnyDown({"lgui", "rgui", "lctrl", "rctrl"}) then
+      return "move"
+    end
+    return ""
+  end
+  -- A test's, which has no keys to hold.
+  static asked: string? = nil
+
+  -- Whether `client`'s app can be given them at all.
+  fn takes(client: Client?) -> boolean
+    if client == nil or client!.pid == 0 then
+      return false
+    end
+    local kind: string? = self.takers[client!.pid]
+    return kind == "asks" or (kind == "all" and client!.pid != self.source)
+  end
+
+  -- Whether a drag may begin in `client`'s window: an app that follows
+  -- drags is one that has files to drag.
+  fn drags(client: Client) -> boolean
+    return client.pid != 0 and self.takers[client.pid] == "asks"
+  end
+
+  -- They are at (`x`, `y`) of `client`'s app, or over no window that
+  -- takes them (nil). `now` tells its app at once, however lately it was
+  -- told before.
+  fn moveOver(client: Client?, x: float, y: float, now: boolean = false) -> nil
+    local target = client
+    if not self.takes(client) then
+      target = nil
+    end
+    local same = target != nil and self.over != nil and self.over!.id == target!.id
+    if not same then
+      self.leave()
+      if target == nil then
+        return
+      end
+      self.over = target
+      self.wish = FileDrag.wished()
+      self.toldAt = Os.clock()
+      self.overX = x
+      self.overY = y
+      if self.takers[target!.pid] == "all" then
+        self.how = "copy"
+        self.answered = true
+        return
+      end
+      local id = target!.id
+      local paths = self.paths
+      local wish = self.wish
+      self.tell(target!.pid, fn(events: WmAppEvents)
+        events.dragEntered(id, paths, x, y, wish)
+      end)
+      return
+    end
+    -- Let go, it is done as was shown: the key may have been let go in the
+    -- same moment.
+    local wish = self.wish
+    if not now then
+      wish = FileDrag.wished()
+    end
+    if x == self.overX and y == self.overY and wish == self.wish then
+      return
+    end
+    if not now and Os.clock() - self.toldAt < FileDrag.every then
+      return
+    end
+    self.overX = x
+    self.overY = y
+    self.wish = wish
+    self.toldAt = Os.clock()
+    if self.takers[target!.pid] == "asks" then
+      self.tell(target!.pid, fn(events: WmAppEvents)
+        events.dragMoved(x, y, wish)
+      end)
+    end
+  end
+
+  -- They are no longer over the window they were over.
+  fn leave() -> nil
+    local over = self.over
+    self.clear()
+    if over != nil and self.takers[over!.pid] == "asks" then
+      self.tell(over!.pid, fn(events: WmAppEvents)
+        events.dragLeft()
+      end)
+    end
+  end
+
+  local fn clear() -> nil
+    self.over = nil
+    self.how = ""
+    self.answered = false
+    self.marked = false
+    self.wish = ""
+  end
+
+  -- The app `pid` says what letting go of them would do.
+  fn says(pid: integer, how: string, marked: boolean) -> nil
+    if self.over == nil or self.over!.pid != pid then
+      return
+    end
+    self.answered = true
+    self.marked = marked
+    self.how = FileDrag.known(how)
+  end
+
+  -- The app `pid` says what became of them.
+  fn done(pid: integer, how: string) -> nil
+    if self.givenAt >= 0.0 and self.over != nil and self.over!.pid == pid then
+      self.finish(FileDrag.known(how))
+    end
+  end
+
+  static local fn known(how: string) -> string
+    if how == "copy" or how == "move" or how == "link" then
+      return how
+    end
+    return ""
+  end
+
+  -- Let go over the window they are over. Its app is given them even
+  -- where it last said no: that was of where they were a moment before.
+  fn give() -> nil
+    local over = self.over
+    if over == nil then
+      self.finish("")
+      return
+    end
+    local paths = self.paths
+    local x = self.overX
+    local y = self.overY
+    self.givenAt = Os.clock()
+    self.tell(over!.pid, fn(events: WmAppEvents)
+      events.dropped(paths, x, y)
+    end)
+    if self.takers[over!.pid] == "all" then
+      self.finish("copy")
+    end
+  end
+
+  -- Whether an app that was given them has not said in time what became
+  -- of them (it is busy with them, or gone).
+  fn overdue() -> boolean
+    return self.givenAt >= 0.0 and Os.clock() - self.givenAt > FileDrag.patience
+  end
+
+  -- Carried no more: let go where nothing takes them, or Escape.
+  fn cancel() -> nil
+    if self.held() then
+      self.leave()
+      self.finish("")
+    end
+  end
+
+  -- The end of it, `how` as the app that took them said.
+  fn finish(how: string) -> nil
+    if not self.on() then
+      return
+    end
+    local source = self.source
+    if how != "" then
+      self.took = self.over
+    end
+    self.lastPaths = self.paths
+    self.paths = {}
+    self.label = ""
+    self.source = 0
+    self.givenAt = -1.0
+    self.clear()
+    self.ended = how
+    self.ends += 1
+    if source != 0 then
+      self.tell(source, fn(events: WmAppEvents)
+        events.dragEnded(how)
+      end)
+    end
+  end
+end

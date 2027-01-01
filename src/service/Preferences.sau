@@ -13,6 +13,7 @@
 
 from "wmapi" import WmOptions
 from log import Logger
+from wm import KeptFile
 from Storage import Storage
 
 export class Preferences
@@ -72,6 +73,7 @@ export class Preferences
 
     local options = WmOptions()
     local shortcuts: table<string, string> = {}
+    local before = true
     for raw in String.split(text, "\n") do
       local line = String.trim(raw)
       local at = String.indexOf(line, "=")
@@ -82,12 +84,37 @@ export class Preferences
           shortcuts[String.sub(name, 10)] = value
         else
           Preferences.set(options, name, value)
+          before = before and name != "passwordAfter"
         end
       end
     end
     options.shortcuts = shortcuts
+    if before then
+      Preferences.fromLockAfter(options)
+    end
     Preferences.log.info("settings loaded", {path: Preferences.path()})
     return options
+  end
+
+  -- A file of before the computer slept by itself has one time, after
+  -- which the screen locked. The screen goes off and locks then in its
+  -- place, where that was chosen: so nobody's is locked sooner than they
+  -- had it, nor left open longer. At 5 minutes, as it came, the times are
+  -- the new ones. At "Never" they are too, and the password is still never
+  -- asked for by itself: that is a choice of its own now.
+  static local fn fromLockAfter(options: WmOptions) -> nil
+    local chosen = options.lockAfter
+    if chosen <= 0 then
+      options.passwordAfter = -1
+      return
+    end
+    if chosen == 300 then
+      return
+    end
+    options.screenOffBattery = chosen
+    options.screenOffPower = chosen
+    options.sleepBattery = Math.max(options.sleepBattery, chosen)
+    options.sleepPower = Math.max(options.sleepPower, chosen)
   end
 
   -- Keep `options`, replacing what was kept: written beside and renamed
@@ -130,10 +157,17 @@ export class Preferences
       -- says `tapAndDrag` had it on only because it was on then.
       "tapToDrag = " .. tostring(options.tapAndDrag),
       "trackpadInertia = " .. tostring(options.trackpadInertia),
+      "trackpadDesktops = " .. tostring(options.trackpadDesktops),
+      "trackpadMission = " .. tostring(options.trackpadMission),
       "controllerTouchpad = " .. tostring(options.controllerTouchpad),
       "controllerTouchpadSpeed = " .. tostring(options.controllerTouchpadSpeed),
       "dimAfter = " .. tostring(options.dimAfter),
       "lockAfter = " .. tostring(options.lockAfter),
+      "screenOffBattery = " .. tostring(options.screenOffBattery),
+      "screenOffPower = " .. tostring(options.screenOffPower),
+      "sleepBattery = " .. tostring(options.sleepBattery),
+      "sleepPower = " .. tostring(options.sleepPower),
+      "passwordAfter = " .. tostring(options.passwordAfter),
       "dimTo = " .. tostring(options.dimTo),
       "dimBlur = " .. tostring(options.dimBlur),
       "pointerAcceleration = " .. tostring(options.pointerAcceleration),
@@ -203,16 +237,9 @@ export class Preferences
     end
 
     local path = Preferences.path()
-    local part = path .. ".part"
-    local file = Io.open(part, IoMode.Write)
-    if file == nil then
-      Preferences.log.warn("could not save settings", {path: path})
-      return
+    if KeptFile.write(path, String.join("\n", lines) .. "\n") then
+      Preferences.log.debug("settings saved", {path: path})
     end
-    file!.write(String.join("\n", lines) .. "\n")
-    file!.close()
-    Os.rename(part, path)
-    Preferences.log.debug("settings saved", {path: path})
   end
 
   static fn set(options: WmOptions, name: string, value: string) -> nil
@@ -278,6 +305,10 @@ export class Preferences
         options.tapAndDrag = value == "true"
       case "trackpadInertia" then
         options.trackpadInertia = value == "true"
+      case "trackpadDesktops" then
+        options.trackpadDesktops = value == "true"
+      case "trackpadMission" then
+        options.trackpadMission = value == "true"
       case "controllerTouchpad" then
         options.controllerTouchpad = value == "true"
       case "controllerTouchpadSpeed" then
@@ -286,6 +317,16 @@ export class Preferences
         options.dimAfter = Math.max((value as integer?) ?? 120, 0)
       case "lockAfter" then
         options.lockAfter = Math.max((value as integer?) ?? 300, 0)
+      case "screenOffBattery" then
+        options.screenOffBattery = Math.max((value as integer?) ?? 300, 0)
+      case "screenOffPower" then
+        options.screenOffPower = Math.max((value as integer?) ?? 600, 0)
+      case "sleepBattery" then
+        options.sleepBattery = Math.max((value as integer?) ?? 600, 0)
+      case "sleepPower" then
+        options.sleepPower = Math.max((value as integer?) ?? 1800, 0)
+      case "passwordAfter" then
+        options.passwordAfter = Math.max((value as integer?) ?? 0, -1)
       case "dimTo" then
         options.dimTo = Math.clamp((value as integer?) ?? 30, 5, 100)
       case "dimBlur" then

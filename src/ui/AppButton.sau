@@ -4,6 +4,7 @@
 
 from uikit import *
 from wm import Session
+from BarHere import BarHere
 from Palette import Palette
 from SystemMenuItem import MenuDrag
 from MenuKeys import MenuPlace
@@ -18,13 +19,14 @@ export class AppButton extends View
 
   fn body(context: BuildContext) -> View
     local session = self.session
-    local client = session.focused
+    local client = session.inUse()
     if client == nil then
       return Spacer().frame(width: 1.0)
     end
 
     local fill: Color? = nil
-    if session.appMenuOpen and session.appMenuIndex == 0 then
+    local here = BarHere.active(context.element())
+    if here and session.appMenuOpen and session.appMenuIndex == 0 then
       fill = Palette.workspace
     end
     -- In bold, as a Mac's menu bar has the app's name.
@@ -41,7 +43,7 @@ export class AppButton extends View
     -- With one of the app's other menus open, the pointer moved here
     -- opens this one instead.
     local over = fn(on: boolean)
-      if on then
+      if on and here then
         session.slideAppMenu(0, absoluteOf(context.element()).dx)
       end
     end

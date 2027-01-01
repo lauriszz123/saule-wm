@@ -5,7 +5,7 @@
 -- under an app is as it is when the home screen shows again.
 
 import shine
-from uikit import *
+from uikit import Constraints, Durations, EdgeInsets, Element, MotionPrefs, Offset, Size, View, lower
 from wm import Program
 from AppIcon import AppIcon
 from FrameStep import FrameStep

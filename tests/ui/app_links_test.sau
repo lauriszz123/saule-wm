@@ -1,5 +1,6 @@
 import shine
-from wm import Launcher, Session
+from wm import Launcher, Session, WindowsPrograms
+from support.Display import ownSettings
 
 -- A Linux app's own link, opened for another app (lauriszz123/saule-linux#166):
 -- Web's, at the end of a sign-in for Claude.
@@ -8,6 +9,7 @@ describe "A link for a Linux app" do
   local folder = ""
   local asking: string? = nil
   local list = Launcher.linkList
+  local files = Launcher.fileList
 
   before do
     folder = Os.tmpname() .. "-links"
@@ -19,16 +21,22 @@ describe "A link for a Linux app" do
     local file = Io.open(Launcher.linkList, IoMode.Write)!
     file.write("claude\tcom.anthropic.Claude\tClaude\n")
     file.close()
+    Launcher.fileList = folder .. "/files"
+    local kinds = Io.open(Launcher.fileList, IoMode.Write)!
+    kinds.write("mp4\tvlc\tVLC\t\n")
+    kinds.close()
   end
 
   after do
     Launcher.asking = asking
     Launcher.linkList = list
+    Launcher.fileList = files
     for name in Os.list(folder .. "/requests") do
       Os.remove(folder .. "/requests/" .. name)
     end
     Os.remove(folder .. "/requests")
     Os.remove(folder .. "/links")
+    Os.remove(folder .. "/files")
     Os.remove(folder)
   end
 
@@ -48,6 +56,49 @@ describe "A link for a Linux app" do
     expect(requests()).toBe("linux-app\tcom.anthropic.Claude\tclaude://login?code=a%20b\n")
     -- Shown as starting: it has no window yet.
     expect(session.startedAt("Claude")).not.toBeNil()
+  end
+
+  test "is a file too, for an app that opens such files" do
+    local session = Session()
+    expect(session.openNamed("vlc", {"/home/ada/My film.MP4"})).toBeTrue()
+    expect(requests()).toBe("linux-app\tvlc\t/home/ada/My film.MP4\n")
+    expect(session.openNamed("vlc", {"/home/ada/notes.odt"})).toBeFalse()
+  end
+
+  test "that is a Windows program is asked about, the first time it is opened" do
+    ownSettings()
+    local kinds = Io.open(Launcher.fileList, IoMode.Write)!
+    kinds.write("exe\twine\tWine\t\n")
+    kinds.close()
+    local program = folder .. "/Setup.exe"
+    local write = fn(text: string)
+      local file = Io.open(program, IoMode.Write)!
+      file.write(text)
+      file.close()
+    end
+    write("MZ one")
+    local session = Session()
+    expect(session.openNamed("wine", {program})).toBeTrue()
+    expect(session.confirming).toBe("openWindows")
+    expect(WindowsPrograms.named(session.windows.path)).toBe("Setup.exe")
+    expect(requests()).toBe("")
+    session.cancelConfirm()
+    expect(requests()).toBe("")
+    session.openNamed("wine", {program})
+    expect(session.confirming).toBe("openWindows")
+    session.confirmed()
+    expect(requests()).toBe("linux-app\twine\t" .. program .. "\n")
+    -- Agreed to, for the next session too; but not another in its place.
+    session = Session()
+    session.openNamed("wine", {program})
+    expect(session.confirming).toBe("")
+    write("MZ another")
+    session.openNamed("wine", {program})
+    expect(session.confirming).toBe("openWindows")
+    Os.remove(program)
+    Os.remove(WindowsPrograms.file())
+    local long = WindowsPrograms.named("/a/Microsoft Visual C++ 2015-2022 Redistributable (x64).exe")
+    expect(long).toBe("Microsoft Visual C++ 201…able (x64).exe")
   end
 
   test "goes to no app that does not open such links" do

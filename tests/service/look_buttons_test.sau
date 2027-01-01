@@ -1,0 +1,71 @@
+from uikit import Locale
+from "wmapi" import SystemLook
+from wm import System
+from service.SettingsService import SettingsService
+
+-- Which end of their own bars Linux apps are told to have their window
+-- buttons at: where the window manager draws its own over them.
+
+describe "The window buttons Linux apps are told of" do
+  local form = System.form
+
+  after do
+    System.form = form
+    Locale.setLanguage("en")
+  end
+
+  test "are at the left, where a title bar's are" do
+    System.form = "laptop"
+    expect(SettingsService.buttonsAt("modern")).toBe("left")
+    expect(SettingsService.buttonsAt("aqua")).toBe("left")
+  end
+
+  test "are at the right where the language is written from there" do
+    System.form = "laptop"
+    Locale.setLanguage("ar")
+    expect(SettingsService.buttonsAt("modern")).toBe("right")
+  end
+
+  test "are none under a whole title bar, or on a tablet" do
+    System.form = "laptop"
+    expect(SettingsService.buttonsAt("slate")).toBe("none")
+    expect(SettingsService.buttonsAt("retro")).toBe("none")
+    System.form = "tablet"
+    expect(SettingsService.buttonsAt("modern")).toBe("none")
+  end
+end
+
+-- What the bridge's `look.rs` reads of Reduce Motion and Increase
+-- Contrast: another word here, and Linux apps would follow neither.
+describe "Motion and contrast" do
+  local folder = Os.getenv("TMPDIR")
+  local look = Os.getenv("SAULE_LOOK")
+
+  after do
+    SystemLook.useMotion(false, 1.0)
+    SystemLook.increaseContrast = false
+    Os.setenv("TMPDIR", folder ?? "/tmp")
+    Os.setenv("SAULE_LOOK", look ?? "")
+  end
+
+  test "are told to Linux apps in the words they are read by" do
+    local told = fn() -> string
+      SettingsService.tellLook("modern", true, 8.0, 0.5, 0.5, 0.5)
+      local file = Io.open(Os.getenv("SAULE_LOOK") ?? "", IoMode.Read)
+      local text = file!.read("a") ?? ""
+      file!.close()
+      return text
+    end
+    Os.setenv("TMPDIR", Os.getenv("XDG_RUNTIME_DIR") ?? "/tmp")
+    SystemLook.useMotion(false, 1.0)
+    SystemLook.increaseContrast = false
+    local plain = told()
+    expect(String.find(plain, "motion full\n") != nil).toBe(true)
+    expect(String.find(plain, "contrast") == nil).toBe(true)
+    SystemLook.useMotion(true, 1.0)
+    SystemLook.increaseContrast = true
+    local both = told()
+    expect(String.find(both, "motion reduced\n") != nil).toBe(true)
+    expect(String.find(both, "contrast increased\n") != nil).toBe(true)
+  end
+end

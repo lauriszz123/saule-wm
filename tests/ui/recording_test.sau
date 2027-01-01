@@ -1,0 +1,279 @@
+import shine
+from uikit import *
+from wm import ChipEncoder, Screens, ScreenRecording, Session, System
+from support.Computer import Computer
+
+-- The screen recorded from the screenshot toolbar, with a stand-in for
+-- the encoder that keeps what it is told and what it is sent. With
+-- `ENCODER=/usr/bin/ffmpeg` the real one records, into `SHOTS`, which
+-- keeps pictures too.
+
+describe "Recording the screen" do
+  local home = Os.tmpname() .. "-home"
+  local homeWas = Os.getenv("SAULE_PERSON_HOME") ?? ""
+  local program = ScreenRecording.program
+  local real = Os.getenv("ENCODER")
+  local told = home .. "/told"
+
+  -- The frames go to the file before the thumbnail's words.
+  local stand = fn(body: string)
+    local path = home .. "/encoder"
+    local file = Io.open(path, IoMode.Write)!
+    file.write("#!/bin/sh\necho \"$@\" >> '" .. told .. "'\n" .. body .. "\n")
+    file.close()
+    Os.spawn("chmod", {"755", path})!.wait()
+    ScreenRecording.program = path
+  end
+  -- The picture's until no more comes; the sound's until it is told "q",
+  -- with a moment for the end, without which the two do not go together.
+  local whole = "into=; ear=; for word; do case \"$word\" in *.mka) ear=$word;; esac; case \"$word\" in *.mp4|*.mkv|*.mka) into=$word;; esac; done; case \"$*\" in *alsa*) head -c 1 > \"$into\"; sleep 0.3; echo heard >> \"$into\";; *' -c copy '*) [ -z \"$ear\" ] || grep -q heard \"$ear\" || exit 1; echo joined > \"$into\";; *) cat > \"$into\";; esac"
+  local words = fn() -> string
+    local file = Io.open(told, IoMode.Read)
+    if file == nil then
+      return ""
+    end
+    local said = file!.read("a") ?? ""
+    file!.close()
+    return said
+  end
+  local shot = fn(name: string)
+    local shots = Os.getenv("SHOTS")
+    if shots != nil then
+      Computer.frames(20)
+      Graphics.captureScreenshot(shots! .. "/" .. name .. ".png")
+      Computer.frames(2)
+    end
+  end
+  -- Until the encoder is done: it runs by the real clock.
+  local over = fn(session: Session)
+    local rounds = 0
+    while session.film.stands != "" and rounds < 4000 do
+      Computer.frames(1)
+      rounds += 1
+    end
+  end
+  local kept = fn() -> table<string>
+    local found: table<string> = {}
+    for name in Os.list(home .. "/Movies") do
+      Table.insert(found, name)
+    end
+    return found
+  end
+
+  before do
+    -- Not this computer's own graphics chip.
+    ChipEncoder.nodes = ""
+    Os.mkdir(home, true)
+    Os.setenv("SAULE_PERSON_HOME", home)
+    stand(whole)
+    if real != nil then
+      ScreenRecording.program = real!
+    end
+  end
+
+  after do
+    ScreenRecording.program = program
+    Os.setenv("SAULE_PERSON_HOME", homeWas)
+    Os.spawn("rm", {"-rf", home})!.wait()
+    Computer.done()
+  end
+
+  test "is chosen in the toolbar, shown in the bar, and stopped there" do
+    local session = Computer.fresh()
+    local t = Computer.t!
+    Computer.window(1, "Letter")
+    session.startShot("tools")
+    Computer.frames(20)
+    expect(t.has("Computer Sound")).toBeFalse()
+    t.tap("Record")
+    Computer.frames(20)
+    expect(t.has("Computer Sound")).toBeTrue()
+    expect(session.film.sound).toBeFalse()
+    shot("record-tools")
+    t.tap("Entire Screen")
+    Computer.frames(6)
+    expect(session.recording).toBeTrue()
+    expect(session.film.stands).toBe("recording")
+    expect(t.has("Stop Recording")).toBeTrue()
+    shot("record-sign")
+    Computer.frames(30)
+    t.tap("Stop Recording")
+    expect(session.recording).toBeFalse()
+    over(session)
+    local files = kept()
+    expect(#files).toBe(1)
+    expect(String.starts(files[1]!, "Screen Recording ")).toBeTrue()
+    expect(session.shotFile()).toBe(home .. "/Movies/" .. files[1]!)
+    Computer.frames(6)
+    expect(t.has("Stop Recording")).toBeFalse()
+    shot("record-kept")
+    if real == nil then
+      -- Whole frames of the whole screen, and the last once more.
+      local size = Os.fsInfo(session.shotFile())
+      expect(String.contains(words(), "-video_size 1280x800")).toBeTrue()
+      expect(String.contains(words(), "alsa")).toBeFalse()
+    end
+  end
+
+  test "is a picture again by its own shortcut, and its sounds are off each time" do
+    local session = Computer.fresh()
+    session.startShot("tools")
+    session.film.chosen = true
+    session.film.sound = true
+    session.film.microphone = true
+    session.cancelShot()
+    session.startShot("tools")
+    expect(session.film.chosen).toBeTrue()
+    expect(session.film.sound).toBeFalse()
+    expect(session.film.microphone).toBeFalse()
+    session.cancelShot()
+    session.startShot("area")
+    expect(session.film.chosen).toBeFalse()
+  end
+
+  test "follows a window, and ends with it" do
+    local session = Computer.fresh()
+    local window = Computer.window(1, "Letter")
+    Computer.frames(30)
+    session.startShot("tools")
+    session.film.chosen = true
+    session.startShot("window")
+    session.queueShot(window.drawnX, window.drawnY, window.drawnW, window.drawnH, window.id)
+    Computer.frames(6)
+    expect(session.film.window).toBe(window.id)
+    expect(session.recording).toBeTrue()
+    session.minimise(window)
+    Computer.frames(30)
+    expect(session.recording).toBeTrue()
+    session.clients = {}
+    Computer.frames(6)
+    expect(session.recording).toBeFalse()
+    over(session)
+    expect(#kept()).toBe(1)
+  end
+
+  test "stops when the screen is locked, and nothing half done is left" do
+    local session = Computer.fresh()
+    session.recordScreen(0.0)
+    Computer.frames(6)
+    expect(session.recording).toBeTrue()
+    session.lock()
+    expect(session.recording).toBeFalse()
+    over(session)
+    local files = kept()
+    expect(#files).toBe(1)
+    expect(String.starts(files[1]!, ".")).toBeFalse()
+    session.unlock()
+  end
+
+  -- One encoder for both lost sound while nothing moved on the screen, and
+  -- pictures until the sound had caught up.
+  test "has its sound taken in beside the picture, and both in one file" do
+    local session = Computer.fresh()
+    session.film.microphone = true
+    session.recordScreen(0.0)
+    Computer.frames(30)
+    expect(session.recording).toBeTrue()
+    session.stopRecording()
+    -- The encoders keep real time, which the frames of a test do not.
+    for _ = 1, 15 do
+      Computer.frames(1)
+      Os.spawn("sleep", {"0.05"})!.wait()
+    end
+    over(session)
+    local files = kept()
+    expect(#files).toBe(1)
+    expect(String.starts(files[1]!, "Screen Recording ")).toBeTrue()
+    expect(String.ends(files[1]!, ".mp4")).toBeTrue()
+    if real == nil then
+      local lines = String.split(String.trim(words()), "\n")
+      expect(#lines).toBe(3)
+      for line in lines do
+        -- No encoder with both.
+        expect(String.contains(line, "rawvideo") and String.contains(line, "alsa")).toBeFalse()
+      end
+      expect(String.contains(lines[3]!, "-c copy")).toBeTrue()
+      expect(String.contains(lines[3]!, ".mka")).toBeTrue()
+    end
+  end
+
+  test "is put together after all where a power cut ended it" do
+    if real == nil then
+      local session = Computer.fresh()
+      Os.mkdir(home .. "/Movies", true)
+      for name in {".Screen Recording A.mkv", ".Screen Recording A.mka", ".Screen Recording B.mp4", ".Screen Recording C.mka", "Holiday.mp4"} do
+        local file = Io.open(home .. "/Movies/" .. name, IoMode.Write)!
+        file.write("heard")
+        file.close()
+      end
+      expect(session.film.mend()).toBeTrue()
+      over(session)
+      local files = kept()
+      Table.sort(files, fn(a: string, b: string) -> boolean
+        return a < b
+      end)
+      expect(String.join(",", files)).toBe("Holiday.mp4,Screen Recording A.mp4")
+      expect(session.recording).toBeFalse()
+      expect(session.film.mend()).toBeFalse()
+    end
+  end
+
+  test "goes on without a microphone that cannot be had, and says so" do
+    if real == nil then
+      stand("case \"$*\" in *alsa*) exit 1;; esac; " .. whole)
+      local session = Computer.fresh()
+      session.film.microphone = true
+      session.recordScreen(0.0)
+      local rounds = 0
+      while session.film.microphone and rounds < 2000 do
+        Computer.frames(1)
+        rounds += 1
+      end
+      Computer.frames(10)
+      expect(session.film.microphone).toBeFalse()
+      expect(session.recording).toBeTrue()
+      expect(session.history[1]!.body).toBe("The microphone could not be recorded.")
+      session.stopRecording()
+      over(session)
+      expect(#kept()).toBe(1)
+    end
+  end
+
+  test "and a picture, are of the screen without the toolbar" do
+    local session = Computer.fresh()
+    local t = Computer.t!
+    local bare = Computer.patch(640.0, 690.0, 400, 40)
+    session.startShot("tools")
+    Computer.frames(30)
+    session.film.chosen = false
+    session.refresh()
+    Computer.frames(2)
+    t.tap("Entire Screen")
+    Computer.frames(6)
+    local picture = Graphics.loadImage(session.lastShot)!
+    local other = 0
+    local at = 0
+    for j = 670, 710 do
+      for i = 440, 840 do
+        at += 1
+        local r, g, b = Tester.rgb(picture.getPixel(i, j))
+        if r + g + b != bare[at]! then
+          other += 1
+        end
+      end
+    end
+    expect(other).toBe(0)
+  end
+
+  test "is not offered where nothing encodes" do
+    ScreenRecording.program = home .. "/none"
+    local session = Computer.fresh()
+    local t = Computer.t!
+    session.film.chosen = true
+    session.startShot("tools")
+    Computer.frames(20)
+    expect(session.film.chosen).toBeFalse()
+    expect(t.has("Record")).toBeFalse()
+    expect(t.has("Entire Screen")).toBeTrue()
+  end
+end

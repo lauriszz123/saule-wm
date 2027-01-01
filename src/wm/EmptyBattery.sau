@@ -1,0 +1,130 @@
+-- A tablet's or a phone's battery running out: shut down properly at 2
+-- percent, while there is still power to do it with, as an iPhone is.
+-- Until then the power simply went, in the middle of whatever was being
+-- written. Said on a card over everything for `notice` seconds first
+-- (`EmptyCard`), the screen lit for it; the charger calls it off. This
+-- says when; `Nap` does it.
+--
+-- A computer with its battery nearly empty sleeps instead (`Nap`).
+--
+-- What a battery says is not always so: a tablet's gauge can say 0 until
+-- it has woken up, or leap. It is believed once it has said so for a
+-- while, and for how long goes by what speaks for it (`patience`).
+
+from System import System
+
+export class EmptyBattery
+  -- At this percentage and under.
+  static empty: integer = 2
+  -- Seconds from the card to the end.
+  static notice: float = 30.0
+
+  -- How many readings in a row, and over how many seconds: where it has
+  -- come down to it, or its voltage says the same; and where it is only
+  -- the battery's word, as when it was empty from the start.
+  static readings: integer = 3
+  static proven: float = 20.0
+  static unproven: float = 60.0
+  -- It came down to it: read at this or under before.
+  static near: integer = 10
+
+  -- Volts of one lithium cell: under `low` with little left in it, and
+  -- from `high` far from empty, whatever the percentage.
+  static low: float = 3.65
+  static high: float = 3.8
+
+  -- When the card came up, by `Os.clock`; -1 when it is not up.
+  at: float = -1.0
+
+  -- What it was last read as above `empty`, -1 for never; since when it
+  -- has been read as empty, and how often, by `System.batteryReads`.
+  local before: integer = -1
+  local since: float = -1.0
+  local reads: integer = 0
+  local seen: integer = -1
+
+  fn counting() -> boolean
+    return self.at >= 0.0
+  end
+
+  -- Whole seconds still to go.
+  fn left() -> integer
+    return Math.max(Math.ceil(EmptyBattery.notice - (Os.clock() - self.at)), 0)
+  end
+
+  -- Each frame: "say" as the card is to come up, "off" as it goes again
+  -- with the charger in, "end" once its time is over, "" otherwise. Not
+  -- begun while `busy`, on the way to sleep.
+  fn step(busy: boolean) -> string
+    self.read()
+    if self.counting() then
+      if self.since < 0.0 then
+        self.at = -1.0
+        return "off"
+      end
+      if self.left() <= 0 then
+        return "end"
+      end
+      return ""
+    end
+    if busy or not self.due() then
+      return ""
+    end
+    self.at = Os.clock()
+    return "say"
+  end
+
+  -- What the battery was last read as.
+  local fn read() -> nil
+    if not System.battery or System.charging or System.charge > EmptyBattery.empty then
+      self.since = -1.0
+      self.reads = 0
+      self.seen = System.batteryReads
+      if System.battery and System.charge > EmptyBattery.empty then
+        self.before = System.charge
+      end
+      return
+    end
+    if self.seen == System.batteryReads then
+      return
+    end
+    self.seen = System.batteryReads
+    self.reads += 1
+    if self.since < 0.0 then
+      self.since = Os.clock()
+    end
+  end
+
+  local fn due() -> boolean
+    return self.since >= 0.0 and self.reads >= EmptyBattery.readings and Os.clock() - self.since >= self.patience()
+  end
+
+  -- How long it is to have said so, in seconds.
+  local fn patience() -> float
+    local cell = EmptyBattery.cell(System.batteryVolts)
+    if cell >= EmptyBattery.high then
+      return Math.huge
+    end
+    if cell > 0.0 and cell <= EmptyBattery.low then
+      return EmptyBattery.proven
+    end
+    if self.before >= 0 and self.before <= EmptyBattery.near then
+      return EmptyBattery.proven
+    end
+    -- Nothing speaks for a 0 but itself: a gauge that says nothing yet.
+    if System.charge <= 0 then
+      return Math.huge
+    end
+    return EmptyBattery.unproven
+  end
+
+  -- One cell's volts of a battery at `microvolts`, 0.0 where it does not
+  -- say: a tablet's has one cell, or two in a row.
+  static fn cell(microvolts: integer) -> float
+    local volts = (microvolts as float) / 1000000.0
+    if volts < 2.0 then
+      return 0.0
+    end
+    return volts / Math.max(Math.floor(volts / 3.7 + 0.5) as float, 1.0)
+  end
+end

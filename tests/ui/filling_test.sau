@@ -5,7 +5,9 @@ from support.Computer import Computer
 from ui.Filling import Filling
 
 -- A window coming to fill the screen and asked back on its way (a video's
--- button pressed twice): it turns round where it is.
+-- button pressed twice): it turns round where it is. As on a computer that
+-- does not change a window's size as it moves; where it does, the window
+-- grows (full_spaces_test.sau).
 
 describe "A window coming to fill the screen" do
   after do
@@ -21,7 +23,7 @@ describe "A window coming to fill the screen" do
   end
 
   local start = fn() -> (Session, Client)
-    local session = Computer.fresh()
+    local session = Computer.fresh(sized: false)
     local client = Computer.window(1, "Video", 300.0, 200.0, 600.0, 400.0)
     Computer.wait(0.6)
     return session, client
@@ -79,8 +81,9 @@ describe "A window coming to fill the screen" do
     expect(client.fullscreen).toBeFalse()
   end
 
-  test "at once with motion reduced" do
-    local session, client = start()
+  test "at once with motion reduced, where windows are tiled" do
+    local session = Computer.fresh(windowed: false, sized: false)
+    local client = Computer.window(1, "Video")
     MotionPrefs.reduced = true
     session.askedToFill(client, true)
     expect(client.fullscreen).toBeTrue()

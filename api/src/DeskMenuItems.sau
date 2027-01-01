@@ -1,0 +1,43 @@
+-- What a right click on the empty desktop offers. Made here because two
+-- programs show it: Files, which has the files on the desktop, and the
+-- window manager where there are none and Files is not running.
+
+from BarMenu import BarMenu, BarMenuItem
+
+export class DeskMenuItems
+  -- The ways files on the desktop are put in order, by their ids.
+  static sorts: table<table<string>> = {
+    {"none", "None"},
+    {"name", "Name"},
+    {"kind", "Kind"},
+    {"date", "Date Modified"},
+    {"size", "Size"},
+  }
+
+  static sortBy: string = "Sort By"
+
+  -- With the files in the order `sort`, and `any` of them there.
+  static fn empty(sort: string, any: boolean) -> BarMenu
+    local items: table<BarMenuItem> = {
+      BarMenuItem.of("new-folder", "New Folder"),
+      BarMenuItem.of("new-file", "New File"),
+      BarMenuItem.separator(),
+      BarMenuItem.of("info", "Get Info"),
+      BarMenuItem.of("wallpaper", "Change Wallpaper…"),
+      BarMenuItem.separator(),
+      BarMenuItem.of(DeskMenuItems.sortBy, DeskMenuItems.sortBy),
+    }
+    for each in DeskMenuItems.sorts do
+      local item = BarMenuItem.of("sort " .. each[1]!, each[2]!, checked: each[1]! == sort)
+      item.within = DeskMenuItems.sortBy
+      Table.insert(items, item)
+    end
+    Table.insert(items, BarMenuItem.of("clean-up", "Clean Up", enabled: any and sort == "none"))
+    return BarMenu.of("Desktop", items)
+  end
+
+  -- Where nothing on the desktop shows (the windows tiled): the wallpaper.
+  static fn bare() -> BarMenu
+    return BarMenu.of("Desktop", {BarMenuItem.of("wallpaper", "Change Wallpaper…")})
+  end
+end

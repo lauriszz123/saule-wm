@@ -1,0 +1,139 @@
+-- An item a Linux app put in the bar (a chat's, a sync service's): the
+-- picture its app gave, left of the system's own items. Its app is told
+-- of a click, and opens a menu under it (`WmSettings.statusMenu`), drawn
+-- as every menu of the bar is, or does what the click is for.
+
+import shine
+from uikit import *
+from wm import Session, StatusPicture
+from BarHere import BarHere
+from Palette import Palette
+from PictureCursor import PictureCursor
+
+export class AppStatusItem extends View
+  session: Session
+  item: StatusPicture
+
+  static high: float = 18.0
+  -- The widest an app's picture is shown: no wider than a short word.
+  static widest: float = 44.0
+
+  fn init(session: Session, item: StatusPicture, key: string? = nil)
+    self.super(key)
+    self.session = session
+    self.item = item
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local id = self.item.id
+    local fill: Color? = nil
+    if session.statusMenuOf == id and BarHere.active(context.element()) then
+      fill = Palette.workspace
+    end
+    local face = StatusFace(id).padding(insets: EdgeInsets.symmetric(horizontal: 5.0, vertical: 2.0)).background(fill, 5.0)
+    return Tooltip(child: StatusPress(face, session, id), message: self.item.name, delay: 0.6)
+      .accessibility(role: AccessRole.MenuItem, label: self.item.name, expanded: session.statusMenuOf == id)
+  end
+end
+
+-- The picture, as high as the system's own.
+class StatusFace extends View
+  id: integer
+
+  -- Each where it is drawn, by its window: for a new picture.
+  static shown: table<integer, Element> = {}
+
+  fn init(id: integer, key: string? = nil)
+    self.super(key)
+    self.id = id
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    StatusFace.shown[self.id] = el
+    local wide = AppStatusItem.high
+    local image = Compositor.image(self.id)
+    if image != nil and image!.getHeight() > 0 then
+      wide = AppStatusItem.high * (image!.getWidth() as float) / (image!.getHeight() as float)
+    end
+    return Size(Math.min(wide, AppStatusItem.widest), AppStatusItem.high)
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local image = Compositor.image(self.id)
+    if image == nil or image!.getHeight() <= 0 then
+      return
+    end
+    local k = AppStatusItem.high / (image!.getHeight() as float)
+    -- As large as it is drawn already: a pixel to a pixel.
+    if Math.abs(k * Display.scale() - 1.0) < 0.03 then
+      PictureCursor.drawWhole(image!, x, y)
+      return
+    end
+    Graphics.push("all")
+    Graphics.setBlendMode("premultiplied")
+    Graphics.setColor(1.0, 1.0, 1.0)
+    Graphics.intersectScissor(x, y, el.size.width, el.size.height)
+    Graphics.draw(image!, x, y, 0.0, k, k)
+    Graphics.pop()
+  end
+end
+
+-- What is pressed goes to the app, with where: its window is the picture.
+class StatusPress extends SingleChildView
+  session: Session
+  id: integer
+
+  fn init(child: View, session: Session, id: integer, key: string? = nil)
+    self.super(child, key)
+    self.session = session
+    self.id = id
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local id = self.id
+    match event.kind
+      case PointerKind.Down then
+        if not inside then
+          return false
+        end
+        -- The same again closes its menu.
+        if self.session.statusMenuOf == id then
+          self.session.closeMenus()
+          return true
+        end
+        local at = absoluteOf(el)
+        self.session.statusRight = at.dx + el.size.width
+        el.data.pressed = true
+        Compositor.sendPointer(id, x * Display.scale(), y * Display.scale())
+        Compositor.sendButton(id, event.button, true)
+        return true
+      case PointerKind.Up then
+        if not el.data.pressed then
+          return false
+        end
+        el.data.pressed = false
+        Compositor.sendButton(id, event.button, false)
+        return true
+      case PointerKind.Scroll then
+        if not inside then
+          return false
+        end
+        Compositor.sendWheel(id, event.scrollX, event.scrollY)
+        return true
+      case _ then
+        return false
+    end
+  end
+end
+
+-- Its app gave a new picture: drawn again there, and nothing else.
+export class AppStatusItems
+  static fn newFrame(id: integer) -> nil
+    local el: Element? = StatusFace.shown[id]
+    if el != nil and el!.isMounted() then
+      el!.markNeedsLayout()
+      el!.markNeedsPaint()
+    end
+  end
+end

@@ -1,0 +1,112 @@
+import shine
+from uikit import *
+from wm import Keymap, Nap, Session, System
+from support.Computer import Computer
+from ui.Desktop import Desktop
+
+-- A computer's screen gone off with nobody there: black over everything,
+-- and what wakes it does nothing else.
+
+describe "A computer's dark screen" do
+  local host = Keymap.host
+
+  after do
+    Keymap.host = host
+    Computer.done()
+  end
+
+  local dark = fn(password: boolean) -> Session
+    local session = Computer.fresh()
+    System.hasPassword = password
+    Nap.dark(session)
+    Computer.wait(1.0)
+    expect(session.screenDark).toBe(1.0)
+    return session
+  end
+
+  test "is black all over" do
+    dark(false)
+    Computer.t!.snapshot("computer dark")
+  end
+
+  for key in {"volumeup", "mute", "space", "return", "a", "power"} do
+    test "comes on for ${key}, back at the desktop, and nothing else is done" do
+      local session = dark(false)
+      local volume = System.volume
+      local muted = System.muted
+      Desktop.shortcut(session, KeyEvent(KeyEventKind.Down, key))
+      Computer.frames(2)
+      expect(session.screenOff).toBeFalse()
+      expect(session.locked).toBeFalse()
+      expect(session.rest.keyWoke).toBeTrue()
+      expect(session.confirming).toBe("")
+      expect(System.volume).toBe(volume)
+      expect(System.muted).toBe(muted)
+    end
+  end
+
+  for key in {"power", "sleep"} do
+    test "does not take the ${key} key that woke it for another press" do
+      local session = Computer.fresh()
+      session.rest.wokeAt = Os.clock()
+      Desktop.shortcut(session, KeyEvent(KeyEventKind.Down, key))
+      expect(session.confirming).toBe("")
+      expect(session.rest.wanted).toBe(false)
+      session.rest.wokeAt = Os.clock() - 3.0
+      Desktop.shortcut(session, KeyEvent(KeyEventKind.Down, key))
+      expect(session.confirming != "" or session.rest.wanted).toBeTrue()
+    end
+  end
+
+  -- As it comes from the keyboard: the key on one frame, and what it
+  -- types with it.
+  test "comes on for a letter that no app gets" do
+    local session = dark(false)
+    Computer.window(3, "Terminal")
+    Nap.dark(session)
+    Computer.wait(1.0)
+    Keymap.host = "saule"
+    Activity.touch()
+    expect(Nap.frame(session, 0.0)).toBeTrue()
+    expect(session.screenOff).toBeTrue()
+    session.wake("the key b")
+    expect(session.screenOff).toBeFalse()
+    expect(session.rest.keyWoke).toBeTrue()
+  end
+
+  test "comes on for the pointer, a frame later" do
+    local session = dark(false)
+    Keymap.host = "saule"
+    Nap.frame(session, 0.0)
+    expect(session.screenOff).toBeTrue()
+    Nap.frame(session, 0.0)
+    expect(session.screenOff).toBeFalse()
+  end
+
+  test "comes on locked once the password is due" do
+    local session = dark(true)
+    session.wake("the key a")
+    expect(session.screenOff).toBeFalse()
+    expect(session.locked).toBeTrue()
+    System.hasPassword = false
+  end
+
+  test "comes on open within the time chosen" do
+    local session = dark(true)
+    session.rest.passwordAfter = 300
+    session.rest.off()
+    session.wake("the key a")
+    expect(session.locked).toBeFalse()
+    System.hasPassword = false
+  end
+
+  test "draws no window's new picture" do
+    local session = dark(false)
+    Table.insert(session.framed, 5)
+    Computer.frames(3)
+    expect(#session.framed).toBe(1)
+    session.wake("the pointer")
+    Computer.frames(2)
+    expect(#session.framed).toBe(0)
+  end
+end

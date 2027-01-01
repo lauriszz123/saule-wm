@@ -1,20 +1,34 @@
--- Files dragged out of one app's window to another's, or to an app in
--- the Dock (`WmSettings.startDrag`): the app they come from only says
--- what it is dragging; this follows the pointer, draws what is carried
--- beside it, rings where it would land, and gives it there when the
--- press ends. Over the windows and the Dock; it takes no event from
--- them, only hears the moves and the release every layer hears.
+-- Files dragged out of an app's window (`WmSettings.startDrag`,
+-- `FileDrag`): the app they come from only says what it is dragging; this
+-- follows the pointer, draws what is carried beside it, rings where it
+-- would land, and gives it there when the press ends. Let go where
+-- nothing takes it, it goes back to where it was picked up. Over the
+-- windows and the Dock.
+--
+-- Held a moment over an app in the Dock, or over a window behind others,
+-- that window comes to the front, to be let go on a place in it.
 
 import shine
 from uikit import *
-from wm import Client, Program, Session
+from wm import Client, FileDrag, Launcher, Program, Session
 from Palette import Palette
+from Dock import Dock
 from AppIcon import AppIcon
-from ShotOverlay import ShotOverlay
+from DragPicture import DragPicture
+from DragUnder import DragUnder
+from CommandClick import CommandClick
 from "wmapi" import WmAppEvents
 
 export class DragLayer extends View
   session: Session
+
+  -- How long they are held over an app in the Dock, or over a window
+  -- behind another, before that comes to the front (seconds).
+  static spring: float = 0.8
+  -- How long the picture takes to go back where it came from, or into
+  -- where it was let go.
+  static back: float = 0.32
+  static land: float = Durations.fast
 
   -- What is in it stands where the screen says, in every language: not
   -- mirrored where the language is written right to left.
@@ -22,231 +36,571 @@ export class DragLayer extends View
     return false
   end
 
+  -- A window behind another that is pressed comes to the front as the
+  -- press ends; where the pointer goes further than `still` (points) and
+  -- no drag has begun after `wait` (seconds), then: it is a choice of
+  -- words being made, or the like.
+  static still: float = 4.0
+  static wait: float = 0.25
+
+  -- How near a tablet's foot the Dock is called up from, in points, and
+  -- how long that takes (seconds).
+  static foot: float = 28.0
+  static footFor: float = 0.3
+
   fn init(session: Session, key: string? = nil)
     self.super(key)
     self.session = session
-  end
-
-  fn ticks() -> boolean
-    return true
-  end
-
-  fn tick(el: Element, dt: float) -> nil
-    local session = self.session
-    local scratch = el.data.scratch
-    local carrying = #session.carried > 0
-    local was = (scratch.carrying as boolean?) ?? false
-    if carrying != was then
-      scratch.carrying = carrying
-      el.markNeedsPaint()
-    end
-    if not carrying then
-      scratch.loose = 0.0
-      return
-    end
-    -- The press it began with ended before the app said it was dragging
-    -- (a flick): nothing will let it go, so it is put down here.
-    if Mouse.isDown(1) then
-      scratch.loose = 0.0
-    else
-      local loose = ((scratch.loose as float?) ?? 0.0) + dt
-      scratch.loose = loose
-      if loose > 0.3 then
-        DragLayer.endDrag(session)
-        el.markNeedsPaint()
-      end
-    end
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
     return constraints.biggest()
   end
 
-  -- The app in the Dock whose icon is under (`x`, `y`), if any.
-  static fn dockAppAt(session: Session, x: float, y: float) -> Program?
-    if not session.dock then
-      return nil
+  -- While something is carried, what is under it is not pointed at: no
+  -- button lights up, and no app is told of a pointer passing over it.
+  -- The window the press began in still hears it, to its end.
+  fn occludes(el: Element) -> boolean
+    return self.session.drag.on()
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Where the pointer is now.
+  static local fn pointer() -> Offset
+    local x, y = Mouse.getPos()
+    return Offset(Display.toLogical(x), Display.toLogical(y))
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local drag = self.session.drag
+    local scratch = el.data.scratch
+    if ((scratch.starts as integer?) ?? 0) != drag.starts then
+      scratch.starts = drag.starts
+      self.begun(el)
     end
-    for program in session.dockPrograms() do
-      local place = AppIcon.at("dock:" .. String.lower(program.name))
-      if place != nil then
-        local left = place![1]
-        local top = place![2]
-        local s = place![3]
-        if x >= left and y >= top and x < left + s and y < top + s then
-          return program
-        end
+    self.front(el, false)
+    if CommandClick.waits() and not Mouse.isDown(1) then
+      CommandClick.over()
+    end
+    if drag.held() then
+      if self.session.locked then
+        drag.cancel()
+      else
+        self.follow(el)
+      end
+    elseif drag.overdue() then
+      -- It has them and is busy with them: as it said last.
+      drag.finish(drag.how)
+    end
+    if ((scratch.ends as integer?) ?? 0) != drag.ends then
+      scratch.ends = drag.ends
+      self.over(el)
+    end
+    self.fly(el, dt)
+    self.show(el)
+  end
+
+  -- The window pressed behind another comes to the front now, if it is
+  -- time (`now`: whatever the time).
+  local fn front(el: Element, now: boolean) -> nil
+    local drag = self.session.drag
+    local client = drag.waits
+    if client == nil then
+      return
+    end
+    local due = el.data.scratch.frontAt as float?
+    -- Held by its title bar, which its app draws: it is being moved.
+    if not now and not client!.held then
+      if due == nil then
+        return
+      end
+      if Os.clock() < due! then
+        Repaint.requestMarkedAt(Timer.getTime() + due! - Os.clock())
+        return
       end
     end
-    return nil
+    drag.waits = nil
+    drag.before = nil
+    if Table.contains(self.session.clients, client!) then
+      self.session.focus(client)
+    end
+  end
+
+  -- A press at (`x`, `y`): on a window that may have files dragged out of
+  -- it, behind another, it waits to come to the front.
+  local fn pressed(el: Element, client: Client?) -> nil
+    local session = self.session
+    local drag = session.drag
+    drag.waits = nil
+    drag.before = nil
+    el.data.scratch.frontAt = nil
+    if client == nil or session.tablet() or client == session.focused or not drag.drags(client!) then
+      return
+    end
+    local floating = session.workspace().floating
+    if #floating > 1 and Table.contains(floating, client!) and floating[#floating] != client then
+      drag.waits = client
+      drag.before = session.focused
+    end
+  end
+
+  -- An app has just said that it drags something.
+  local fn begun(el: Element) -> nil
+    local drag = self.session.drag
+    local scratch = el.data.scratch
+    if not drag.on() then
+      return
+    end
+    -- Dragged out of a window behind another: it stays behind, and the
+    -- keyboard goes back to where it was.
+    local before = drag.before
+    local waited = drag.waits != nil
+    drag.waits = nil
+    drag.before = nil
+    if waited and before != nil and Table.contains(self.session.clients, before!) then
+      self.session.focus(before)
+    end
+    local first = drag.paths[1]!
+    scratch.picture = DragPicture(drag.label, #drag.paths, #drag.paths == 1 and drag.folders[first] == true)
+    scratch.flying = nil
+    scratch.x = nil
+    scratch.heldAt = nil
+    if not Mouse.isDown(1) then
+      -- A flick: let go of before its app could say so.
+      self.letGo(el, drag.upX, drag.upY)
+    end
+  end
+
+  -- They are where the pointer is.
+  local fn follow(el: Element) -> nil
+    local session = self.session
+    local drag = session.drag
+    local scratch = el.data.scratch
+    local at = DragLayer.pointer()
+    if not Mouse.isDown(1) then
+      -- The press ended unheard of (the screen turned, a mouse was
+      -- unplugged): nothing would let them go.
+      local since = (scratch.looseAt as float?) ?? Os.clock()
+      scratch.looseAt = since
+      if Os.clock() - since > 0.3 then
+        drag.cancel()
+      end
+      return
+    end
+    scratch.looseAt = nil
+    scratch.x = at.dx
+    scratch.y = at.dy
+    local under = DragUnder.at(session, el, at.dx, at.dy)
+    local program = under.program
+    if program != nil and not DragLayer.opens(session, program!) then
+      program = nil
+    end
+    scratch.program = program
+    drag.moveOver(under.client, under.x, under.y)
+    -- Over the wallpaper, with no files on it: what takes them there is
+    -- started as they come (`DeskFiles`).
+    session.desk.hovered = under.desk and session.desk.pid == 0 and session.hasDeskFiles()
+    self.raiseDock(el, at.dy)
+    self.hold(el, under)
+  end
+
+  -- On a tablet, held at the foot of the screen over an app, the Dock
+  -- comes up, to go on to another app with them.
+  local fn raiseDock(el: Element, y: float) -> nil
+    local session = self.session
+    local scratch = el.data.scratch
+    local foot = session.tablet() and Dock.shown(session) and not session.home and not session.dockWanted() and y > el.size.height - DragLayer.foot
+    if not foot then
+      scratch.footAt = nil
+      return
+    end
+    local since = (scratch.footAt as float?) ?? Os.clock()
+    scratch.footAt = since
+    if Os.clock() - since < DragLayer.footFor then
+      Repaint.requestMarkedAt(Timer.getTime() + DragLayer.footFor)
+      return
+    end
+    session.showDock(true)
+    scratch.dockUp = true
+  end
+
+  -- Held over the same app in the Dock, or the same window, long enough:
+  -- it comes to the front.
+  local fn hold(el: Element, under: DragUnder) -> nil
+    local session = self.session
+    local scratch = el.data.scratch
+    local place = ""
+    local client: Client? = nil
+    if under.program != nil then
+      local windows = session.windowsOf(under.program!.name)
+      if #windows > 0 then
+        client = windows[1]
+        for each in windows do
+          if each == session.focused then
+            client = nil
+          end
+        end
+      end
+    elseif under.client != nil and under.client != session.focused and session.drag.takes(under.client) then
+      client = under.client
+    end
+    -- On a tablet, what is not in front is not seen: from the Dock only.
+    if client != nil and (under.dock or not session.tablet()) then
+      place = tostring(client!.id) .. tostring(under.dock)
+    end
+    if place != ((scratch.heldOver as string?) ?? "") then
+      scratch.heldOver = place
+      scratch.heldAt = Os.clock()
+    end
+    if place == "" then
+      return
+    end
+    local due = ((scratch.heldAt as float?) ?? 0.0) + DragLayer.spring
+    if Os.clock() < due then
+      Repaint.requestMarkedAt(Timer.getTime() + due - Os.clock())
+      return
+    end
+    session.reveal(client!)
   end
 
   fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
-    local session = self.session
-    if #session.carried == 0 then
-      return false
-    end
-    local scratch = el.data.scratch
-    if event.kind == PointerKind.Move then
-      scratch.px = x
-      scratch.py = y
-      el.markNeedsPaint()
-    elseif event.kind == PointerKind.Up then
-      local program = DragLayer.dockAppAt(session, x, y)
-      if program != nil then
-        DragLayer.dropOnApp(session, program!)
-      else
-        local target = DragLayer.targetOf(session, ShotOverlay.windowAt(session, x, y))
-        if target != nil then
-          DragLayer.dropOn(session, target!, x, y)
-        end
+    local drag = self.session.drag
+    if event.kind == PointerKind.Down and event.isPrimary() and not drag.on() then
+      el.data.scratch.downX = x
+      el.data.scratch.downY = y
+      el.data.scratch.downAt = Os.clock()
+      local client = DragUnder.at(self.session, el, x, y).client
+      drag.pressPid = -1
+      if client != nil then
+        drag.pressPid = client!.pid
       end
-      DragLayer.endDrag(session)
-      el.markNeedsPaint()
+      self.pressed(el, client)
+      if client != nil then
+        CommandClick.pressed(self.session, client!)
+      end
+    elseif event.kind == PointerKind.Move and drag.waits != nil and el.data.scratch.frontAt == nil then
+      if self.went(el, x, y) then
+        el.data.scratch.frontAt = Os.clock() + DragLayer.wait
+        Repaint.requestMarkedAt(Timer.getTime() + DragLayer.wait)
+      end
+    elseif event.kind == PointerKind.Move and drag.on() then
+      -- Whatever the app under it would have it be: a Mac's is the arrow
+      -- as it carries something.
+      Cursors.request("arrow")
+    elseif event.kind == PointerKind.Up and event.isPrimary() then
+      drag.upAt = Os.clock()
+      drag.upX = x
+      drag.upY = y
+      if drag.held() and el.data.scratch.starts == drag.starts then
+        self.letGo(el, x, y)
+      elseif not self.went(el, x, y) then
+        self.front(el, true)
+      elseif drag.waits != nil then
+        -- A flick's app has yet to say that it drags.
+        el.data.scratch.frontAt = Os.clock() + DragLayer.wait
+        Repaint.requestMarkedAt(Timer.getTime() + DragLayer.wait)
+      end
     end
     -- Heard, never taken: the window the drag began in still hears the
     -- release, so its press ends.
     return false
   end
 
-  fn paint(el: Element, x: float, y: float) -> nil
-    local session = self.session
-    if #session.carried == 0 then
-      return
-    end
+  -- Whether the pointer has gone anywhere since the press.
+  local fn went(el: Element, x: float, y: float) -> boolean
     local scratch = el.data.scratch
-    local px = scratch.px as float?
-    local py = scratch.py as float?
-    if px == nil or py == nil then
+    local dx = x - ((scratch.downX as float?) ?? x)
+    local dy = y - ((scratch.downY as float?) ?? y)
+    return Math.abs(dx) > DragLayer.still or Math.abs(dy) > DragLayer.still
+  end
+
+  -- Let go at (`x`, `y`).
+  local fn letGo(el: Element, x: float, y: float) -> nil
+    local session = self.session
+    local drag = session.drag
+    local scratch = el.data.scratch
+    scratch.x = x
+    scratch.y = y
+    local under = DragUnder.at(session, el, x, y)
+    if under.program != nil and DragLayer.opens(session, under.program!) then
+      local paths = drag.paths
+      drag.moveOver(nil, 0.0, 0.0)
+      drag.finish("copy")
+      DragLayer.openWith(session, under.program!, paths)
       return
     end
-    local a = Palette.accent
+    if session.desk.hovered and under.desk then
+      -- Sooner than that was there: it has them as it comes.
+      session.desk.hovered = false
+      local words = {"drop", tostring(x), tostring(y), FileDrag.wished()}
+      for path in drag.paths do
+        Table.insert(words, path)
+      end
+      session.desk.ask(words)
+      drag.finish("move")
+      return
+    end
+    drag.moveOver(under.client, under.x, under.y, now: true)
+    drag.give()
+  end
 
-    -- Where it would land, ringed: an app's icon, or a window.
-    local landing = false
-    local program = DragLayer.dockAppAt(session, px!, py!)
+  -- The drag is over: what is carried goes back to where it was picked
+  -- up, or into where it landed, whose window comes to the front.
+  local fn over(el: Element) -> nil
+    local drag = self.session.drag
+    local scratch = el.data.scratch
+    scratch.program = nil
+    -- The Dock called up for them goes again, as it came.
+    if scratch.dockUp == true then
+      scratch.dockUp = nil
+      self.session.showDock(false)
+    end
+    if scratch.x != nil and scratch.picture != nil then
+      if drag.ended == "" then
+        scratch.flying = "back"
+      else
+        scratch.flying = "in"
+      end
+      scratch.flown = 0.0
+    end
+    -- The picture just taken, dragged out of its corner: gone from there.
+    if drag.ended != "" and drag.lastPaths[1] == self.session.lastShot then
+      self.session.shotGone()
+    end
+    if drag.took != nil then
+      if Table.contains(self.session.clients, drag.took!) then
+        self.session.reveal(drag.took!)
+      end
+      drag.took = nil
+    end
+  end
+
+  local fn fly(el: Element, dt: float) -> nil
+    local scratch = el.data.scratch
+    if scratch.flying == nil then
+      return
+    end
+    local time = DragLayer.land
+    if scratch.flying == "back" then
+      time = DragLayer.back
+    end
+    local flown = ((scratch.flown as float?) ?? 0.0) + Math.min(dt, MotionPrefs.most) / Math.max(MotionPrefs.time(time), 0.001)
+    scratch.flown = flown
+    if flown >= 1.0 then
+      scratch.flying = nil
+      scratch.x = nil
+      scratch.picture = nil
+    end
+    Repaint.requestMarked()
+  end
+
+  -- What is drawn has changed: only where it was and where it is now are
+  -- drawn again.
+  local fn show(el: Element) -> nil
+    local scratch = el.data.scratch
+    local drag = self.session.drag
+    local ring: table<float> = {}
+    if drag.on() then
+      ring = self.ring(el)
+    end
+    local picture: table<float> = {}
+    local shown = scratch.picture as DragPicture?
+    if shown != nil and scratch.x != nil then
+      local corner, _scale, _seen = self.place(el, shown!)
+      picture = shown!.box(corner.dx, corner.dy)
+    end
+    local said = drag.how .. tostring(scratch.flown) .. tostring(scratch.flying)
+    DragLayer.again(el, "ringDrawn", ring, false)
+    DragLayer.again(el, "pictureDrawn", picture, said != (scratch.said as string?))
+    scratch.said = said
+  end
+
+  static local fn again(el: Element, name: string, now: table<float>, changed: boolean) -> nil
+    local was = (el.data.scratch[name] as table<float>?) ?? {}
+    local same = #was == #now and not changed
+    for i = 1, #now do
+      if same and was[i] != now[i] then
+        same = false
+      end
+    end
+    if same then
+      return
+    end
+    el.data.scratch[name] = now
+    for box in {was, now} do
+      if #box >= 4 then
+        el.markMovedWithin(box[1]! - 2.0, box[2]! - 2.0, box[3]! + 2.0, box[4]! + 2.0, true)
+      end
+    end
+  end
+
+  -- Where the picture's corner is now, how large it is and how much of
+  -- it is seen.
+  local fn place(el: Element, picture: DragPicture) -> (Offset, float, float)
+    local scratch = el.data.scratch
+    local at = picture.corner((scratch.x as float?) ?? 0.0, (scratch.y as float?) ?? 0.0)
+    if scratch.flying == nil then
+      return at, 1.0, 1.0
+    end
+    local t = Math.clamp((scratch.flown as float?) ?? 0.0, 0.0, 1.0)
+    if MotionPrefs.reduced then
+      return at, 1.0, 1.0 - t
+    end
+    if scratch.flying == "in" then
+      return at, 1.0 - 0.35 * t, 1.0 - t
+    end
+    local home = picture.corner((scratch.downX as float?) ?? at.dx, (scratch.downY as float?) ?? at.dy)
+    local k = Easings.settle(t)
+    local seen = Math.clamp((1.0 - t) / 0.35, 0.0, 1.0)
+    return Offset(at.dx + (home.dx - at.dx) * k, at.dy + (home.dy - at.dy) * k), 1.0, seen
+  end
+
+  -- What is ringed, where they would land: an app's icon, or the window
+  -- of an app that does not show the place itself; left, top, right,
+  -- bottom and how round. {} for nothing.
+  local fn ring(el: Element) -> table<float>
+    local drag = self.session.drag
+    local program = el.data.scratch.program as Program?
     if program != nil then
       local place = AppIcon.at("dock:" .. String.lower(program!.name))
       if place != nil then
-        landing = true
-        Graphics.setColor(a.r, a.g, a.b, 0.9)
-        Graphics.setLineWidth(2.5)
-        local s = place![3]
-        Graphics.rectangle("line", place![1] - 3.0, place![2] - 3.0, s + 6.0, s + 6.0, s * 0.26)
+        local s = place![3]!
+        return {place![1]! - 3.0, place![2]! - 3.0, place![1]! + s + 3.0, place![2]! + s + 3.0, s * 0.26, 0.0}
       end
-    else
-      local target = DragLayer.targetOf(session, ShotOverlay.windowAt(session, px!, py!))
-      if target != nil then
-        landing = true
-        local c = target!
-        Graphics.setColor(a.r, a.g, a.b, 0.14)
-        Graphics.rectangle("fill", c.drawnX, c.drawnY, c.drawnW, c.drawnH, 10.0)
-        Graphics.setColor(a.r, a.g, a.b, 0.9)
-        Graphics.setLineWidth(3.0)
-        Graphics.rectangle("line", c.drawnX + 1.5, c.drawnY + 1.5, c.drawnW - 3.0, c.drawnH - 3.0, 10.0)
+      return {}
+    end
+    local client = drag.over
+    if client == nil or drag.how == "" or drag.marked then
+      return {}
+    end
+    local c = client!
+    return {c.drawnX, c.drawnY, c.drawnX + c.drawnW, c.drawnY + c.drawnH, Palette.radius, 0.14}
+  end
+
+  static local fn drawRing(ring: table<float>) -> nil
+    local a = Palette.accent
+    local w = ring[3]! - ring[1]!
+    local h = ring[4]! - ring[2]!
+    if ring[6]! > 0.0 then
+      Graphics.setColor(a.r, a.g, a.b, ring[6]!)
+      Graphics.rectangle("fill", ring[1]!, ring[2]!, w, h, ring[5]!)
+    end
+    Graphics.setColor(a.r, a.g, a.b, 0.9)
+    Graphics.setLineWidth(3.0)
+    Graphics.rectangle("line", ring[1]! + 1.5, ring[2]! + 1.5, w - 3.0, h - 3.0, ring[5]!)
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local scratch = el.data.scratch
+    local ring = (scratch.ringDrawn as table<float>?) ?? {}
+    local over = self.session.drag.over
+    if #ring == 6 and over != nil and scratch.program == nil then
+      -- Round a window behind others: not over those.
+      local sx, sy, sw, sh = Graphics.getScissor()
+      for p in DragUnder.seen(self.session, over!, {ring[1]!, ring[2]!, ring[3]!, ring[4]!}) do
+        Graphics.intersectScissor(p[1]!, p[2]!, p[3]! - p[1]!, p[4]! - p[2]!)
+        DragLayer.drawRing(ring)
+        Graphics.setScissor(sx, sy, sw, sh)
+      end
+    elseif #ring == 6 then
+      DragLayer.drawRing(ring)
+    end
+    local picture = scratch.picture as DragPicture?
+    if picture != nil and scratch.x != nil then
+      local corner, scale, seen = self.place(el, picture!)
+      picture!.draw(corner.dx, corner.dy, self.session.drag.how == "copy", scale, seen)
+    end
+  end
+
+  -- ------------------------------------------------------------------
+  -- An app in the Dock
+  -- ------------------------------------------------------------------
+
+  -- Whether the app in the Dock opens what is carried: a Linux app is
+  -- let try; of the system's own, those that open files or folders.
+  static fn opens(session: Session, program: Program) -> boolean
+    local drag = session.drag
+    if String.starts(program.path, Program.linuxPrefix) then
+      return true
+    end
+    for path in drag.paths do
+      if not DragLayer.opensOne(program, path, drag.folders[path] == true) then
+        return false
       end
     end
-
-    -- What is carried, below and right of the pointer: a page, and its
-    -- name (or how many).
-    local label = session.carriedLabel
-    local style = TextStyle(Palette.text, 13.0)
-    local measured = style.measure(label)
-    local left = px! + 14.0
-    local top = py! + 12.0
-    local w = 22.0 + 8.0 + measured.width + 20.0
-    local h = 32.0
-    Palette.black(0.72).apply()
-    Graphics.rectangle("fill", left, top, w, h, 9.0)
-    Palette.white(0.18).apply()
-    Graphics.setLineWidth(1.0)
-    Graphics.rectangle("line", left + 0.5, top + 0.5, w - 1.0, h - 1.0, 9.0)
-    DragLayer.page(left + 10.0, top + 6.0, 16.0, 20.0)
-    style.apply()
-    local scale = Display.scale()
-    Graphics.push()
-    Graphics.scale(1.0 / scale, 1.0 / scale)
-    Graphics.print(label, (left + 34.0) * scale, (top + (h - measured.height) / 2.0) * scale)
-    Graphics.pop()
-
-    -- Over somewhere it can land: a plus, as a Mac's copy badge.
-    if landing then
-      local cx = left + 2.0
-      local cy = top + 2.0
-      Palette.green.apply()
-      Graphics.circle("fill", cx, cy, 8.0)
-      Graphics.setColor(1.0, 1.0, 1.0, 1.0)
-      Graphics.setLineWidth(2.0)
-      Graphics.line(cx - 4.0, cy, cx + 4.0, cy)
-      Graphics.line(cx, cy - 4.0, cx, cy + 4.0)
-    end
+    return #drag.paths > 0
   end
 
-  static fn endDrag(session: Session) -> nil
-    session.carried = {}
-    session.carriedLabel = ""
-    session.carriedFrom = 0
+  static local fn opensOne(program: Program, path: string, folder: boolean) -> boolean
+    if program.isCalled("files") or program.isCalled("terminal") then
+      return folder
+    end
+    if folder then
+      return false
+    end
+    if program.isCalled("editor") or program.isCalled("web") then
+      return true
+    end
+    local endings: table<string> = {}
+    if program.isCalled("preview") then
+      endings = {".png", ".jpg", ".jpeg", ".md", ".markdown", ".pdf"}
+    elseif program.isCalled("app-store") then
+      endings = {".deb", ".appimage"}
+    end
+    local lower = String.lower(path)
+    for ending in endings do
+      if String.ends(lower, ending) then
+        return true
+      end
+    end
+    return false
   end
 
-  -- `client`, where its app takes drops and it is not the window the
-  -- drag came from; nil where what is carried cannot be let go there.
-  static fn targetOf(session: Session, client: Client?) -> Client?
-    if client == nil then
-      return nil
-    end
-    local pid = client!.pid
-    if pid == 0 or pid == session.carriedFrom or session.dropsIn[pid] != true then
-      return nil
-    end
-    return client
-  end
-
-  -- What is carried let go over `client` at (`x`, `y`) on the screen:
-  -- given to its app, and the window brought to the front.
-  static fn dropOn(session: Session, client: Client, x: float, y: float) -> nil
-    local pid = client.pid
-    if pid == 0 then
+  -- `paths` opened with the app in the Dock: in the one running where it
+  -- takes them there and has a tab for each (Editor, Web); else each in a
+  -- window of its own.
+  static fn openWith(session: Session, program: Program, paths: table<string>) -> nil
+    if String.starts(program.path, Program.linuxPrefix) then
+      for path in paths do
+        Launcher.openLinux(String.sub(program.path, String.len(Program.linuxPrefix) + 1), DragLayer.link(path))
+      end
       return
     end
-    local paths = session.carried
-    local lx = x - client.drawnX
-    local ly = y - client.drawnY
-    session.tell(pid, fn(events: WmAppEvents)
-      events.dropped(paths, lx, ly)
-    end)
-    session.reveal(client)
+    if program.isCalled("editor") or program.isCalled("web") then
+      for client in session.windowsOf(program.name) do
+        if session.opensIn[client.pid] == true then
+          session.tell(client.pid, fn(events: WmAppEvents)
+            events.opened(paths)
+          end)
+          session.reveal(client)
+          return
+        end
+      end
+      session.openNamed(program.name, paths)
+      return
+    end
+    for path in paths do
+      session.openNamed(program.name, {path})
+    end
   end
 
-  -- What is carried let go over the Dock's icon for `program`: given to
-  -- the app where it runs and takes drops, else opened by it, as a file
-  -- given to it at its start.
-  static fn dropOnApp(session: Session, program: Program) -> nil
-    for client in session.windowsOf(program.name) do
-      local target = DragLayer.targetOf(session, client)
-      if target != nil then
-        DragLayer.dropOn(session, target!, target!.drawnX + target!.drawnW / 2.0, target!.drawnY + target!.drawnH / 2.0)
-        return
+  -- `path` as a link, what is not plain in it written as "%20".
+  static fn link(path: string) -> string
+    local out = "file://"
+    for i = 1, String.len(path) do
+      local c = String.sub(path, i, i)
+      if (c >= "a" and c <= "z") or (c >= "A" and c <= "Z") or (c >= "0" and c <= "9") or String.contains("/-_.~", c) then
+        out ..= c
+      else
+        local hex = String.upper(Bytes.toHex(Bytes.fromString(c)))
+        for j = 1, String.len(hex), 2 do
+          out ..= "%" .. String.sub(hex, j, j + 1)
+        end
       end
     end
-    session.openNamed(program.name, session.carried)
-  end
-
-  -- A sheet of paper, its corner folded, `w` by `h` at `left`, `top`.
-  static fn page(left: float, top: float, w: float, h: float) -> nil
-    local fold = w * 0.32
-    Graphics.setColor(1.0, 1.0, 1.0, 0.95)
-    Graphics.polygon("fill", {
-      left, top,
-      left + w - fold, top,
-      left + w, top + fold,
-      left + w, top + h,
-      left, top + h,
-    })
-    Graphics.setColor(0.0, 0.0, 0.0, 0.18)
-    Graphics.polygon("fill", {
-      left + w - fold, top,
-      left + w, top + fold,
-      left + w - fold, top + fold,
-    })
+    return out
   end
 end

@@ -1,0 +1,112 @@
+-- The desktops as displays come and go, as a Mac has them: each display
+-- has its own row. One pulled out, its desktops go to the main one's row,
+-- after those there, and back to it once it is there again, in whichever
+-- socket. Another made the main one, the windows stay where they are: only
+-- the bar's and the Dock's place changes.
+--
+-- A desktop says "" for the main display (`Workspace.display`), which is
+-- why this is told which that was before (`was`) and is now.
+
+from Spaces import Spaces
+from Workspace import Workspace
+
+export class SpacesFollow
+  -- `lit`: the displays there are to have rows, by id, the main one first.
+  -- What it answers is whether any desktop went anywhere, or was made.
+  static fn follow(spaces: Spaces, was: string, lit: table<string>) -> boolean
+    if #lit == 0 then
+      return false
+    end
+    local main = lit[1]!
+    local before = was
+    if before == "" then
+      before = main
+    end
+    local here: table<string, boolean> = {}
+    for id in lit do
+      here[id] = true
+    end
+    local changed = false
+    -- Those that stay, and then those that come, which go after them.
+    local stay: table<Workspace> = {}
+    local come: table<Workspace> = {}
+    for workspace in spaces.all do
+      local on = workspace.display
+      if on == "" then
+        on = before
+      end
+      local to = on
+      if workspace.home != "" and here[workspace.home] == true then
+        to = workspace.home
+        workspace.home = ""
+      elseif here[on] != true then
+        to = main
+        if workspace.home == "" then
+          workspace.home = on
+        end
+      end
+      local display = to
+      if to == main then
+        display = ""
+      end
+      if to != on then
+        changed = true
+        Table.insert(come, workspace)
+      else
+        Table.insert(stay, workspace)
+      end
+      if display != workspace.display then
+        changed = true
+        workspace.display = display
+      end
+    end
+    for i = 1, #spaces.all do
+      if i <= #stay then
+        spaces.all[i] = stay[i]!
+      else
+        spaces.all[i] = come[i - #stay]!
+      end
+    end
+    -- One with none has one made.
+    for id in lit do
+      local display = id
+      if id == main then
+        display = ""
+      end
+      if #spaces.row(display) == 0 and SpacesFollow.make(spaces, display) then
+        changed = true
+      end
+    end
+    if changed then
+      spaces.changes += 1
+    end
+    return changed
+  end
+
+  -- A desktop for `display`; with as many as there can be, the last empty
+  -- one of a display that has others.
+  static local fn make(spaces: Spaces, display: string) -> boolean
+    if spaces.add(display) != nil then
+      return true
+    end
+    for i = #spaces.all, 1, -1 do
+      local workspace = spaces.all[i]!
+      if workspace.filled == 0 and #spaces.desktops(workspace.display) > 1 then
+        workspace.display = display
+        return true
+      end
+    end
+    return false
+  end
+
+  -- The empty desktops a display that is gone left in the main one's row
+  -- are taken away: nobody made them there. Not `shown`.
+  static fn tidy(spaces: Spaces, shown: integer) -> nil
+    for i = #spaces.all, 1, -1 do
+      local workspace = spaces.all[i]!
+      if workspace.home != "" and workspace.isEmpty() and workspace.number != shown and #spaces.desktops(workspace.display) > 1 then
+        spaces.drop(workspace.number)
+      end
+    end
+  end
+end

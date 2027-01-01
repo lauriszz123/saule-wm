@@ -13,6 +13,7 @@ from uikit import *
 from Palette import Palette
 from wm import Client, Session
 from TabletApps import TabletApps
+from TabletSheets import TabletSheets
 from WindowPicture import WindowPicture
 
 export class TabletSlide extends View
@@ -110,7 +111,12 @@ export class TabletSlide extends View
     -- The same element for the app whether it is moved or not: it is not
     -- made again for a swipe.
     local layers: table<View> = {}
-    local front = Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Motion(child: TabletApps(session, self.front, key: "tabletApps"), dx: along, key: "slideMotion"), key: "slideFront")
+    -- Its dialogs go with it.
+    local apps = ZStack(children: {
+      TabletApps(session, self.front, key: "tabletApps"),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: TabletSheets(session, self.front, key: "tabletSheets"), key: "sheets"),
+    }, key: "slideFrontApps")
+    local front = Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Motion(child: apps, dx: along, key: "slideMotion"), key: "slideFront")
     local arriving = TabletSlide.arriving
     if arriving != nil and arriving!.id != self.front.id then
       Table.insert(layers, front)

@@ -1,0 +1,72 @@
+-- "Low Battery": what is about to happen to a tablet whose battery is
+-- empty (`EmptyBattery`), over everything, the lock screen too. Only said:
+-- it takes no press, and the charger is what calls it off.
+
+from uikit import *
+from wm import Session, System
+from Palette import Palette
+from Transition import Transition
+
+export class EmptyCard extends View
+  session: Session
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  -- It has a tick to run: see `View.ticks`.
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Built again as another second has gone.
+  fn tick(el: Element, dt: float) -> nil
+    local empty = self.session.rest.empty
+    if empty.counting() and el.data.scratch.left != empty.left() then
+      el.markNeedsBuild()
+    end
+  end
+
+  static fn says(seconds: integer) -> string
+    local kind = System.kind()
+    if seconds == 1 then
+      return "This " .. kind .. " will shut down in 1 second unless it is plugged in."
+    end
+    return "This " .. kind .. " will shut down in " .. tostring(seconds) .. " seconds unless it is plugged in."
+  end
+
+  fn body(context: BuildContext) -> View
+    local empty = self.session.rest.empty
+    local scratch = context.data().scratch
+    -- Fading away, it says what it said last.
+    local left = (scratch.left as integer?) ?? 0
+    if empty.counting() then
+      left = empty.left()
+    end
+    scratch.left = left
+    local title = Text("Low Battery").font(TextRole.Title3.size()).foregroundStyle(Palette.text)
+    local said = Text(EmptyCard.says(left)).font(TextRole.Callout.size()).foregroundStyle(Palette.dimText)
+    local words = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 8.0) do
+      title.centered()
+      said.multilineTextAlignment(TextAlign.Center).lineLimit(3).centered()
+    end
+    local glass = Backdrop(
+      child: words.padding(insets: EdgeInsets.symmetric(horizontal: 20.0, vertical: 22.0)),
+      blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
+      tint: Palette.launcher,
+      radius: Palette.confirmRadius
+    )
+    local card = glass.background(nil, Palette.confirmRadius, border: Palette.launcherOutline)
+    return card.frame(width: Palette.confirmWidth).accessibility(role: AccessRole.Status).centered()
+  end
+
+  static fn layer(session: Session) -> View
+    return Transition(fn() -> boolean
+      return session.rest.empty.counting()
+    end, fn() -> View
+      return EmptyCard(session, key: "emptyCard")
+    end, Durations.surface, 1.0)
+  end
+end

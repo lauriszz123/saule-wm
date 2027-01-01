@@ -14,6 +14,7 @@ from ClientWindow import ClientWindow
 from HomeBar import HomeBar
 from AppEdge import AppEdge
 from TouchKeyboard import TouchKeyboard
+from TabletSmall import TabletSmall
 
 -- One app's stretch of the screen, from its left, this wide.
 export class PanePlace
@@ -148,6 +149,7 @@ export class TabletApps extends View
   -- the keyboard up the line is under the keyboard, not the app.
   static fn pane(session: Session, client: Client, top: boolean = false, foot: boolean = false) -> View
     local id = tostring(client.id)
+    client.sheet = false
     local below = 0.0
     if foot and session.underBar(client) and not TouchInput.showsKeyboard(session) then
       -- Over it, the home bar's line, or the Dock kept in apps.
@@ -160,6 +162,12 @@ export class TabletApps extends View
     end
     if top and session.underBar(client) then
       window = ClientWindow(client, session, under: Palette.barHeight, below: below, key: "tablet " .. id)
+    elseif TabletSmall.has(session, client) then
+      client.sheet = true
+      window = TabletSmall(client, window, key: "small " .. id)
+      if top then
+        window = window.padding(insets: EdgeInsets.only(top: Palette.barHeight))
+      end
     elseif top then
       window = VStack(alignment: StackAlignment.Fill, children: {
         AppEdge(client, true).frame(height: Palette.barHeight),

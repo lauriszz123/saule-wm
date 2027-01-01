@@ -1,0 +1,36 @@
+-- Round one display's bar, where there are several, each with its own: says
+-- which it is of, to what is on it. Only the active display's bar lights
+-- the menu that is open, and the others are paler, as a Mac's.
+
+import shine
+from uikit import *
+from wm import Screens
+
+export class BarHere extends SingleChildView
+  display: string
+
+  fn init(display: string, child: View, key: string? = nil)
+    self.super(child, key)
+    self.display = display
+  end
+
+  -- How much of a bar there is to see on a display that is not active.
+  static pale: float = 0.5
+
+  -- Whether `el`, on a bar, is on the active display's: always, with one.
+  static fn active(el: Element) -> boolean
+    if not Screens.several() then
+      return true
+    end
+    local at: Element? = el
+    while at != nil do
+      local view: any = at!.view
+      local bar = view as BarHere?
+      if bar != nil then
+        return bar!.display == Screens.active
+      end
+      at = at!.parent
+    end
+    return true
+  end
+end

@@ -11,8 +11,20 @@ from Node import Node
 from Split import Split
 
 export class Workspace
-  -- What the status bar calls it: 1, 2, …
+  -- Which it is, for good (`Spaces`): not where it stands in the row,
+  -- which is what the status bar and Mission Control call it by.
   number: integer
+
+  -- The display it is on ("" the main one), and the one it goes back to
+  -- once that is plugged in again ("" none).
+  display: string = ""
+  home: string = ""
+
+  -- The window that has it for itself, filling the screen (`FullSpaces`),
+  -- by its id, and the number of the desktop it came from; 0 for a desktop
+  -- as any other.
+  filled: integer = 0
+  origin: integer = 0
 
   -- The tiled windows' layout; nil while there are none.
   root: Node?
@@ -276,6 +288,13 @@ export class Workspace
   -- Bring a floating window in front of the others: of the others kept
   -- on top too, if it is; else of the rest, under those.
   fn raise(client: Client) -> nil
+    -- A dialog comes with the window it is over, under it.
+    for other in self.floating do
+      if client.dialogOf != 0 and other.id == client.dialogOf and other.dialogOf != client.id then
+        self.raise(other)
+        break
+      end
+    end
     local index = self.floatIndex(client)
     if index > 0 and index < #self.floating then
       Table.remove(self.floating, index)
@@ -299,7 +318,48 @@ export class Workspace
     for client in over do
       Table.insert(under, client)
     end
-    self.floating = under
+    self.floating = Workspace.withDialogs(under)
+  end
+
+  -- `windows`, the front one last, with each dialog just over the window
+  -- it is of, where that is among them.
+  static fn withDialogs(windows: table<Client>) -> table<Client>
+    local ids: table<integer, boolean> = {}
+    local any = false
+    for client in windows do
+      ids[client.id] = true
+      any = any or client.dialogOf != 0
+    end
+    if not any then
+      return windows
+    end
+    local out: table<Client> = {}
+    local put: table<integer, boolean> = {}
+    local place: (fn(Client) -> nil)? = nil
+    place = fn(client: Client)
+      if put[client.id] == true then
+        return
+      end
+      put[client.id] = true
+      Table.insert(out, client)
+      local go: fn(Client) -> nil = place!
+      for other in windows do
+        if other.dialogOf == client.id then
+          go(other)
+        end
+      end
+    end
+    local begin: fn(Client) -> nil = place!
+    for client in windows do
+      if ids[client.dialogOf] != true then
+        begin(client)
+      end
+    end
+    -- Two said to be dialogs of each other.
+    for client in windows do
+      begin(client)
+    end
+    return out
   end
 
   -- The window next to `client` the `direction` way, i3-style: go up the

@@ -1,0 +1,117 @@
+import shine
+from uikit import *
+from wm import Client, Session
+from support.Tablet import Pad, app
+from ui.Palette import Palette
+from ui.TabletApps import TabletApps
+from ui.TabletSheets import TabletSheets
+
+-- A Linux app's dialogs on a tablet: a sheet over the app in front, which
+-- stays the app in front.
+describe "A dialog on a tablet" do
+  local dialog: Client? = nil
+  local letter: Client? = nil
+
+  local frames = fn(count: integer)
+    for i = 1, count do
+      Fake.advance(Tester.frameTime)
+      Pad.t!.pump()
+    end
+  end
+
+  before do
+    Pad.fresh()
+    local session = Pad.session!
+    session.settingUp = false
+    session.locked = false
+    letter = app(session, 7, "Letter")
+    session.focus(letter!)
+    frames(60)
+    dialog = Client(8, "Save", session.current, 360.0, 200.0, false)
+    dialog!.dialogOf = 7
+    dialog!.modal = true
+    Table.insert(session.clients, dialog!)
+    session.workspace().add(dialog!, session.split)
+    session.focus(dialog!)
+    session.note("opened")
+    frames(60)
+  end
+
+  after do
+    Pad.done()
+  end
+
+  test "is a sheet in the middle of the app in front, with the keyboard" do
+    local session = Pad.session!
+    expect(session.frontClient()!.id).toBe(7)
+    expect(session.focused!.id).toBe(8)
+    expect(#session.sheets(letter!)).toBe(1)
+    local d = dialog!
+    expect({d.viewW, d.viewH}).toEqual({360.0, 200.0})
+    local w, h = Window.getSize()
+    local wide = (w as float) / Window.getScale()
+    expect(Math.abs(d.viewX + 180.0 - wide / 2.0) <= 1.0).toBeTrue()
+    expect(d.viewY > Palette.barHeight).toBeTrue()
+    -- The app under it keeps the whole screen.
+    expect(letter!.viewW > 360.0).toBeTrue()
+    expect(d.panelled()).toBeTrue()
+    expect(letter!.panelled()).toBeFalse()
+  end
+
+  test "has the screen to itself once its app has gone" do
+    local session = Pad.session!
+    letter!.leaving = true
+    dialog!.dialogOf = 99
+    session.focus(dialog!)
+    session.note("closed")
+    frames(30)
+    expect(session.frontClient()!.id).toBe(8)
+    expect(dialog!.viewW > 360.0).toBeTrue()
+    expect(dialog!.panelled()).toBeFalse()
+  end
+
+  test "with no app of its own is a panel in the middle of the screen" do
+    local session = Pad.session!
+    letter!.leaving = true
+    dialog!.dialogOf = 0
+    dialog!.said = "zenity\tzenity"
+    session.focus(dialog!)
+    session.note("closed")
+    frames(30)
+    local d = dialog!
+    expect(session.frontClient()!.id).toBe(8)
+    expect({d.viewW, d.viewH}).toEqual({360.0, 200.0})
+    local w, h = Window.getSize()
+    local wide = (w as float) / Window.getScale()
+    expect(Math.abs(d.viewX + 180.0 - wide / 2.0) <= 1.0).toBeTrue()
+    -- Of the room over the keyboard.
+    local high = TabletApps.appHeight(session)
+    expect(Math.abs(d.viewY + 100.0 - Palette.barHeight - high / 2.0) <= 20.0).toBeTrue()
+    expect(d.panelled()).toBeTrue()
+  end
+
+  test "is no larger than a phone has room for" do
+    local size = TabletSheets.size(600.0, 900.0, 320.0, 560.0)
+    expect({size.width, size.height}).toEqual({304.0, 544.0})
+    -- One that keeps its size is made smaller whole, not only narrower.
+    size = TabletSheets.size(608.0, 200.0, 320.0, 560.0, false)
+    expect({size.width, size.height}).toEqual({304.0, 100.0})
+    size = TabletSheets.size(200.0, 100.0, 320.0, 560.0, false)
+    expect({size.width, size.height}).toEqual({200.0, 100.0})
+  end
+
+  test "wider than the screen and with no app of its own is lower too" do
+    local session = Pad.session!
+    letter!.leaving = true
+    local d = dialog!
+    d.dialogOf = 0
+    d.said = "soffice\tsoffice"
+    d.width = 4000.0
+    d.height = 400.0
+    session.focus(d)
+    session.note("closed")
+    frames(30)
+    expect(d.viewW < 4000.0).toBeTrue()
+    expect(Math.abs(d.viewH - 400.0 * d.viewW / 4000.0) <= 1.0).toBeTrue()
+  end
+end

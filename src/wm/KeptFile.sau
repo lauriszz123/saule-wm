@@ -1,0 +1,32 @@
+-- A file the window manager keeps something in: written beside and renamed
+-- over, so that a power cut, or a disk with no room left, leaves the old
+-- one whole. A full disk is an answer here, not an error: it ended the
+-- window manager, and a Shut Down brought the desktop back instead.
+
+from log import Logger
+
+export class KeptFile
+  static local log: Logger = Logger("wm.files")
+
+  -- Whether `text` is what `path` holds now.
+  static fn write(path: string, text: string) -> boolean
+    return KeptFile.put(path .. ".part", path, text)
+  end
+
+  static fn put(part: string, path: string, text: string) -> boolean
+    local file = Io.open(part, IoMode.Write)
+    if file == nil then
+      KeptFile.log.warn("could not be written", {path: path})
+      return false
+    end
+    try
+      file!.write(text)
+      file!.close()
+      Os.rename(part, path)
+    catch e: Error
+      KeptFile.log.warn("could not be written", {path: path, reason: e.message})
+      return false
+    end
+    return true
+  end
+end

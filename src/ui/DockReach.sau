@@ -11,10 +11,11 @@
 
 import shine
 from uikit import *
-from wm import Program, Session, WindowSpring
+from wm import Program, Screens, Session, WindowSpring
 from AppIcon import AppIcon
 from Dock import Dock
 from DockApp import DockApp
+from DockFit import DockFit
 from DockLens import DockLens, DockPicture, DockRoom
 from DockReveal import DockReveal
 from FrameStep import FrameStep
@@ -64,13 +65,13 @@ export class DockReach extends View
   static fn busy(session: Session) -> boolean
     return session.locked or session.settingUp or session.confirming != "" or session.launching or session.appsOpen
       or session.missionControl or session.missionReveal > 0.0 or session.switching or session.shooting != ""
-      or session.dockDragging != "" or #session.carried > 0 or Mouse.isTouch()
+      or session.dockDragging != "" or session.drag.on() or Mouse.isTouch()
   end
 
   fn tick(el: Element, dt: float) -> nil
     local session = self.session
     local room = DockRoom.on
-    if room == nil or DockPicture.on == nil or Dock.sliding() or not DockLens.on(session) then
+    if room == nil or DockPicture.on == nil or Dock.sliding() or DockReveal.under or not DockLens.on(session) then
       DockReach.rest(el)
       return
     end
@@ -164,6 +165,10 @@ export class DockReach extends View
       top = Math.min(top, DockLens.icons - DockLens.size * DockLens.gain() - 2.0)
     end
     local over = x >= DockLens.left and x < DockLens.right and y >= top
+    -- Another display may be under it.
+    if Screens.several() and y >= DockLens.foot then
+      over = false
+    end
     if DockReach.busy(session) or (held and not DockReach.pressed) then
       over = false
     end
@@ -231,7 +236,7 @@ export class DockReach extends View
       local icon = AppIcon.element("dock:" .. String.lower(program.name))
       if icon != nil then
         local left = icon!.inWindow().dx
-        if x >= left - 4.0 and x < left + icon!.size.width + 4.0 then
+        if x >= left - DockFit.gap / 2.0 and x < left + icon!.size.width + DockFit.gap / 2.0 then
           return program, icon
         end
       end
@@ -339,7 +344,7 @@ export class DockReach extends View
       local corner = picture!.inWindow()
       local clipped = PaintClip.active
       local was = Graphics.getOpacity()
-      if Dock.autohide then
+      if Dock.autohide or DockReveal.at > 0.0 then
         Graphics.setOpacity(was * DockReveal.eased())
       end
       DockLens.drawing = true

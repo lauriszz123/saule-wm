@@ -103,16 +103,30 @@ export class WmOptions
   tapAndDrag: boolean = false
   trackpadInertia: boolean = true
 
+  -- And its gestures: three fingers across go between desktops, and up
+  -- open Mission Control.
+  trackpadDesktops: boolean = true
+  trackpadMission: boolean = true
+
   -- Whether the touchpad of a game controller moves the pointer, and how
   -- far for a finger's movement.
   controllerTouchpad: boolean = true
   controllerTouchpadSpeed: float = 1.0
 
   -- Left alone: after how many seconds without a key or the pointer the
-  -- screen dims, and after how many it locks (where there is a password
-  -- to unlock it with). 0 is never.
+  -- screen dims, and, a tablet's or a phone's, goes off and locks
+  -- (Auto-Lock). 0 is never.
   dimAfter: integer = 120
   lockAfter: integer = 300
+
+  -- A computer's: after how many the screen goes off and the computer
+  -- sleeps, on the battery and on the charger, 0 never; and how long
+  -- after that the password is asked for, 0 at once and -1 never.
+  screenOffBattery: integer = 300
+  screenOffPower: integer = 600
+  sleepBattery: integer = 600
+  sleepPower: integer = 1800
+  passwordAfter: integer = 0
 
   -- Dimmed: how much of its brightness the screen keeps, in hundredths,
   -- and whether what is on it is blurred a little as well.

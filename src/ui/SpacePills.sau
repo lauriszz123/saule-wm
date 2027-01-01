@@ -2,7 +2,8 @@
 -- on screen: as the screen slides from one workspace to another
 -- (`SpaceSlide`), the pill slides with it, wherever that has got to.
 --
--- `numbers` are the workspaces its children stand for, in order.
+-- `places` are the workspaces its children stand for, by where each is in
+-- the row.
 
 import shine
 from uikit import *
@@ -11,12 +12,15 @@ from Palette import Palette
 
 export class SpacePills extends SingleChildView
   session: Session
-  numbers: table<integer>
+  places: table<integer>
+  -- The display it is the bar of ("" the main one).
+  display: string
 
-  fn init(row: View, session: Session, numbers: table<integer>, key: string? = nil)
+  fn init(row: View, session: Session, places: table<integer>, display: string = "", key: string? = nil)
     self.super(row, key)
     self.session = session
-    self.numbers = numbers
+    self.places = places
+    self.display = display
   end
 
   fn ticks() -> boolean
@@ -24,7 +28,7 @@ export class SpacePills extends SingleChildView
   end
 
   fn tick(el: Element, dt: float) -> nil
-    local at = self.session.spaceAt
+    local at = self.session.spaceAtOf(self.display)
     if at != ((el.data.scratch.at as float?) ?? -1.0) then
       el.data.scratch.at = at
       el.markNeedsPaint()
@@ -38,24 +42,24 @@ export class SpacePills extends SingleChildView
     if row == nil then
       return 0.0, 0.0
     end
-    local at = self.session.spaceAt
+    local at = self.session.spaceAtOf(self.display)
     local fromAt = -1.0
     local fromX = 0.0
     local fromW = 0.0
-    for i = 1, Math.min(#self.numbers, row!.childCount()) do
+    for i = 1, Math.min(#self.places, row!.childCount()) do
       local each = row!.childAt(i)!
-      local number = self.numbers[i]! as float
+      local place = self.places[i]! as float
       local x = each.offset.dx
       local w = each.size.width
       if w > 0.0 then
-        if number >= at then
-          if number == at or fromAt < 0.0 then
+        if place >= at then
+          if place == at or fromAt < 0.0 then
             return x, w
           end
-          local part = (at - fromAt) / (number - fromAt)
+          local part = (at - fromAt) / (place - fromAt)
           return fromX + (x - fromX) * part, fromW + (w - fromW) * part
         end
-        fromAt = number
+        fromAt = place
         fromX = x
         fromW = w
       end

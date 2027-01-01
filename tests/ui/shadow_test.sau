@@ -1,0 +1,71 @@
+import shine
+from uikit import *
+from ui.Shadow import Shadow
+
+-- A window's shadow where the processor draws, at the scales a display can
+-- have: laid round the window in pieces, it is as the rings it is made of.
+
+class ShadowSheet extends View
+  static scale: float = 1.0
+  static pieces: boolean = false
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local k = ShadowSheet.scale
+    local alphas: table<float> = {0.5, 0.4, 0.3, 0.25, 0.2, 0.15, 0.1, 0.05}
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    Graphics.rectangle("fill", x, y, el.size.width, el.size.height)
+    Graphics.push("all")
+    Graphics.scale(k, k)
+    if ShadowSheet.pieces then
+      Shadow.inPieces(alphas, 10.0, 0.0, 20.0, 20.0, 100.0, 60.0, k)
+    else
+      Shadow.rings(alphas, 10.0, 0.0, 20.0, 20.0, 100.0, 60.0)
+    end
+    Graphics.pop()
+  end
+end
+
+describe "A window's shadow in pieces" do
+  -- The picture at `scale`, a row of numbers for every other pixel.
+  local look = fn(scale: float, pieces: boolean) -> table<integer>
+    ShadowSheet.scale = scale
+    ShadowSheet.pieces = pieces
+    local wide = Math.ceil(140.0 * scale)
+    local high = Math.ceil(100.0 * scale)
+    local t = Tester(ShadowSheet(), width: wide, height: high)
+    local path = Os.tmpname() .. ".png"
+    Graphics.captureScreenshot(path)
+    local image = Graphics.loadImage(path)!
+    Os.remove(path)
+    local out: table<integer> = {}
+    for j = 0, high - 1, 2 do
+      for i = 0, wide - 1, 2 do
+        local r, _g, _b = Tester.rgb(image.getPixel(i, j))
+        Table.insert(out, r)
+      end
+    end
+    t.close()
+    return out
+  end
+
+  test "is as its rings are, at every scale" do
+    for scale in {1.0, 1.25, 1.5, 1.75, 2.0} do
+      local rings = look(scale, false)
+      local pieces = look(scale, true)
+      expect(#pieces).toBe(#rings)
+        local off = 0
+      for i = 1, #rings do
+        local apart = Math.abs(rings[i]! - pieces[i]!)
+        -- More than a line falling half a pixel further makes.
+        if apart > 40 then
+          off += 1
+        end
+      end
+      expect(off).toBe(0)
+    end
+  end
+end

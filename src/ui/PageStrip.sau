@@ -1,7 +1,7 @@
 -- The home screen's pages in a strip, which a finger slides across.
 
 import shine
-from uikit import *
+from uikit import Constraints, Display, Durations, Element, Motion, MotionPrefs, Offset, Size, View
 
 -- The pages side by side, the one shown on the screen: following a
 -- finger across (`finger.dx`), and let go, gliding on to the page it

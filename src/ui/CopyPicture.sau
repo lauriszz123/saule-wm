@@ -1,0 +1,82 @@
+-- A picture in the clipboard history, as large as it fits in the room it
+-- is given and never larger than it is. It is read from its file when it
+-- is first drawn, and let go of with the view. A small one (a row's) is
+-- kept as a small picture, the large one let go at once: fifty screenshots
+-- are a lot of memory.
+
+import shine
+from uikit import *
+
+export class CopyPicture extends View
+  path: string
+  small: boolean
+
+  fn init(path: string, small: boolean = false, key: string? = nil)
+    self.super(key)
+    self.path = path
+    self.small = small
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  -- `image` drawn to fit a square `side` pixels wide.
+  static local fn shrunk(image: Image, side: integer) -> Canvas
+    local w = image.getWidth() as float
+    local h = image.getHeight() as float
+    local s = Math.min(1.0, (side as float) / Math.max(w, h))
+    local wide = Math.max(Math.floor(w * s), 1)
+    local high = Math.max(Math.floor(h * s), 1)
+    local canvas = Graphics.newCanvas(wide, high)
+    canvas.renderTo(fn()
+      Graphics.push()
+      Graphics.origin()
+      Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+      Graphics.draw(image, 0.0, 0.0, 0.0, s, s)
+      Graphics.pop()
+    end)
+    return canvas
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local bag = el.data.scratch
+    if bag.path != self.path then
+      bag.path = self.path
+      bag.image = nil
+      bag.canvas = nil
+      try
+        local image = Graphics.newImage(self.path)
+        if self.small then
+          bag.canvas = CopyPicture.shrunk(image, Math.floor(el.size.width * Display.scale()))
+        else
+          bag.image = image
+        end
+      catch e: Error
+        bag.image = nil
+      end
+    end
+    local image = bag.image as Image?
+    local canvas = bag.canvas as Canvas?
+    local w = 0.0
+    local h = 0.0
+    if image != nil then
+      w = image!.getWidth() as float
+      h = image!.getHeight() as float
+    elseif canvas != nil then
+      w = canvas!.getWidth() as float
+      h = canvas!.getHeight() as float
+    else
+      return
+    end
+    local s = Math.min(Math.min(el.size.width / w, el.size.height / h), 1.0 / Display.scale())
+    local dx = x + (el.size.width - w * s) / 2.0
+    local dy = y + (el.size.height - h * s) / 2.0
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    if image != nil then
+      Graphics.draw(image!, dx, dy, 0.0, s, s)
+    else
+      Graphics.draw(canvas!, dx, dy, 0.0, s, s)
+    end
+  end
+end

@@ -7,7 +7,7 @@
 -- pixels turn into weight. Positions are along the split, in the window
 -- manager's own coordinates, so the start and every move compare.
 
-from uikit import *
+from uikit import Constraints, Cursors, Element, PointerEvent, PointerKind, Size, View
 
 -- One step of dragging a gap: the handle's element, and the pointer's
 -- position along the split.

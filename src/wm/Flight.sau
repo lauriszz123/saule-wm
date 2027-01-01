@@ -17,6 +17,8 @@
 --
 -- What the recorder watches is in `Recorder` (it needs the drawing side);
 -- this keeps the lines and writes them.
+from KeptFile import KeptFile
+
 export class Flight
   -- The lines, a ring of `most`: `last` is the newest's place in it.
   static local kept: table<integer, string> = {}
@@ -69,14 +71,6 @@ export class Flight
       return
     end
     Flight.fresh = false
-    local path = Flight.path()
-    local part = path .. ".part"
-    local file = Io.open(part, IoMode.Write)
-    if file == nil then
-      return
-    end
-    file!.write(String.join("\n", Flight.lines()) .. "\n")
-    file!.close()
-    Os.rename(part, path)
+    KeptFile.write(Flight.path(), String.join("\n", Flight.lines()) .. "\n")
   end
 end

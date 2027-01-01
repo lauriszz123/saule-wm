@@ -3,7 +3,7 @@
 -- It fills the square it is given, in `color`.
 
 import shine
-from uikit import *
+from uikit import Color, Constraints, Element, Size, View
 
 export class SearchGlyph extends View
   color: Color

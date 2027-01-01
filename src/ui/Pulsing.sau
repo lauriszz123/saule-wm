@@ -4,7 +4,7 @@
 -- stronger as it is painted (`Motion`), and built for none of it. When
 -- it stops, `done` is told, for what shows it to be built again.
 
-from uikit import *
+from uikit import Action, BuildContext, Element, Motion, Repaint, View, claimed
 
 export class Pulsing extends View
   child: View

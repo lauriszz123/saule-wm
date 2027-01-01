@@ -1,0 +1,44 @@
+from wm import Machine
+
+-- What the session says for the whole computer (its name, the time zone):
+-- written in the session's own folder, the rest of `system` being root's,
+-- and read there before what the installer wrote.
+
+local data = ""
+
+fn put(name: string, value: string) -> nil
+  local file = Io.open(data .. "/system/" .. name, IoMode.Write)
+  file!.write(value)
+  file!.close()
+end
+
+describe "Machine's files" do
+  before do
+    data = Os.tmpname() .. "-machine"
+    Os.mkdir(data .. "/system", true)
+    Os.setenv("SAULE_DATA", data)
+  end
+
+  after do
+    Os.unsetenv("SAULE_DATA")
+    for name in {"/system/session/hostname", "/system/session", "/system/hostname", "/system", ""} do
+      Os.remove(data .. name)
+    end
+  end
+
+  test "are read where the installer wrote them, until the session says other" do
+    put("hostname", "from-the-installer\n")
+    expect(Machine.read("hostname")).toBe("from-the-installer")
+    Machine.write("hostname", "from-settings")
+    expect(Machine.read("hostname")).toBe("from-settings")
+  end
+
+  test "are written in the session's folder alone" do
+    put("hostname", "from-the-installer\n")
+    Machine.write("hostname", "from-settings")
+    local file = Io.open(data .. "/system/hostname", IoMode.Read)
+    expect(file!.read("l")).toBe("from-the-installer")
+    file!.close()
+    expect(Machine.folder()).toBe(data .. "/system/session")
+  end
+end

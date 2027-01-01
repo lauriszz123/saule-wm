@@ -1,6 +1,7 @@
 -- On a tablet, the on-screen keyboard over the window manager's own
 -- screens while a field of its own wants typing: a network's password in
--- Control Centre, the lock screen's password, the first start's name. An
+-- Control Centre, the first start's name. The lock screen's password has
+-- one on its own page (`TabletLock`). An
 -- app's text field has the keyboard under the app instead (`Desktop`),
 -- and the home screen's search its own.
 --
@@ -23,9 +24,9 @@ export class KeyboardLayer extends View
 
   -- Whether it is shown now.
   static fn wanted(session: Session) -> boolean
-    -- A tablet used with a mouse has it for its lock screen's password.
-    local tablet = session.tablet() or (session.tabletDevice() and session.locked)
-    if not tablet or session.searching or session.keyboardAway then
+    -- Locked, the lock screen has the keyboard for what a keyboard plugged
+    -- in types, with no field to show one for.
+    if not session.tablet() or session.locked or session.searching or session.keyboardAway then
       return false
     end
     return session.ownsKeyboard() and Keyboard.hasTextInput()

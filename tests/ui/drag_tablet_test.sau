@@ -1,0 +1,95 @@
+import shine
+from uikit import *
+from wm import Client, Launcher, Program, Session
+from ui.Dock import Dock
+from ui.AppIcon import AppIcon
+from ui.ShotCard import ShotCard
+from support.Tablet import Pad, app
+
+-- Files carried by a finger on a tablet: lifted by holding, called up the
+-- Dock with, on to another app.
+describe "Files dragged on a tablet" do
+  local folder = ""
+
+  before do
+    folder = Os.tmpname() .. "-apps"
+    Os.mkdir(folder)
+    for name in {"editor", "files", "settings", "web"} do
+      Io.open(folder .. "/" .. name, IoMode.Write)!.close()
+    end
+    Os.setenv("SAULE_APPS", folder)
+    Pad.fresh()
+    Pad.t!.useFinger()
+  end
+
+  after do
+    Headless.releaseMouse(1)
+    Pad.t!.pump(2)
+    Pad.done()
+    Os.unsetenv("SAULE_APPS")
+    for name in Os.list(folder) do
+      Os.remove(folder .. "/" .. name)
+    end
+    Os.remove(folder)
+  end
+
+  -- Files in front of Editor, a file lifted in it.
+  local lifted = fn() -> Session
+    local session = Pad.session!
+    app(session, 7, "Editor")
+    Launcher.heard("editor-test", Program("/bin/apps/editor"), 70, "running", "")
+    local files = app(session, 8, "Documents")
+    session.focus(files)
+    session.home = false
+    Pad.t!.pump(10)
+    Headless.moveMouse(300.0, 500.0)
+    Pad.t!.pump(1)
+    Headless.pressMouse(1)
+    Pad.t!.pump(1)
+    session.drag.start(80, {"/home/a/notes.txt"}, "notes.txt")
+    Pad.t!.pump(1)
+    return session
+  end
+
+  -- The finger at (`x`, `y`), in points, for `seconds`.
+  local hold = fn(x: float, y: float, seconds: float)
+    Headless.moveMouse(x, y)
+    for i = 1, Math.ceil(seconds * 20.0) do
+      Fake.advance(0.05)
+      Pad.t!.pump(1)
+    end
+  end
+
+  test "held at the foot of the screen, the Dock comes up, and held on an app there it comes to the front" do
+    local session = lifted()
+    session.showDock(false)
+    expect(session.dockWanted()).toBe(false)
+    hold(266.0, 846.0, 0.6)
+    expect(session.dockWanted()).toBe(true)
+    Pad.t!.wait(0.8)
+    local place = AppIcon.at("dock:editor")!
+    hold(place[1]! + place[3]! / 2.0, place[2]! + place[3]! / 2.0, 1.2)
+    expect(session.focused!.id).toBe(7)
+    expect(session.drag.held()).toBe(true)
+    -- Let go, the Dock that came up for them goes again.
+    Headless.releaseMouse(1)
+    hold(place[1]!, 300.0, 1.5)
+    expect(session.drag.on()).toBe(false)
+    expect(session.dockWanted()).toBe(false)
+  end
+
+  test "the picture just taken is lifted by holding it" do
+    local session = Pad.session!
+    session.home = false
+    session.focus(app(session, 7, "Editor"))
+    session.lastShot = "/home/a/Pictures/Screenshot 1.png"
+    session.lastShotAt = Os.clock()
+    session.note("shot")
+    hold(200.0, 200.0, 1.0)
+    local cx, cy, cw, ch = ShotCard.place(533.0, 853.0)
+    hold(cx + cw / 2.0, cy + ch / 2.0, 0.05)
+    Headless.pressMouse(1)
+    hold(cx + cw / 2.0, cy + ch / 2.0, 0.8)
+    expect(session.drag.paths).toEqual({"/home/a/Pictures/Screenshot 1.png"})
+  end
+end

@@ -19,6 +19,7 @@ from SystemMenuItem import MenuDrag
 from AppIcon import AppIcon
 from Glide import Glide
 from RemoveCross import RemoveCross
+from DockFit import DockFit
 from DockKeys import DockKeys
 from DockDots import DockDots
 from DockJump import DockJump
@@ -101,7 +102,7 @@ export class DockApp extends View
     -- Kept as a picture: jiggling, it is the picture turned each frame.
     local kept: View = VStack(alignment: StackAlignment.Center, spacing: 3.0) do
       DockFace(face)
-      DockApp.dots(open)
+      DockApp.dots(open, self.size)
     end
     if session.tablet() then
       kept = kept.lazy(bleed: 8.0)
@@ -159,7 +160,7 @@ export class DockApp extends View
     -- On its way from the place it had.
     if self.place > 0 then
       local a, _ = Glide.at(self.glides, 0, self.place as float, 0.0, true)
-      x += (a - (self.place as float)) * (self.size + 8.0)
+      x += (a - (self.place as float)) * (self.size + DockFit.gap)
     end
     -- Raised under the pointer.
     local over = el.data.scratch.risen as AnimationController?
@@ -198,10 +199,11 @@ export class DockApp extends View
     Graphics.pop()
   end
 
-  -- A dot for each of `windows`, side by side (`DockDots`).
-  static fn dots(windows: integer) -> View
+  -- A dot for each of `windows`, side by side (`DockDots`), under an icon
+  -- `size` large and no wider.
+  static fn dots(windows: integer, size: float) -> View
     return DockDots(windows).frame(
-      width: (DockDots.most as float) * DockDots.apart,
+      width: Math.min((DockDots.most as float) * DockDots.apart, size),
       height: DockDots.size
     )
   end
@@ -261,7 +263,7 @@ export class DockApp extends View
     local sliding = self.place > 0 and Glide.moving(key)
     if sliding or ((scratch.sliding as boolean?) ?? false) then
       scratch.sliding = sliding
-      local slot = self.size + 8.0
+      local slot = self.size + DockFit.gap
       local began = (Glide.startedAt(key, self.place as float) - (self.place as float)) * slot
       if sliding then
         scratch.slidFrom = began
@@ -392,7 +394,7 @@ export class DockApp extends View
         session.dragInDock(name, lifted)
         -- Along the Dock a slot at a time: an icon and the room after it.
         if not lifted then
-          local slot = el.size.width + 8.0
+          local slot = el.size.width + DockFit.gap
           -- The Dock runs from the right where the language is written
           -- right to left: dragged left is further along.
           local along = dx

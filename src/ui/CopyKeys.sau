@@ -1,0 +1,219 @@
+-- The clipboard history on a tablet and a phone: in the on-screen
+-- keyboard's place, on its glass and as tall, opened by the keyboard's
+-- clipboard key. There is no Command to press there, and a panel over the
+-- screen would cover the field it is for.
+--
+--   ╭──────────────────────────────────────────╮
+--   │ (ABC)          Clipboard          (Clear) │
+--   │ ╭──────────────────╮ ╭──────────────────╮ │
+--   │ │ Milk, bread and…  ×│ │ Dear all, we me… ×│ │
+--   │ ╰──────────────────╯ ╰──────────────────╯ │
+--
+-- A tap on one pastes it and brings the keys back; its cross takes it out
+-- of the history.
+
+import shine
+from uikit import *
+from wm import AppKeys, Copied, Machine, OnScreen, Session, TouchInput
+from "wmapi" import TouchKey, TouchPage, TouchRow
+from Palette import Palette
+from ClipboardPanel import ClipboardPanel
+
+-- What the keyboard's glass has on it: the keys, or the history.
+export class KeyboardFace extends View
+  session: Session
+  keys: fn() -> View
+  onType: ValueChanged<string>
+
+  fn init(session: Session, keys: fn() -> View, onType: ValueChanged<string>, key: string? = nil)
+    self.super(key)
+    self.session = session
+    self.keys = keys
+    self.onType = onType
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag = el.data.scratch
+    if CopyKeys.stamp(self.session) != ((bag.stamp as string?) ?? "") then
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    context.data().scratch.stamp = CopyKeys.stamp(self.session)
+    if OnScreen.copies and not self.session.locked then
+      return CopyKeys(self.session, self.onType, key: "copies")
+    end
+    local keys = self.keys
+    return keys()
+  end
+end
+
+export class CopyKeys extends View
+  session: Session
+  -- Types into the search, or a field of the window manager's own.
+  onType: ValueChanged<string>
+
+  -- The keys `page` has on the lock screen: without the one for the
+  -- history, whose room the widest key beside it takes (the space bar).
+  static fn without(page: TouchPage) -> TouchPage
+    local out = TouchPage(page.name)
+    out.keys = page.keys
+    for row in page.rows do
+      local keys: table<TouchKey> = {}
+      local room = 0.0
+      local widest = 1
+      for key in row.keys do
+        if key.kind() == "clipboard" then
+          room += key.width
+        else
+          Table.insert(keys, key)
+          if key.width > keys[widest]!.width then
+            widest = #keys
+          end
+        end
+      end
+      if room > 0.0 and #keys > 0 then
+        keys[widest] = keys[widest]!.copy()
+        keys[widest]!.width += room
+      end
+      Table.insert(out.rows, TouchRow(keys))
+    end
+    return out
+  end
+
+  -- A finger's room, and a card's width at the least.
+  static touch: float = 44.0
+  static card: float = 58.0
+  static least: float = 144.0
+  static most: integer = 4
+  static gap: float = 8.0
+
+  fn init(session: Session, onType: ValueChanged<string>, key: string? = nil)
+    self.super(key)
+    self.session = session
+    self.onType = onType
+  end
+
+  -- What is shown now: built again as it changes.
+  static fn stamp(session: Session) -> string
+    if not OnScreen.copies or session.locked then
+      return "keys"
+    end
+    return "copies ${session.copies.round}"
+  end
+
+  -- `item` typed or pasted where the keyboard types.
+  static fn paste(session: Session, item: Copied, onType: ValueChanged<string>) -> nil
+    OnScreen.copies = false
+    if session.searching or session.ownsKeyboard() then
+      if item.kind != "picture" then
+        onType(String.replace(item.words, "\n", " "))
+      end
+      return
+    end
+    session.copies.choose(item, Machine.now())
+    local client = TouchInput.touchClient(session)
+    if client != nil then
+      AppKeys.send(client!.id, AppKeys.withCommand("v"))
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local items = session.copies.items
+    local onType = self.onType
+    local top: table<View> = {
+      CopyKeys.button("ABC", fn()
+        OnScreen.copies = false
+        context.markNeedsBuild()
+      end),
+      Text("Clipboard").font(TextRole.Headline.size()).foregroundStyle(Palette.text).centered().expanded(),
+    }
+    if #items > 0 then
+      Table.insert(top, CopyKeys.button("Clear", fn()
+        session.copies.clear()
+      end))
+    else
+      Table.insert(top, Spacer().frame(width: 72.0))
+    end
+    local bar = HStack(alignment: StackAlignment.Center, children: top).frame(height: CopyKeys.touch)
+    local shown: View = Text("Copied text, pictures and files appear here.")
+      .font(TextRole.Body.size()).foregroundStyle(Palette.dimText).centered()
+    if #items > 0 then
+      -- The keyboard is as wide as the screen.
+      local wide: integer, _ = Window.getSize()
+      shown = CopyKeys.cards(session, items, (wide as float) / Display.scale() - 12.0, onType)
+    end
+    return VStack(alignment: StackAlignment.Fill, children: {bar, shown.expanded()})
+      .padding(insets: EdgeInsets.symmetric(horizontal: 6.0))
+  end
+
+  -- The cards, as many to a row as the width has room for.
+  static fn cards(session: Session, items: table<Copied>, width: float, onType: ValueChanged<string>) -> View
+    local gap = CopyKeys.gap
+    local columns = Math.clamp(Math.floor((width + gap) / (CopyKeys.least + gap)), 1, CopyKeys.most)
+    local wide = (width - gap * ((columns - 1) as float)) / (columns as float)
+    local count = #items
+    local rows = Math.ceil((count as float) / (columns as float))
+    return LazyList(
+      count: rows,
+      extent: CopyKeys.card,
+      spacing: gap,
+      padding: EdgeInsets.only(bottom: gap),
+      showBar: false,
+      builder: fn(row: integer) -> View
+        local cells: table<View> = {}
+        for i = (row - 1) * columns + 1, Math.min(row * columns, #items) do
+          Table.insert(cells, CopyKeys.one(session, items[i], onType).frame(width: wide))
+        end
+        return HStack(alignment: StackAlignment.Fill, spacing: gap, children: cells)
+      end
+    )
+  end
+
+  static fn one(session: Session, item: Copied, onType: ValueChanged<string>) -> View
+    local title = item.title()
+    local face: table<View> = {}
+    if item.kind != "text" then
+      Table.insert(face, ClipboardPanel.sign(item, 30.0))
+    end
+    Table.insert(face, Text(title).font(14.0).foregroundStyle(Palette.text).lineLimit(2).expanded())
+    local words = HStack(alignment: StackAlignment.Center, spacing: 8.0, children: face)
+      .padding(insets: EdgeInsets.only(left: 12.0))
+    local paste = Pressable(words, onTap: fn()
+      CopyKeys.paste(session, item, onType)
+    end).accessibility(role: AccessRole.Button, label: title)
+    local cross = Pressable(CloseMark().frame(width: CopyKeys.touch, height: CopyKeys.card), onTap: fn()
+      session.copies.remove(item.id)
+    end).accessibility(role: AccessRole.Button, label: "Remove " .. title)
+    return HStack(alignment: StackAlignment.Fill, children: {paste.expanded(), cross}).background(Palette.keyLetter, 8.0)
+  end
+
+  static fn button(said: string, onTap: Action) -> View
+    local label = Text(said).font(TextRole.Callout.size()).foregroundStyle(Palette.text).centered()
+    local shown = label.frame(width: 72.0, height: 34.0).background(Palette.keyOther, 8.0)
+    return Pressable(shown.padding(insets: EdgeInsets.symmetric(vertical: 5.0)), onTap: onTap)
+      .accessibility(role: AccessRole.Button, label: said)
+  end
+end
+
+-- A small cross, in the middle of what it is given.
+class CloseMark extends View
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local cx = x + el.size.width / 2.0
+    local cy = y + el.size.height / 2.0
+    Palette.dimText.apply()
+    Graphics.setLineWidth(1.6)
+    Graphics.line(cx - 4.5, cy - 4.5, cx + 4.5, cy + 4.5)
+    Graphics.line(cx - 4.5, cy + 4.5, cx + 4.5, cy - 4.5)
+  end
+end

@@ -1,0 +1,64 @@
+-- Which files the apps have open, as they say (`WmSettings.holdFiles`),
+-- so that one moved in Files while it is open in Editor is followed there:
+-- its app is told where it is, and saves to it there. An app is told of
+-- its own files only.
+
+from "wmapi" import WmAppEvents
+
+export class OpenFiles
+  -- By process.
+  local held: table<integer, table<string>> = {}
+
+  -- The most one app's are kept of.
+  static most: integer = 500
+
+  fn init()
+  end
+
+  fn hold(pid: integer, paths: table<string>) -> nil
+    local kept: table<string> = {}
+    for path in paths do
+      if #kept < OpenFiles.most then
+        Table.insert(kept, path)
+      end
+    end
+    self.held[pid] = kept
+  end
+
+  -- The app `pid` is another one now.
+  fn forget(pid: integer) -> nil
+    Table.removeKey(self.held, pid)
+  end
+
+  -- Files were moved, `moves` where each was and is, one after the other,
+  -- in the order it was done: each app that has one open told by `tell`.
+  fn moved(moves: table<string>, tell: fn(integer, fn(WmAppEvents) -> nil) -> nil) -> nil
+    for i = 1, #moves - 1, 2 do
+      local was = moves[i]
+      local now = moves[i + 1]
+      for pid, paths in self.held do
+        for k = 1, #paths do
+          local path = paths[k]
+          local to = OpenFiles.after(path, was, now)
+          if to != path then
+            paths[k] = to
+            tell(pid, fn(events: WmAppEvents)
+              events.fileMoved(path, to)
+            end)
+          end
+        end
+      end
+    end
+  end
+
+  -- Where `path` is once `was` is at `now`: itself, or something in it.
+  static fn after(path: string, was: string, now: string) -> string
+    if path == was then
+      return now
+    end
+    if was != "" and String.starts(path, was .. "/") then
+      return now .. String.sub(path, String.len(was) + 1)
+    end
+    return path
+  end
+end

@@ -1,0 +1,71 @@
+import shine
+from uikit import *
+from ui.HomeLine import HomeLine
+from ui.Palette import Palette
+
+-- What the home bar's line is over, as its picture would be drawn.
+class Sheet extends View
+  static white: float = 1.0
+  static split: boolean = false
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local c = Sheet.white
+    Graphics.setColor(c, c, c, 1.0)
+    Graphics.rectangle("fill", x, y, el.size.width, el.size.height)
+    if Sheet.split then
+      Graphics.setColor(1.0 - c, 1.0 - c, 1.0 - c, 1.0)
+      Graphics.rectangle("fill", x, y, el.size.width, el.size.height / 2.0)
+    end
+  end
+end
+
+describe "The home bar's line" do
+  -- How bright the line's place is in a picture 400 by 200, all `white`
+  -- (0 to 1), or its upper half the other way round.
+  local under = fn(white: float, split: boolean) -> float
+    Sheet.white = white
+    Sheet.split = split
+    local t = Tester(Sheet(), width: 400, height: 200)
+    local path = Os.tmpname() .. ".png"
+    Graphics.captureScreenshot(path)
+    local image = Graphics.loadImage(path)!
+    Os.remove(path)
+    local found = HomeLine.foot(image, 1.0, 0.5)
+    t.close()
+    return found
+  end
+
+  test "is over something bright on a white app and over something dark on a black one" do
+    expect(under(1.0, false) > HomeLine.bright).toBeTrue()
+    expect(under(0.0, false) > HomeLine.bright).toBeFalse()
+  end
+
+  test "goes by the app's foot, where it is, not by the rest" do
+    expect(under(1.0, true) > HomeLine.bright).toBeTrue()
+    expect(under(0.0, true) > HomeLine.bright).toBeFalse()
+  end
+
+  -- Drawn over white and over black, in either look: far enough from what
+  -- is round it to be seen.
+  test "is seen over white and black" do
+    for white in {0.0, 1.0} do
+      Sheet.white = white
+      Sheet.split = false
+      local t = Tester(ZStack(children: {Sheet(), HomeLine().centered()}), width: 400, height: 200)
+      local chip = HomeLine.ready()
+      local r, _g, _b = Tester.rgb(t.pixel(200.0, 100.0))
+      local off = Math.abs((r as float) / 255.0 - white)
+      t.close()
+      -- Where the processor draws it goes by the app's picture, and there
+      -- is no app here.
+      if not chip then
+        continue
+      end
+      expect(off > 0.45).toBeTrue()
+    end
+  end
+end

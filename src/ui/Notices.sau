@@ -128,7 +128,10 @@ export class Notices extends View
     -- Clicked: an app's question tells the app, which comes forward;
     -- news only goes.
     local away = fn()
-      if notice.pid != 0 then
+      if notice.file != "" then
+        session.openFilm(notice.file)
+        session.dismiss(notice)
+      elseif notice.pid != 0 then
         session.answer(notice, "", "")
       else
         session.dismiss(notice)

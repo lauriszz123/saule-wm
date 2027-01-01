@@ -1,0 +1,30 @@
+from uikit import *
+from wm import Machine, Setup
+
+-- The first start asks nothing that the installer has asked.
+describe "The first-start setup" do
+  test "passes over the time zone chosen in the installer" do
+    local data = Os.tmpname()
+    Os.remove(data)
+    Os.mkdir(data .. "/system", true)
+    Os.setenv("SAULE_DATA", data)
+    local setup = Setup()
+    expect(setup.placed).toBe(false)
+    expect(#setup.shown()).toBe(5)
+
+    local file = Io.open(data .. "/system/timezone", IoMode.Write)!
+    file.write("Europe/Vilnius\n")
+    file.close()
+    setup = Setup()
+    setup.name = "netbook"
+    expect(setup.zone).toBe("Europe/Vilnius")
+    setup.next()
+    expect(setup.page).toBe(Setup.naming)
+    setup.next()
+    expect(setup.page).toBe(Setup.look)
+    setup.back()
+    expect(setup.page).toBe(Setup.naming)
+    expect(#setup.shown()).toBe(4)
+    Os.unsetenv("SAULE_DATA")
+  end
+end

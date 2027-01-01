@@ -1,0 +1,157 @@
+import shine
+from uikit import *
+from wm import OnScreen, Session, System
+from support.Tablet import Pad
+from ui.ClientWindow import ClientWindow
+from ui.Desktop import Desktop
+
+-- A tablet's lock screen with a keyboard plugged in: as an iPad's, a key
+-- lifts it, and what is typed is the passcode's.
+
+fn locked(password: string) -> Session
+  if password == "" then
+    Os.unsetenv("SAULE_WM_PASSWORD")
+  else
+    Os.setenv("SAULE_WM_PASSWORD", password)
+  end
+  Pad.fresh()
+  local session = Pad.session!
+  session.settingUp = false
+  session.locked = false
+  session.signedIn = true
+  Pad.t!.pump(2)
+  session.lock()
+  Pad.t!.wait(1.0)
+  return session
+end
+
+fn quickly(text: string) -> nil
+  for i = 1, String.len(text) do
+    local letter = String.sub(text, i, i)
+    Keyboard.pressKey(letter, {})
+    Keyboard.typeText(letter)
+  end
+end
+
+describe "A tablet's lock screen and a keyboard" do
+  after do
+    Os.unsetenv("SAULE_WM_PASSWORD")
+    Pad.done()
+  end
+
+  test "without a passcode any key opens it" do
+    local session = locked("")
+    Keyboard.pressKey("space", {})
+    Pad.t!.wait(1.5)
+    expect(session.locked).toBeFalse()
+  end
+
+  test "digits typed are the passcode's, from the first" do
+    local session = locked("1234")
+    quickly("12")
+    Pad.t!.pump(1)
+    quickly("34")
+    Pad.t!.wait(1.0)
+    expect(session.password).toBe("1234")
+    expect(session.lockLetters).toBeFalse()
+    expect(session.lockPage).toBe("passcode")
+    Keyboard.pressKey("return", {})
+    Pad.t!.wait(0.5)
+    expect(session.locked).toBeFalse()
+  end
+
+  test "letters bring the field, none of them lost" do
+    local session = locked("secret")
+    quickly("se")
+    Pad.t!.pump(1)
+    quickly("cr")
+    Pad.t!.wait(1.0)
+    expect(session.lockLetters).toBeTrue()
+    expect(session.lockPage).toBe("passcode")
+    quickly("et")
+    Pad.t!.pump(1)
+    expect(session.password).toBe("secret")
+    Keyboard.pressKey("return", {})
+    Pad.t!.wait(0.5)
+    expect(session.locked).toBeFalse()
+  end
+
+  test "Letters brings the letters, whatever the keyboard was last left on" do
+    local session = locked("secret")
+    OnScreen.load()
+    OnScreen.apps["Saule"] = "Numbers"
+    session.letGoLock(true)
+    Pad.t!.wait(1.0)
+    Pad.t!.tap("Letters")
+    Pad.t!.wait(0.5)
+    expect(session.lockLetters).toBeTrue()
+    expect(OnScreen.shown!.name).toBe(OnScreen.settings.typing)
+  end
+
+  test "the right passcode fades away over what it opened" do
+    local session = locked("1234")
+    session.letGoLock(true)
+    Pad.t!.wait(1.0)
+    quickly("1234")
+    Pad.t!.pump(2)
+    Keyboard.pressKey("return", {})
+    local tries = 0
+    while session.locked and tries < 200 do
+      Pad.t!.pump(1)
+      tries += 1
+    end
+    expect(session.locked).toBeFalse()
+    expect(session.lockAway > 0.5).toBeTrue()
+    expect(session.lockTyped).toBe(4)
+    -- It takes neither a tap nor a letter as it goes.
+    session.typeDigit("5")
+    expect(session.password).toBe("")
+    local last = session.lockAway
+    local frames = 0
+    while session.lockAway > 0.0 and frames < 120 do
+      Pad.t!.pump(1)
+      expect(session.lockAway <= last).toBeTrue()
+      expect(last - session.lockAway < 0.35).toBeTrue()
+      last = session.lockAway
+      frames += 1
+    end
+    expect(frames > 5 and frames < 120).toBeTrue()
+    -- Locked again as it goes, nothing is left of it.
+    session.lockAway = 0.5
+    session.lock()
+    expect(session.lockAway).toBe(0.0)
+  end
+
+  test "Escape goes back to the time" do
+    local session = locked("1234")
+    quickly("12")
+    Pad.t!.wait(1.0)
+    Keyboard.pressKey("escape", {})
+    Pad.t!.wait(1.0)
+    expect(session.password).toBe("")
+    expect(session.lockPage).toBe("cover")
+    expect(session.locked).toBeTrue()
+  end
+
+  test "the key that wakes it is no letter of the passcode" do
+    local session = locked("1234")
+    session.pressPower()
+    Pad.t!.wait(1.0)
+    quickly("1")
+    Pad.t!.wait(0.5)
+    expect(session.screenOff).toBeFalse()
+    expect(session.password).toBe("")
+    expect(session.lockPage).toBe("cover")
+  end
+
+  test "no shortcut works, and no keyboard comes over the time" do
+    local session = locked("1234")
+    for key in {"search", "swipeup", "controllerhome", "tab", "h"} do
+      expect(Desktop.shortcut(session, KeyEvent(KeyEventKind.Down, key: key, meta: true))).toBeTrue()
+      Pad.t!.pump(2)
+    end
+    expect(session.searching).toBeFalse()
+    expect(session.switcherOpen).toBeFalse()
+    expect(session.locked).toBeTrue()
+  end
+end

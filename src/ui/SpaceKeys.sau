@@ -1,0 +1,72 @@
+-- The keys that go to the desktop before and after (`Keymap.nextDesktop`
+-- and `previousDesktop`): pressed again before the screen has got there it
+-- goes on to the one after; held, it goes on from one to the next, as on a
+-- Mac. No window goes along.
+--
+-- On a tablet, which has no desktops, they go between apps, as an iPad's
+-- Globe and an arrow do.
+
+import shine
+from uikit import *
+from wm import Keymap, Pointer, Session
+from Keys import Keys
+
+export class SpaceKeys
+  -- The key held, what it does, and when it does it next.
+  static local held: string = ""
+  static local step: integer = 0
+  static local next: float = 0.0
+
+  -- From one desktop to the next while the key is held, in seconds: time
+  -- to see which it is.
+  static every: float = 0.35
+
+  -- Whether a key is down now: a test says so itself.
+  static down: fn(string) -> boolean = fn(key: string) -> boolean
+    return Keyboard.isDown(key)
+  end
+
+  -- `e` done; false where it is none of them.
+  static fn key(session: Session, e: KeyEvent) -> boolean
+    if Keys.pressed(e, Keymap.previousDesktop) then
+      return SpaceKeys.press(session, e.key, -1)
+    elseif Keys.pressed(e, Keymap.nextDesktop) then
+      return SpaceKeys.press(session, e.key, 1)
+    end
+    return false
+  end
+
+  static local fn press(session: Session, key: string, step: integer) -> boolean
+    SpaceKeys.held = key
+    SpaceKeys.step = step
+    SpaceKeys.next = Os.clock() + Math.max(Pointer.repeatDelay, SpaceKeys.every)
+    SpaceKeys.go(session)
+    return true
+  end
+
+  static local fn go(session: Session) -> nil
+    if session.tablet() then
+      if session.fullscreenClient() != nil then
+        session.letGoSlide(-SpaceKeys.step)
+      end
+      return
+    end
+    session.showBeside(SpaceKeys.step)
+  end
+
+  -- Each frame: on again while the key is down.
+  static fn due(session: Session) -> nil
+    if SpaceKeys.held == "" then
+      return
+    end
+    if not SpaceKeys.down(SpaceKeys.held) or session.locked then
+      SpaceKeys.held = ""
+      return
+    end
+    local now = Os.clock()
+    if now >= SpaceKeys.next then
+      SpaceKeys.next = now + SpaceKeys.every
+      SpaceKeys.go(session)
+    end
+  end
+end

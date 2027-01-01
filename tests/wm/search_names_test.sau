@@ -1,0 +1,37 @@
+from wm import Program, Search
+
+-- The Linux apps a search lists, beside the system's own.
+
+describe "Searching for a Linux app" do
+  before do
+    Search.linuxList = Os.tmpname()
+    local file = Io.open(Search.linuxList, IoMode.Write)!
+    file.write("org.gnome.Calculator.desktop\tCalculator\t\t\ngimp.desktop\tGIMP\t\t\n")
+    file.close()
+    Program.own = {"calculator": true}
+  end
+
+  after do
+    Os.remove(Search.linuxList)
+    Search.linuxList = "/tmp/saule-linux-apps"
+    Program.own = {}
+  end
+
+  test "called as one of the system's own, it is found beside that" do
+    local hits = Search.hits({Program("/bin/calculator")}, "calc")
+    expect(hits[1]!.title).toBe("Calculator")
+    expect(hits[2]!.title).toBe("Calculator (Linux)")
+    expect(hits[2]!.value).toBe("org.gnome.Calculator.desktop")
+  end
+
+  test "it is listed once where it is among the programs already" do
+    local programs = {Program.linux("gimp.desktop", "GIMP")}
+    local found = 0
+    for hit in Search.hits(programs, "gimp") do
+      if hit.title == "GIMP" then
+        found += 1
+      end
+    end
+    expect(found).toBe(1)
+  end
+end

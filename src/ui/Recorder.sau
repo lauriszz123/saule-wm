@@ -14,7 +14,7 @@
 -- Gestures say what they made of a touch themselves (`Flight.note`
 -- "gesture", in `HomeBar` and `AppSwitcher`). Keys are not watched.
 import shine
-from uikit import *
+from uikit import AppLoop, BuildOwner, FrameTimes, show
 from wm import Flight, Rotation, Session
 
 export class Recorder

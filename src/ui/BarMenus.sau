@@ -5,6 +5,7 @@
 
 from uikit import *
 from wm import Session
+from BarHere import BarHere
 from Palette import Palette
 from SystemMenuItem import MenuDrag
 from MenuKeys import MenuPlace
@@ -19,7 +20,7 @@ export class BarMenus extends View
 
   fn body(context: BuildContext) -> View
     local session = self.session
-    local client = session.focused
+    local client = session.inUse()
     if client == nil then
       return Spacer().frame(width: 0.0)
     end
@@ -49,7 +50,8 @@ class BarMenuTitle extends View
     local session = self.session
     local index = self.index
     local fill: Color? = nil
-    if session.appMenuOpen and session.appMenuIndex == index then
+    local here = BarHere.active(context.element())
+    if here and session.appMenuOpen and session.appMenuIndex == index then
       fill = Palette.workspace
     end
     local shown = Text(self.title).font(TextRole.Body.size()).foregroundStyle(Palette.text).lineLimit(1)
@@ -60,7 +62,7 @@ class BarMenuTitle extends View
       session.openAppMenu(index)
     end
     local over = fn(on: boolean)
-      if on then
+      if on and here then
         session.slideAppMenu(index, absoluteOf(context.element()).dx)
       end
     end

@@ -27,4 +27,11 @@ describe "The command-line tools" do
     System.takeTools(state("done"))
     expect(System.takeToolsNews()).toEqual({"done"})
   end
+
+  test "Web's engine alone is no news of the tools" do
+    System.takeToolsNews()
+    System.takeTools(state("installing") .. "for\tweb\n")
+    System.takeTools(state("done") .. "for\tweb\n")
+    expect(System.takeToolsNews()).toEqual({})
+  end
 end

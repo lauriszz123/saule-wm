@@ -7,7 +7,7 @@
 
 import shine
 from uikit import *
-from wm import Client, Session
+from wm import Client, Screens, Session
 from Palette import Palette
 
 export class ShotOverlay extends View
@@ -31,7 +31,9 @@ export class ShotOverlay extends View
   -- The window under (`x`, `y`) on the workspace shown, the front one
   -- first: where it was last drawn, whole.
   static fn windowAt(session: Session, x: float, y: float) -> Client?
-    local workspace = session.workspace()
+    -- Of the display it is on.
+    local number = session.shownOn(Screens.at(x, y))
+    local workspace = session.workspaceOf(number) ?? session.workspace()
     for i = #workspace.floating, 1, -1 do
       local client = workspace.floating[i]!
       if ShotOverlay.inside(client, x, y) then
@@ -39,7 +41,7 @@ export class ShotOverlay extends View
       end
     end
     for client in session.clients do
-      if client.workspace == session.current and not client.floating and not client.minimised and ShotOverlay.inside(client, x, y) then
+      if client.workspace == number and not client.floating and not client.minimised and ShotOverlay.inside(client, x, y) then
         return client
       end
     end
@@ -141,7 +143,7 @@ export class ShotOverlay extends View
           local client = ShotOverlay.windowAt(session, event.x, event.y)
           if client != nil then
             local c = client!
-            session.queueShot(c.drawnX, c.drawnY, c.drawnW, c.drawnH)
+            session.queueShot(c.drawnX, c.drawnY, c.drawnW, c.drawnH, c.id)
           end
           return true
         end

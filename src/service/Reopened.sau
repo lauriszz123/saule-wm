@@ -1,0 +1,136 @@
+-- The windows open, kept in a file so that they are opened again at the
+-- next login (`Reopen`): `~/.config/saule/windows`.
+--
+-- Written as the session ends, and while it runs when what is open has
+-- changed, no more often than every `every` seconds: after a power cut or
+-- a crash the windows come back as they were then. With the box in the
+-- question cleared, nothing is looked at or written while it runs.
+--
+-- As windows are opened again the file says so (`trying`), until all of
+-- them are here, or for `proven` seconds: one may be long in coming, as
+-- where its app asks something first. A window manager that finds it saying so twice did not
+-- live through them: they are left, rather than ending it each time.
+
+from log import Logger
+from wm import Session
+from Storage import Storage
+
+export class Reopened
+  static local log: Logger = Logger("wm.reopened")
+
+  static every: float = 10.0
+  static proven: float = 15.0
+  static local lookedAt: float = 0.0
+  -- What the file has.
+  static local text: string = ""
+
+  static fn path() -> string
+    return Storage.settingsFolder() .. "/windows"
+  end
+
+  static fn start(session: Session) -> nil
+    Reopened.text = Reopened.read()
+    local tried = Reopened.tries(Reopened.text)
+    session.reopen.take(Reopened.text)
+    if tried >= 2 then
+      Reopened.log.warn("windows not opened again: the last two starts ended while they were")
+      session.reopen.windows = {}
+    end
+    Reopened.lookedAt = Os.clock()
+    local marked = -1.0
+    Table.insert(session.chores, fn()
+      if marked > 0.0 and Os.clock() - marked > Reopened.proven then
+        marked = 0.0
+        if session.reopen.busy() then
+          Reopened.save(Reopened.untried(Reopened.text))
+        end
+      end
+      if session.reopen.busy() and marked < 0.0 then
+        marked = Os.clock()
+        Reopened.save("trying\t" .. tostring(tried + 1) .. "\n" .. Reopened.untried(Reopened.text))
+      end
+      Reopened.frame(session)
+    end)
+    Session.keepWindows = fn()
+      Reopened.ending(session)
+    end
+  end
+
+  -- Each frame: what is open written down, where it has changed since.
+  static fn frame(session: Session) -> nil
+    local now = Os.clock()
+    if now - Reopened.lookedAt < Reopened.every then
+      return
+    end
+    Reopened.lookedAt = now
+    if session.reopen.wanted and session.keepsWindows() then
+      Reopened.save(session.windowsSaid())
+    end
+  end
+
+  -- The session ends: what is open, and what the box says. While the last
+  -- windows are still coming, or before anybody was let in, those that
+  -- were kept stay.
+  static fn ending(session: Session) -> nil
+    if session.keepsWindows() then
+      Reopened.save(session.windowsSaid())
+      return
+    end
+    local lines: table<string> = {}
+    for line in String.split(Reopened.untried(Reopened.text), "\n") do
+      if not String.starts(line, "reopen\t") then
+        Table.insert(lines, line)
+      elseif session.reopen.wanted then
+        Table.insert(lines, "reopen\tyes")
+      else
+        Table.insert(lines, "reopen\tno")
+      end
+    end
+    Reopened.save(String.join("\n", lines))
+  end
+
+  static local fn tries(text: string) -> integer
+    local first = String.split(text, "\n")[1] ?? ""
+    if String.starts(first, "trying\t") then
+      return (String.split(first, "\t")[2] as integer?) ?? 0
+    end
+    return 0
+  end
+
+  static local fn untried(text: string) -> string
+    local lines = String.split(text, "\n")
+    if #lines > 0 and String.starts(lines[1]!, "trying\t") then
+      Table.remove(lines, 1)
+    end
+    return String.join("\n", lines)
+  end
+
+  static fn read() -> string
+    local file = Io.open(Reopened.path(), IoMode.Read)
+    if file == nil then
+      return ""
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    return text
+  end
+
+  -- Written beside and renamed over, so a power cut mid-write leaves the
+  -- old file whole.
+  static local fn save(text: string) -> nil
+    if text == Reopened.text then
+      return
+    end
+    Reopened.text = text
+    Os.mkdir(Storage.settingsFolder(), true)
+    local part = Reopened.path() .. ".part"
+    local file = Io.open(part, IoMode.Write)
+    if file == nil then
+      Reopened.log.warn("the windows open could not be written down", {path: part})
+      return
+    end
+    file!.write(text)
+    file!.close()
+    Os.rename(part, Reopened.path())
+  end
+end

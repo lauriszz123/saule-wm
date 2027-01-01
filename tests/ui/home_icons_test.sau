@@ -1,6 +1,6 @@
 import shine
 from uikit import *
-from wm import Session
+from wm import LinuxApp, Search, Session, System
 from support.Tablet import Pad
 from ui.AppIcon import AppIcon
 from ui.Glide import Glide
@@ -109,6 +109,39 @@ describe "The home screen's icons" do
     local there = drawn(ex, y)
     expect(there > bare + 150).toBeTrue()
     expect(early < bare + (there - bare) / 2).toBeTrue()
+  end
+
+  test "are drawn again once the Linux apps' own are known" do
+    -- The bridge writes its list after the home screen is up, and nothing
+    -- else moves there then.
+    local kept = Search.linuxList
+    local list = Os.tmpname()
+    local picture = Os.tmpname() .. ".png"
+    Os.remove(list)
+    Search.linuxList = list
+    System.installedApps = {LinuxApp("deb:okular", "Okular", "okular")}
+    Pad.session!.refresh()
+    frames(150)
+    local at = AppIcon.at("home:okular")!
+    local middle = fn() -> string
+      Graphics.captureScreenshot(picture)
+      local image = Graphics.loadImage(picture)!
+      local scale = Display.scale()
+      local r, g, b = Tester.rgb(image.getPixel(Math.floor((at[1] + 6.0) * scale), Math.floor((at[2] + at[3] / 2.0) * scale)))
+      return "${r} ${g} ${b}"
+    end
+    local letter = middle()
+    -- Any picture does, and one of the screen itself is at hand.
+    local file = Io.open(list, IoMode.Write)!
+    file.write("okular\tOkular\t" .. picture .. "\n")
+    file.close()
+    frames(150)
+    local shown = middle()
+    Os.remove(list)
+    Os.remove(picture)
+    Search.linuxList = kept
+    System.installedApps = {}
+    expect(shown == letter).toBeFalse()
   end
 
   test "one let go of goes to its place from the finger" do

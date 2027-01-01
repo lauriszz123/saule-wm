@@ -203,7 +203,7 @@ export class Launcher
       {name: program.name, path: program.path, pid: process!.pid()}
     )
     Table.insert(Launcher.running, process!)
-    Launcher.started[process!.pid()] = program
+    Launcher.started[process!.pid()] = program.with(arguments)
     return true
   end
 
@@ -259,7 +259,7 @@ export class Launcher
       Launcher.log.error("could not ask for", {path: program.path})
       return false
     end
-    Launcher.askedFor[id] = program
+    Launcher.askedFor[id] = program.with(arguments)
     Launcher.log.info("app asked for", {name: program.name, path: program.path, id: id})
     return true
   end
@@ -267,6 +267,11 @@ export class Launcher
   -- Whether Linux apps were last asked to be on (`linuxApps`): nil
   -- before anything was asked.
   static local bridgeOn: boolean? = nil
+
+  -- Whether Linux apps are on.
+  static fn linuxOn() -> boolean
+    return Launcher.bridgeOn == true
+  end
 
   -- Have init run the bridge Linux apps' windows come through
   -- (saule-linux's `wayland/`), or stop it: as Settings has Linux apps
@@ -296,19 +301,30 @@ export class Launcher
   -- between.
   static linkList: string = "/tmp/saule-linux-links"
 
+  -- And which files (`wayland/src/openers.rs`): the end of the file's
+  -- name, the entry, its app's name and whether the file is text.
+  static fileList: string = "/tmp/saule-linux-files"
+
   -- The Linux app whose desktop entry `id` opens `link` (claude://…, for
-  -- Claude): nil where it opens none such.
+  -- Claude; or the path of a file, from Files): nil where it opens none
+  -- such.
   static fn opener(id: string, link: string) -> Program?
-    local file = Io.open(Launcher.linkList, IoMode.Read)
+    local list = Launcher.linkList
+    local kind = String.lower(String.split(link, ":")[1] ?? "")
+    if String.starts(link, "/") then
+      list = Launcher.fileList
+      local ends = String.split(link, ".")
+      kind = String.lower(ends[#ends])
+    end
+    local file = Io.open(list, IoMode.Read)
     if file == nil then
       return nil
     end
     local said = file!.read("a") ?? ""
     file!.close()
-    local scheme = String.lower(String.split(link, ":")[1] ?? "")
     for line in String.split(said, "\n") do
       local parts = String.split(line, "\t")
-      if #parts == 3 and parts[1] == scheme and parts[2] == id then
+      if #parts >= 3 and parts[1] == kind and parts[2] == id then
         return Program.linux(id, parts[3])
       end
     end
@@ -621,6 +637,7 @@ export class Launcher
     if Os.exists(folder) then
       for name in Os.list(folder) do
         Table.insert(out, folder .. "/" .. name)
+        Program.own[String.lower(Program.nameOf(name))] = true
       end
     end
     return out

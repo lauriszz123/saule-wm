@@ -1,7 +1,10 @@
 import shine
 from uikit import *
 from wm import Session, Keymap
+from wm import Client
 from ui.ClientWindow import ClientWindow
+from ui.CommandClick import CommandClick
+from support.Computer import Computer
 
 -- A key with the sun key (Mod) held.
 fn withMod(key: string, shift: boolean = false) -> KeyEvent
@@ -9,6 +12,19 @@ fn withMod(key: string, shift: boolean = false) -> KeyEvent
 end
 
 describe "Command keys" do
+  test "windowed, a click with the sun key is the app's with Command" do
+    local session = Computer.fresh()
+    local client = Client(1, "Documents", session.current, 400.0, 300.0, true)
+    Table.insert(session.clients, client)
+    session.windowed = true
+    session.workspace().add(client, session.split)
+    session.focus(client)
+    expect(CommandClick.key(session, client, true)).toBe("lgui")
+    expect(CommandClick.key(session, client, false)).toBe("")
+    session.windowed = false
+    expect(CommandClick.key(session, client, true)).toBe("")
+  end
+
   test "windowed, the sun key with A, C, V, X or Z goes to the app as Command" do
     local session = Session()
     -- Saule Linux's Mod, whatever the computer the tests run on has.
@@ -57,6 +73,20 @@ describe "Command keys" do
     expect(ClientWindow.commandKey(session, withMod("v"))).toBe(false)
     expect(ClientWindow.commandKey(session, withMod("w"))).toBe(false)
     expect(ClientWindow.commandKey(session, withMod("left"))).toBe(false)
+    Keymap.mod = mod
+  end
+
+  test "what a shortcut's key types is not the app's, though Mod is up again" do
+    local session = Session()
+    local mod = Keymap.mod
+    Keymap.useSuper()
+    session.windowed = true
+    ClientWindow.forwardKey(session, 1, withMod("n"), true)
+    ClientWindow.forwardKey(session, 1, withMod("n"), false)
+    -- No key is down here: the text comes after the shortcut is let go of.
+    expect(ClientWindow.takesText(session)).toBe(false)
+    ClientWindow.forwardKey(session, 1, KeyEvent(KeyEventKind.Down, key: "a"), true)
+    expect(ClientWindow.takesText(session)).toBe(true)
     Keymap.mod = mod
   end
 end

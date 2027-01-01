@@ -1,0 +1,96 @@
+-- The sound of a recording of the screen, by an encoder of its own beside
+-- the picture's. One `ffmpeg` for both read neither well: it holds back
+-- whichever of the two is ahead, and a picture comes only as the screen
+-- changes, so sound was lost while nothing moved, and pictures as the
+-- sound caught up. Each times what it takes by the same clock, and the two
+-- are put together at the end, as they are (`ScreenRecording`).
+
+import shine
+from uikit import *
+
+export class RecordedSound
+  file: string
+  -- Since when, by `Os.clock`.
+  since: float
+  local process: Process?
+  local told: boolean = false
+
+  -- Written out each second, not once there is enough of it (a quiet
+  -- minute never is): a power cut costs only the last of it.
+  static lasting: table<string> = {"-cluster_time_limit", "1000", "-flush_packets", "1"}
+
+  -- `program` taking in the computer's sound, `heard`, and the microphone,
+  -- as asked, into `file`.
+  fn init(program: string, heard: string, sound: boolean, microphone: boolean, file: string)
+    self.file = file
+    self.since = Os.clock()
+    self.process = Os.spawn(program, RecordedSound.arguments(heard, sound, microphone, file))
+  end
+
+  static fn arguments(heard: string, sound: boolean, microphone: boolean, file: string) -> table<string>
+    local list = {"-hide_banner", "-loglevel", "error", "-y", "-copyts"}
+    local add = fn(more: table<string>) -> nil
+      for word in more do
+        Table.insert(list, word)
+      end
+    end
+    local devices: table<string> = {}
+    if sound then
+      Table.insert(devices, heard)
+    end
+    if microphone then
+      Table.insert(devices, "default")
+    end
+    for device in devices do
+      add({"-thread_queue_size", "512", "-f", "alsa", "-sample_rate", "48000", "-ch_layout", "stereo", "-i", device})
+    end
+    -- The sound card's time wavers; what it gives is laid end to end, and
+    -- only a real gap is kept as one.
+    if #devices == 2 then
+      add({"-filter_complex", "[0:a]aresample=async=1[a];[1:a]aresample=async=1[b];[a][b]amix=inputs=2:duration=longest:normalize=0"})
+    else
+      add({"-af", "aresample=async=1"})
+    end
+    add({"-c:a", "aac", "-b:a", "160k"})
+    add(RecordedSound.lasting)
+    add({"-f", "matroska", file})
+    return list
+  end
+
+  fn running() -> boolean
+    return self.process != nil and self.process!.running()
+  end
+
+  -- What an encoder that ended said of why, for the log.
+  static fn said(process: Process?) -> string
+    if process == nil then
+      return ""
+    end
+    return String.trim(Bytes.toString(process!.readErr()) ?? "")
+  end
+  fn why() -> string
+    return RecordedSound.said(self.process)
+  end
+
+  -- No more of it: the encoder is asked, once, to write the end, which
+  -- takes it a moment.
+  fn stop() -> nil
+    if self.told or not self.running() then
+      return
+    end
+    self.told = true
+    try
+      self.process!.write(Bytes.fromString("q"))
+      self.process!.closeStdin()
+    catch e: Error
+      -- It ended that moment.
+      self.process!.kill()
+    end
+  end
+
+  fn kill() -> nil
+    if self.running() then
+      self.process!.kill()
+    end
+  end
+end

@@ -31,6 +31,7 @@ import shine
 from uikit import *
 from Palette import Palette
 from Gradient import Gradient
+from wm import Screens
 from "wmapi" import WallpaperArt
 
 export class Wallpaper extends SingleChildView
@@ -148,6 +149,12 @@ export class Wallpaper extends SingleChildView
   fn paint(el: Element, x: float, y: float) -> nil
     local w = el.size.width as integer
     local h = el.size.height as integer
+    -- Over several displays there is one picture, for the largest of them,
+    -- and each shows as much of it as fits its shape.
+    local several = Screens.several()
+    if several then
+      w, h = Wallpaper.largest()
+    end
     local name = Palette.wallpaperName
     local resized = w != Wallpaper.w or h != Wallpaper.h
     if Wallpaper.desktop == nil or resized or name != Wallpaper.name or Wallpaper.stale then
@@ -189,12 +196,55 @@ export class Wallpaper extends SingleChildView
     Graphics.setColor(lit, lit, lit)
     local iw = image.getWidth() as float
     local ih = image.getHeight() as float
-    if iw == el.size.width and ih == el.size.height then
+    if several then
+      Wallpaper.spread(image, x, y, el.size)
+    elseif iw == el.size.width and ih == el.size.height then
       Graphics.draw(image, x, y)
     else
       Graphics.draw(image, x, y, 0.0, el.size.width / iw, el.size.height / ih)
     end
     el.paintChildren(x, y)
+  end
+
+  -- The size of the largest display, in points.
+  static local fn largest() -> (integer, integer)
+    local w = 1
+    local h = 1
+    for screen in Screens.all do
+      local box = Screens.box(Screens.nameOf(screen))
+      if box.width * box.height > (w as float) * (h as float) then
+        w = box.width as integer
+        h = box.height as integer
+      end
+    end
+    return w, h
+  end
+
+  -- `image` over what is `size` large at (`x`, `y`): over all the displays,
+  -- on each of them; else on the one it is.
+  static local fn spread(image: Canvas, x: float, y: float, size: Size) -> nil
+    local ww, wh = Window.getSize()
+    local s = Display.scale()
+    if size.width < (ww as float) / s - 1.0 or size.height < (wh as float) / s - 1.0 then
+      Wallpaper.cover(image, x, y, size.width, size.height)
+      return
+    end
+    for screen in Screens.all do
+      local box = Screens.box(Screens.nameOf(screen))
+      Wallpaper.cover(image, box.x, box.y, box.width, box.height)
+    end
+  end
+
+  -- `image`, in its own shape, over all of `w` by `h` at (`x`, `y`), its
+  -- middle in the middle.
+  static local fn cover(image: Canvas, x: float, y: float, w: float, h: float) -> nil
+    local iw = image.getWidth() as float
+    local ih = image.getHeight() as float
+    local k = Math.max(w / iw, h / ih)
+    local sx, sy, sw, sh = Graphics.getScissor()
+    Graphics.intersectScissor(x, y, w, h)
+    Graphics.draw(image, x + (w - iw * k) / 2.0, y + (h - ih * k) / 2.0, 0.0, k, k)
+    Graphics.setScissor(sx, sy, sw, sh)
   end
 
   -- Draw the desktop's version for a `w` by `h` screen: into the image

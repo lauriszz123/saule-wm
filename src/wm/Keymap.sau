@@ -31,6 +31,8 @@ export class Keymap
 
   -- The launcher, after Spotlight.
   static launcher: table<string> = {"super", "space"}
+  -- What was copied lately (`CopyHistory`).
+  static clipboard: table<string> = {"super", "shift", "v"}
   -- Every window spread out, as a Mac's Mission Control: Control and Up,
   -- whatever Mod is.
   static missionControl: table<string> = {"ctrl", "up"}
@@ -55,12 +57,19 @@ export class Keymap
   static screenshotScreen: table<string> = {"super", "shift", "3"}
   static screenshotArea: table<string> = {"super", "shift", "4"}
   static screenshotTools: table<string> = {"super", "shift", "5"}
+  -- The recording of the screen stopped.
+  static stopRecording: table<string> = {"super", "ctrl", "escape"}
   static minimise: table<string> = {"super", "m"}
   static windowed: table<string> = {"super", "shift", "t"}
+  -- The window in front to fill the screen, or back, as a Mac's.
+  static fullScreen: table<string> = {"ctrl", "super", "f"}
 
   -- A report of the computer, written to the USB drive plugged in: for
   -- finding out why something does not work on it.
   static report: table<string> = {"super", "shift", "r"}
+
+  -- Quit the app of the window in front, as a Mac's Command+Q.
+  static quitApp: table<string> = {"super", "q"}
 
   -- Close the window; float it or tile it; resize mode; the next window
   -- beside or below.
@@ -69,6 +78,13 @@ export class Keymap
   static resize: table<string> = {"super", "r"}
   static beside: table<string> = {"super", "h"}
   static below: table<string> = {"super", "v"}
+
+  -- To the desktop before and after the one on the screen: a Mac's Control
+  -- and an arrow where windows float, whatever Mod is; with Mod too where
+  -- they are tiled, and Control and an arrow are the app's (`arranged`).
+  static previousDesktop: table<string> = {"ctrl", "left"}
+  static nextDesktop: table<string> = {"ctrl", "right"}
+  static local windows: boolean = true
 
   -- Quit the window manager.
   static quit: table<string> = {"ctrl", "alt", "q"}
@@ -167,6 +183,7 @@ export class Keymap
   static fn get(name: string) -> table<string>
     return match name
       case "launcher" then Keymap.launcher
+      case "clipboard" then Keymap.clipboard
       case "missionControl" then Keymap.missionControl
       case "menuBar" then Keymap.menuBar
       case "dock" then Keymap.dock
@@ -177,10 +194,15 @@ export class Keymap
       case "screenshotScreen" then Keymap.screenshotScreen
       case "screenshotArea" then Keymap.screenshotArea
       case "screenshotTools" then Keymap.screenshotTools
+      case "stopRecording" then Keymap.stopRecording
       case "minimise" then Keymap.minimise
       case "windowed" then Keymap.windowed
+      case "fullScreen" then Keymap.fullScreen
       case "report" then Keymap.report
+      case "previousDesktop" then Keymap.previousDesktop
+      case "nextDesktop" then Keymap.nextDesktop
       case "quit" then Keymap.quit
+      case "quitApp" then Keymap.quitApp
       case "close" then Keymap.close
       case "float" then Keymap.float
       case "resize" then Keymap.resize
@@ -194,6 +216,8 @@ export class Keymap
     match name
       case "launcher" then
         Keymap.launcher = keys
+      case "clipboard" then
+        Keymap.clipboard = keys
       case "missionControl" then
         Keymap.missionControl = keys
       case "menuBar" then
@@ -214,14 +238,24 @@ export class Keymap
         Keymap.screenshotArea = keys
       case "screenshotTools" then
         Keymap.screenshotTools = keys
+      case "stopRecording" then
+        Keymap.stopRecording = keys
       case "minimise" then
         Keymap.minimise = keys
       case "windowed" then
         Keymap.windowed = keys
+      case "fullScreen" then
+        Keymap.fullScreen = keys
       case "report" then
         Keymap.report = keys
+      case "previousDesktop" then
+        Keymap.previousDesktop = keys
+      case "nextDesktop" then
+        Keymap.nextDesktop = keys
       case "quit" then
         Keymap.quit = keys
+      case "quitApp" then
+        Keymap.quitApp = keys
       case "close" then
         Keymap.close = keys
       case "float" then
@@ -262,6 +296,8 @@ export class Keymap
     Keymap.layout = {"ctrl", "space"}
     Keymap.quit = {"ctrl", "alt", "q"}
     Keymap.useCommon()
+    Keymap.stopRecording = {"super", "ctrl", "escape"}
+    Keymap.fullScreen = {"ctrl", "super", "f"}
   end
 
   -- Nested on Linux. Not Alt+Space (the window menu) or Alt+Esc
@@ -292,18 +328,67 @@ export class Keymap
 
   -- The ones that are Mod and a key whatever Mod is.
   static fn useCommon() -> nil
+    Keymap.quitApp = Keymap.withMod({"q"})
     Keymap.close = Keymap.withMod({"shift", "q"})
+    Keymap.clipboard = Keymap.withMod({"shift", "v"})
     Keymap.float = Keymap.withMod({"shift", "space"})
     Keymap.resize = Keymap.withMod({"r"})
     Keymap.screenshot = Keymap.withMod({"shift", "s"})
     Keymap.screenshotScreen = Keymap.withMod({"shift", "3"})
     Keymap.screenshotArea = Keymap.withMod({"shift", "4"})
     Keymap.screenshotTools = Keymap.withMod({"shift", "5"})
+    Keymap.stopRecording = Keymap.withMod({"shift", "escape"})
     Keymap.minimise = Keymap.withMod({"m"})
     Keymap.windowed = Keymap.withMod({"shift", "t"})
+    Keymap.fullScreen = Keymap.withMod({"shift", "f"})
     Keymap.report = Keymap.withMod({"shift", "r"})
     Keymap.beside = Keymap.withMod({"h"})
     Keymap.below = Keymap.withMod({"v"})
+    Keymap.useDesktops()
+  end
+
+  -- The desktops' keys: held with Control where windows float, and with
+  -- Control and Mod where they are tiled (Mod with a Control of its own,
+  -- as nested in Windows, has Super besides).
+  static local fn useDesktops() -> nil
+    local held: table<string> = {"ctrl"}
+    if not Keymap.windows then
+      held = match Keymap.scheme()
+        case "super" then {"ctrl", "super"}
+        case "alt" then {"ctrl", "alt"}
+        case _ then {"ctrl", "alt", "super"}
+      end
+    end
+    Keymap.previousDesktop = Keymap.after(held, {"left"})
+    Keymap.nextDesktop = Keymap.after(held, {"right"})
+  end
+
+  static local fn after(held: table<string>, keys: table<string>) -> table<string>
+    local out: table<string> = {}
+    for key in held do
+      Table.insert(out, key)
+    end
+    for key in keys do
+      Table.insert(out, key)
+    end
+    return out
+  end
+
+  -- Windows float now (`windowed`) or are tiled: the desktops' keys as
+  -- they are there, but for those Settings changed, which are the same in
+  -- both.
+  static fn arranged(windowed: boolean) -> nil
+    if Keymap.windows == windowed then
+      return
+    end
+    Keymap.windows = windowed
+    Keymap.useDesktops()
+    for name in {"previousDesktop", "nextDesktop"} do
+      local written: string? = Keymap.custom[name]
+      if written != nil then
+        Keymap.set(name, KeyActions.split(written!))
+      end
+    end
   end
 
   -- Where the window manager runs: on the screen of Saule Linux, or in a

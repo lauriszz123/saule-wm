@@ -204,6 +204,11 @@ export class System
   -- they leave with the stick and are back when it is.
   static apps: integer = 0
 
+  -- How many files are on the person's desktop, and a number that goes up
+  -- as one comes, goes or changes (saule-linux's system/src/desktop.rs).
+  static deskItems: integer = 0
+  static deskRound: integer = 0
+
   -- Whether there is anything to ask at all: the folder is there.
   static there: boolean = false
 
@@ -216,6 +221,20 @@ export class System
   -- How many times the computer has been put to sleep: the screen is
   -- locked when this goes up (see `Desktop.tick`).
   static sleeps: integer = 0
+  -- It is about to; how long it has slept in all, in seconds, which
+  -- `Os.clock` does not count; and what woke it last, `wokeAtOnce` where
+  -- that was within seconds and nobody's doing.
+  static sleeping: boolean = false
+  static slept: integer = 0
+  static woken: string = ""
+  static wokeAtOnce: boolean = false
+  -- How many times it could not sleep, and why the last time; and how
+  -- many times it did not for something under way when left alone
+  -- (`sleep idle`), and what that was.
+  static sleepFailures: integer = 0
+  static sleepFailure: string = ""
+  static sleepBusy: integer = 0
+  static sleepBusyWith: string = ""
 
   -- The lid: "open", "closed", or "none" for a computer without one;
   -- and whether the processor's speed can be held down ("on" or "off"
@@ -256,6 +275,10 @@ export class System
   -- Whether the battery has been read yet: until it has, whether the
   -- computer is on it is not known.
   static batteryRead: boolean = false
+  -- Counted up each time it is read; and, while it says it is nearly
+  -- empty, its microvolts, -1 where it does not say.
+  static batteryReads: integer = 0
+  static batteryVolts: integer = -1
 
   -- Where the battery's level was, and when (`Os.clock`), while it has
   -- been running down: how fast it goes, for a battery that does not say
@@ -274,6 +297,9 @@ export class System
   static microphone: boolean = false
   static inputVolume: integer = 0
   static inputMuted: boolean = false
+  -- Whether what the computer plays can be recorded now
+  -- (`ScreenRecording`).
+  static soundShared: boolean = false
   static headphones: string = "none"
   static outputs: table<SoundCard> = {}
 
@@ -358,6 +384,9 @@ export class System
   -- "wrong" or "failed").
   static person: string = ""
   static hasPassword: boolean = false
+  -- How many digits it has, where it is a code of digits alone and that is
+  -- known; else 0.
+  static digits: integer = 0
   static tried: integer = 0
   static lastTry: string = "none"
   static changes: integer = 0
@@ -457,6 +486,9 @@ export class System
         Os.setenv("SAULE_FORM", System.form)
       end
       System.takeTools(System.read(folder .. "/tools"))
+      local desktop = System.read(folder .. "/desktop")
+      System.deskItems = Machine.whole(System.value(desktop, "items"))
+      System.deskRound = Machine.whole(System.value(desktop, "round"))
       System.there = power != "" or sound != "" or network != ""
 
       System.takePower(power)
@@ -541,6 +573,9 @@ export class System
       local parts = String.split(line, "\t")
       if parts[1] == "state" then
         state = parts[2] ?? ""
+      elseif parts[1] == "for" then
+        -- Web's engine alone, in "Try It First": Web says how it goes.
+        return
       end
     end
     if state == "installing" and System.toolsState != "installing" and not System.toolsStartSaid then
@@ -635,8 +670,24 @@ export class System
     System.updateChecked = Machine.whole(System.value(update, "checked"))
   end
 
+  -- "3 what was said": 3, and the rest.
+  static local fn counted(text: string) -> (integer, string)
+    local space = String.indexOf(text, " ")
+    if space == nil then
+      return Machine.whole(text), ""
+    end
+    return Machine.whole(String.sub(text, 1, space! - 1)), String.sub(text, space! + 1)
+  end
+
   static local fn takePower(text: string) -> nil
     System.sleeps = Machine.whole(System.value(text, "sleeps"))
+    System.sleeping = System.value(text, "sleeping") == "1"
+    System.slept = Machine.whole(System.value(text, "slept"))
+    local woken = System.value(text, "woken")
+    System.wokeAtOnce = String.starts(woken, "at-once ")
+    System.woken = String.replace(woken, "at-once ", "")
+    System.sleepFailures, System.sleepFailure = System.counted(System.value(text, "failed"))
+    System.sleepBusy, System.sleepBusyWith = System.counted(System.value(text, "busy"))
     System.lid = System.value(text, "lid")
     if System.lid == "" then
       System.lid = "none"
@@ -656,6 +707,7 @@ export class System
     System.microphone = System.value(text, "input") == "1"
     System.inputVolume = Machine.whole(System.value(text, "input-volume"))
     System.inputMuted = System.value(text, "input-muted") == "1"
+    System.soundShared = System.value(text, "recorded") == "1"
     local plugged = System.value(text, "headphones")
     System.headphones = "none"
     if plugged == "1" then
@@ -831,8 +883,10 @@ export class System
     System.hasPassword = System.value(text, "password") == "1"
     if Os.getenv("SAULE_WM_PASSWORD") != nil then
       System.hasPassword = true
+      System.digits = Machine.whole(Os.getenv("SAULE_WM_DIGITS") ?? "0")
       return
     end
+    System.digits = Machine.whole(System.value(text, "digits"))
     local tried = String.split(System.value(text, "tried"), " ")
     if #tried >= 2 then
       System.tried = Machine.whole(tried[1])
@@ -906,6 +960,8 @@ export class System
     local supplies = Os.getenv("SAULE_POWER_SUPPLY") ?? "/sys/class/power_supply"
     System.battery = false
     System.batteryRead = true
+    System.batteryReads += 1
+    System.batteryVolts = -1
     if not Os.exists(supplies) then
       return
     end
@@ -928,6 +984,9 @@ export class System
           local status = String.trim(System.read(supply .. "/status"))
           System.charging = status == "Charging" or status == "Full"
           System.minutesLeft = System.minutesOf(supply, status)
+          if System.charge <= 5 then
+            System.batteryVolts = System.number(supply .. "/voltage_now")
+          end
         end
       end
     end

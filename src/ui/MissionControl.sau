@@ -1,6 +1,7 @@
 -- Mission Control, as a Mac's: the desktop blurred and darkened, every
 -- window of the workspace on screen spread out over it so that none
--- covers another, and the workspaces in a row along the top.
+-- covers another, and the workspaces in a row along the top
+-- (`MissionSpaces`).
 --
 --     ┌──────┐ ┌──────┐ ┌──────┐   +
 --     │ ▭ ▭  │ │  ▭   │ │      │          the workspaces, small
@@ -17,28 +18,37 @@
 -- blur is the wallpaper's own frosted copy fading in. A click on a
 -- window goes to it; on a workspace, to that workspace; anywhere else,
 -- or Escape, or the shortcut again (`Keymap.missionControl`), puts it
--- away. The pointer over a window rings it and names it under it.
+-- away. The pointer over a window rings it and names it under it, and
+-- drags it onto another workspace (`MissionDrag`).
+--
+-- Another workspace shown meanwhile, by the keys or three fingers across,
+-- its windows slide in as the workspaces themselves do (`SpaceSlide`).
 
 import shine
 from uikit import *
-from wm import Client, Session
+from wm import Client, Screens, Session
 from Palette import Palette
 from Chrome import Chrome
 from Dock import Dock
 from Wallpaper import Wallpaper
 from MissionFlight import MissionFlight
+from FloatingWindow import FloatingWindow
+from MissionDrag import MissionCarried, MissionDrag, MissionHandle
+from MissionSpaces import MissionSpaces
+from SpaceSlide import SpaceSlide
+from WindowMotion import WindowMotion
 from WindowPicture import WindowPicture
 from FrameStep import FrameStep
 
 export class MissionControl extends View
   session: Session
+  -- The display it is over ("" the main one), each having its own.
+  display: string
 
   -- How long it takes to come or go, in seconds.
   static duration: float = Durations.slow
-  -- The row of workspaces: how tall it is, how big each is.
+  -- How tall the row of workspaces is.
   static strip: float = 132.0
-  static thumbW: float = 150.0
-  static thumbH: float = 94.0
   -- Round the windows: the margin at the sides, the gap between them,
   -- and their corners.
   static side: float = 48.0
@@ -51,9 +61,10 @@ export class MissionControl extends View
     return true
   end
 
-  fn init(session: Session, key: string? = nil)
+  fn init(session: Session, display: string = "", key: string? = nil)
     self.super(key)
     self.session = session
+    self.display = display
   end
 
   fn ticks() -> boolean
@@ -66,7 +77,25 @@ export class MissionControl extends View
     if session.missionControl then
       target = 1.0
     end
+    local scratch = el.data.scratch
+    if session.missionControl then
+      self.follow(el, dt)
+    elseif MissionDrag.on() then
+      MissionDrag.clear()
+    end
     local at = session.missionReveal
+    -- The fingers have it (`SpaceFingers`), or another display's steps it.
+    if session.missionHeld or self.display != session.activeDisplay then
+      if scratch.at != at then
+        if scratch.at == nil or scratch.at == 0.0 or at <= 0.0 then
+          el.markNeedsBuild()
+        end
+        scratch.at = at
+        el.markNeedsPaint()
+      end
+      return
+    end
+    scratch.at = at
     if at == target then
       return
     end
@@ -89,30 +118,86 @@ export class MissionControl extends View
       el.markNeedsBuild()
     end
     session.missionReveal = at
+    scratch.at = at
+    if at <= 0.0 then
+      MissionSpaces.forget()
+    end
     el.markNeedsPaint()
   end
 
-  -- The windows it spreads out: the workspace's on screen, not tucked
-  -- away in the Dock, top to bottom and left to right as they are.
-  static fn windows(session: Session) -> table<Client>
-    local out: table<Client> = {}
-    for client in session.clients do
-      if client.workspace == session.current and not client.minimised and not client.leaving and client.drawnW > 0.0 then
-        Table.insert(out, client)
+  -- While it is up: what is dragged, drawn where it is now, and the
+  -- workspaces there are to see, built as they come in.
+  local fn follow(el: Element, dt: float) -> nil
+    local scratch = el.data.scratch
+    if MissionDrag.client != nil then
+      if self.display == self.session.activeDisplay and MissionDrag.step(dt) then
+        el.markNeedsBuild()
+      elseif MissionDrag.going or scratch.dragX != MissionDrag.x or scratch.dragY != MissionDrag.y then
+        scratch.dragX = MissionDrag.x
+        scratch.dragY = MissionDrag.y
+        el.markNeedsPaint()
       end
     end
-    Table.sort(out, fn(a: Client, b: Client) -> boolean
-      if Math.abs(a.drawnY - b.drawnY) > 40.0 then
-        return a.drawnY < b.drawnY
+    local low, high = self.passing()
+    if low != ((scratch.low as integer?) ?? low) or high != ((scratch.high as integer?) ?? high) then
+      el.markNeedsBuild()
+    end
+  end
+
+  -- The places of the workspaces there are any of to see: only the active
+  -- display's slide.
+  local fn passing() -> (integer, integer)
+    local session = self.session
+    if self.display == session.activeDisplay then
+      return SpaceSlide.passing(session)
+    end
+    local place = Math.max(session.spaces.place(session.shownOn(self.display)), 1)
+    return place, place
+  end
+
+  -- Where `client` is on its workspace, on the frame, wherever that
+  -- workspace has slid to; nil for one not laid out yet.
+  static fn box(session: Session, client: Client) -> Rect?
+    if client.fullscreen then
+      return Screens.box(session.workspaceWith(client).display)
+    end
+    if client.floating and client.placed then
+      WindowMotion.use(session.workspaceWith(client).display)
+      local shown = FloatingWindow.shown(client)
+      local at = Rect(WindowMotion.originX + shown.x, WindowMotion.originY + shown.y, shown.width, shown.height)
+      WindowMotion.use(session.activeDisplay)
+      return at
+    end
+    if client.restW <= 0.0 then
+      return nil
+    end
+    return Rect(client.restX, client.restY, client.restW, client.restH)
+  end
+
+  -- The windows of workspace `number` it spreads out: those not tucked
+  -- away in the Dock, top to bottom and left to right as they are.
+  static fn windows(session: Session, number: integer) -> table<Spread>
+    local out: table<Spread> = {}
+    for client in session.clients do
+      if client.workspace == number and not client.minimised and not client.leaving then
+        local box = MissionControl.box(session, client)
+        if box != nil then
+          Table.insert(out, Spread(client, box!))
+        end
       end
-      return a.drawnX < b.drawnX
+    end
+    Table.sort(out, fn(a: Spread, b: Spread) -> boolean
+      if Math.abs(a.box.y - b.box.y) > 40.0 then
+        return a.box.y < b.box.y
+      end
+      return a.box.x < b.box.x
     end)
     return out
   end
 
   -- How many columns let the windows be drawn largest: each number tried,
   -- the smallest any window would be in its cell counted.
-  static fn bestColumns(windows: table<Client>, areaW: float, areaH: float) -> integer
+  static fn bestColumns(windows: table<Spread>, areaW: float, areaH: float) -> integer
     local count = #windows
     local best = 1
     local most = -1.0
@@ -121,8 +206,8 @@ export class MissionControl extends View
       local roomW = areaW / (columns as float) - MissionControl.gap
       local roomH = areaH / (rows as float) - MissionControl.gap - 24.0
       local least = 1.0
-      for client in windows do
-        local k = Math.min(Math.min(roomW / client.drawnW, roomH / client.drawnH), 1.0)
+      for one in windows do
+        local k = Math.min(Math.min(roomW / one.box.width, roomH / one.box.height), 1.0)
         least = Math.min(least, k)
       end
       if least > most + 0.001 then
@@ -139,10 +224,9 @@ export class MissionControl extends View
     if t <= 0.0 and not session.missionControl then
       return Spacer()
     end
-    local w, h = Window.getSize()
-    local sw = Display.toLogical(w as float)
-    local sh = Display.toLogical(h as float)
-    local hover = (context.data().scratch.hover as integer?) ?? 0
+    local screen = Screens.box(self.display)
+    local sw = screen.width
+    local sh = screen.height
 
     local away = fn()
       session.closeMission()
@@ -161,125 +245,192 @@ export class MissionControl extends View
       Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: GestureArea(child: Motion(child: behind, opacity: come), onTap: away)),
     }
 
-    -- The windows, each from where it is to its place in the grid.
-    local windows = MissionControl.windows(session)
-    local count = #windows
-    if count > 0 then
-      local top = MissionControl.strip + 12.0
-      local foot = Dock.height + 24.0
-      local areaW = sw - MissionControl.side * 2.0
-      local areaH = sh - top - foot
-      -- As many columns as let the windows be largest.
-      local columns = MissionControl.bestColumns(windows, areaW, areaH)
-      local rows = Math.ceil((count as float) / (columns as float))
-      local cellW = areaW / (columns as float)
-      local cellH = areaH / (rows as float)
-      local scratch = context.data().scratch
-      for i = 1, count do
-        local client = windows[i]
-        local row = (i - 1) / columns
-        local column = (i - 1) % columns
-        -- The last row, short, is in the middle.
-        local inRow = columns
-        if row == rows - 1 then
-          inRow = count - (rows - 1) * columns
+    -- The windows of the workspace on the screen, and of the one sliding
+    -- off or in.
+    local row = session.row(self.display)
+    local active = self.display == session.activeDisplay
+    local low, high = self.passing()
+    local scratch = context.data().scratch
+    scratch.low = low
+    scratch.high = high
+    for place = low, high do
+      local along = fn() -> float
+        if not active then
+          return 0.0
         end
-        local shift = ((columns - inRow) as float) * cellW / 2.0
-        local roomW = cellW - MissionControl.gap
-        local roomH = cellH - MissionControl.gap - 24.0
-        local k = Math.min(Math.min(roomW / client.drawnW, roomH / client.drawnH), 1.0)
-        local gw = client.drawnW * k
-        local gh = client.drawnH * k
-        local gx = MissionControl.side + shift + (column as float) * cellW + (cellW - gw) / 2.0
-        local gy = top + (row as float) * cellH + (cellH - 24.0 - gh) / 2.0
-        local lit = hover == client.id and session.missionControl
-        local id = client.id
-        local picked = client
-        local face = MissionWindow(client, session.appName(client), lit)
-        local area = Pressable(face, onTap: fn()
-          session.missionPick(picked)
-        end, onHover: fn(over: boolean)
-          if over then
-            scratch.hover = id
-          elseif ((scratch.hover as integer?) ?? 0) == id then
-            scratch.hover = 0
-          end
-          context.markNeedsBuild()
-        end)
-        local named = area.accessibility(role: AccessRole.Button, label: client.title, value: session.appName(client))
-        Table.insert(layers, Positioned(left: gx, top: gy, width: gw, height: gh, child: MissionFlight(named, session, client)))
+        return SpaceSlide.along(session, place)
       end
+      local seen = fn() -> float
+        if not active then
+          return 1.0
+        end
+        return SpaceSlide.seen(session, place)
+      end
+      Table.insert(layers, Positioned(
+        left: 0.0, top: 0.0, right: 0.0, bottom: 0.0,
+        child: Motion(child: self.grid(context, row[place].number, screen), dx: along, opacity: seen),
+        key: "grid" .. tostring(row[place].number)
+      ))
     end
 
     -- The workspaces, coming down from above the screen.
+    local spaces = MissionSpaces(session, fn(client: Client) -> Rect?
+      return MissionControl.box(session, client)
+    end, display: self.display, key: "spaces")
     Table.insert(layers, Positioned(
       left: 0.0,
       right: 0.0,
       top: 0.0,
       height: MissionControl.strip,
-      child: Motion(child: MissionControl.spaces(session, sw, sh), dy: fn() -> float
+      child: Motion(child: spaces, dy: fn() -> float
         return -MissionControl.strip * (1.0 - come()) * MotionPrefs.travel(1.0)
       end, opacity: come)
     ))
-    return ZStack(children: layers)
+
+    -- The window in the hand.
+    local held = MissionDrag.client
+    if held != nil then
+      local home = MissionDrag.home
+      local thumb = MissionSpaces.size(session, self.display).width / Math.max(sw, 1.0)
+      local shown = MissionControl.box(session, held!) ?? home
+      local small = Math.min(thumb * shown.width / Math.max(home.width, 1.0) * 1.4, 1.0)
+      Table.insert(layers, Positioned(
+        left: 0.0, top: 0.0, width: home.width, height: home.height,
+        child: MissionCarried(held!, small, screen.y, MissionControl.strip, MissionControl.radius),
+        key: "carried"
+      ))
+    end
+    return ZStack(mirrored: false, children: layers)
   end
 
-  -- The row of workspaces: each in use, small, with its windows on it,
-  -- the one on screen ringed; and + for an empty one.
-  static fn spaces(session: Session, sw: float, sh: float) -> View
-    local items: table<View> = {Spacer().expanded()}
-    local k = MissionControl.thumbW / sw
-    local next = 0
-    for workspace in session.workspaces do
-      local number = workspace.number
-      local shown = number == session.current
-      if shown or not workspace.isEmpty() then
-        local inside: table<View> = {
-          Spacer(),
-          Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Wallpaper(child: Spacer())),
-        }
-        for client in session.clients do
-          if client.workspace == number and not client.minimised and client.drawnW > 0.0 then
-            Table.insert(inside, Positioned(
-              left: client.drawnX * k,
-              top: client.drawnY * k,
-              width: client.drawnW * k,
-              height: client.drawnH * k,
-              child: WindowPicture(client, radius: 2.0, key: "space" .. tostring(client.id))
-            ))
+  -- Workspace `number`'s windows, each from where it is to its place in
+  -- the grid.
+  local fn grid(context: BuildContext, number: integer, screen: Rect) -> View
+    local sw = screen.width
+    local sh = screen.height
+    local session = self.session
+    local scratch = context.data().scratch
+    local hover = (scratch.hover as integer?) ?? 0
+    local layers: table<View> = {Spacer()}
+    local windows = MissionControl.windows(session, number)
+    local count = #windows
+    if count == 0 then
+      return ZStack(mirrored: false, children: layers)
+    end
+    local top = MissionControl.strip + 12.0
+    local foot = Dock.height + 24.0
+    local areaW = sw - MissionControl.side * 2.0
+    local areaH = sh - top - foot
+    -- As many columns as let the windows be largest.
+    local columns = MissionControl.bestColumns(windows, areaW, areaH)
+    local rows = Math.ceil((count as float) / (columns as float))
+    local cellW = areaW / (columns as float)
+    local cellH = areaH / (rows as float)
+    for i = 1, count do
+      local client = windows[i].client
+      local box = windows[i].box
+      local row = (i - 1) / columns
+      local column = (i - 1) % columns
+      -- The last row, short, is in the middle.
+      local inRow = columns
+      if row == rows - 1 then
+        inRow = count - (rows - 1) * columns
+      end
+      local shift = ((columns - inRow) as float) * cellW / 2.0
+      local roomW = cellW - MissionControl.gap
+      local roomH = cellH - MissionControl.gap - 24.0
+      local k = Math.min(Math.min(roomW / box.width, roomH / box.height), 1.0)
+      local gw = box.width * k
+      local gh = box.height * k
+      local gx = MissionControl.side + shift + (column as float) * cellW + (cellW - gw) / 2.0
+      local gy = top + (row as float) * cellH + (cellH - 24.0 - gh) / 2.0
+      local lit = hover == client.id and session.missionControl and not MissionDrag.on()
+      local face = MissionWindow(client, box.width, session.appName(client), lit)
+      local area = self.handle(context, client, face, Rect(screen.x + gx, screen.y + gy, gw, gh))
+      local named = area.accessibility(role: AccessRole.Button, label: client.title, value: session.appName(client))
+      Table.insert(layers, Positioned(left: gx, top: gy, width: gw, height: gh, child: MissionFlight(named, session, client, box)))
+    end
+    return ZStack(mirrored: false, children: layers)
+  end
+
+  -- `face`, `client`'s in the grid at `home`: pressed, it is gone to;
+  -- dragged, it goes where it is let go of.
+  local fn handle(context: BuildContext, client: Client, face: View, home: Rect) -> View
+    local session = self.session
+    local scratch = context.data().scratch
+    return MissionHandle(
+      face,
+      MissionHandle.heldIn(scratch, tostring(client.id)),
+      onTap: fn()
+        session.missionPick(client)
+      end,
+      onOver: fn(over: boolean)
+        if over then
+          scratch.hover = client.id
+        elseif ((scratch.hover as integer?) ?? 0) == client.id then
+          scratch.hover = 0
+        end
+        context.markNeedsBuild()
+      end,
+      onStart: fn(x: float, y: float)
+        -- One that fills the screen has its desktop, and stays on it.
+        if client.fullscreen then
+          return
+        end
+        MissionDrag.clear()
+        MissionDrag.x = x
+        MissionDrag.y = y
+        MissionDrag.gripX = x - home.x
+        MissionDrag.gripY = y - home.y
+        MissionDrag.home = home
+        MissionDrag.client = client
+        context.markNeedsBuild()
+      end,
+      onMove: fn(x: float, y: float)
+        if MissionDrag.client != client then
+          return
+        end
+        MissionDrag.x = x
+        MissionDrag.y = y
+        local over = MissionSpaces.hit(session, x, y, MissionControl.strip)
+        if over != MissionDrag.over then
+          MissionDrag.over = over
+          context.markNeedsBuild()
+        end
+      end,
+      onDrop: fn(x: float, y: float)
+        if MissionDrag.client != client then
+          return
+        end
+        local number = MissionDrag.over
+        if number == -1 then
+          number = 0
+          local made = session.addSpace(Screens.at(x, y))
+          if made != nil then
+            number = made!.number
           end
         end
-        local thumb = Clip(child: ZStack(children: inside)).frame(width: MissionControl.thumbW, height: MissionControl.thumbH)
-        local ring = Palette.washFirm
-        if shown then
-          ring = Palette.accent
+        if number == 0 or number == client.workspace then
+          MissionDrag.over = 0
+          MissionDrag.going = true
+        else
+          MissionDrag.clear()
+          session.moveTo(client, number)
         end
-        local framed = thumb.padding(2.5).background(ring, radius: 8.0)
-        local name = Text("Desktop " .. tostring(number)).font(12.0).foregroundStyle(Palette.text)
-        local go = fn()
-          session.closeMission()
-          session.show(number)
-        end
-        Table.insert(items, Pressable(VStack(alignment: StackAlignment.Center, spacing: 6.0, sizing: StackSize.Fit, children: {framed, name}), onTap: go))
-      elseif next == 0 then
-        next = number
+        context.markNeedsBuild()
       end
-    end
-    -- A new workspace: the first empty one.
-    if next != 0 then
-      local plus = Text("+").font(26.0).foregroundStyle(Palette.text)
-        .centered()
-        .frame(width: 54.0, height: MissionControl.thumbH)
-        .background(Palette.wash, radius: 8.0)
-      local number = next
-      Table.insert(items, Pressable(plus, radius: 8.0, onTap: fn()
-        session.closeMission()
-        session.show(number)
-      end))
-    end
-    Table.insert(items, Spacer().expanded())
-    return HStack(alignment: StackAlignment.Center, spacing: 18.0, children: items)
-      .padding(insets: EdgeInsets(left: 0.0, top: 14.0, right: 0.0, bottom: 0.0))
+    )
+  end
+end
+
+-- A window to be spread out, and where it is on its workspace.
+class Spread
+  client: Client
+  box: Rect
+
+  fn init(client: Client, box: Rect)
+    self.client = client
+    self.box = box
   end
 end
 
@@ -288,22 +439,25 @@ end
 -- is on it.
 class MissionWindow extends View
   client: Client
+  -- How wide it is itself.
+  wide: float
   name: string
   lit: boolean
 
   -- Its picture, and its name while it is lit.
   parts: table<View>
 
-  fn init(client: Client, name: string, lit: boolean)
+  fn init(client: Client, wide: float, name: string, lit: boolean)
     self.super(nil)
     self.client = client
+    self.wide = wide
     self.name = name
     self.lit = lit
     self.parts = {
       WindowPicture(client, radius: MissionControl.radius, key: "mission" .. tostring(client.id)),
     }
     if lit then
-      local label = Text(name, style: TextStyle(Palette.text, 13.0, Palette.boldFace()))
+      local label = Text(name, style: TextStyle(Palette.white(), 13.0, Palette.boldFace()))
         .padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0))
         .background(Palette.black(0.55), radius: 8.0)
       Table.insert(self.parts, label)
@@ -316,10 +470,11 @@ class MissionWindow extends View
 
   -- How tall its title bar is, at the size it is drawn.
   fn titleIn(width: float) -> float
-    if self.client.drawnW <= 0.0 then
+    -- One that fills the screen has none.
+    if self.wide <= 0.0 or self.client.fullscreen then
       return 0.0
     end
-    return Chrome.bar(self.client) * width / self.client.drawnW
+    return Chrome.bar(self.client) * width / self.wide
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
@@ -350,12 +505,14 @@ class MissionWindow extends View
     Graphics.setColor(0.0, 0.0, 0.0, 0.25)
     Graphics.rectangle("fill", x + 2.0, y + 6.0, w - 4.0, h, r)
     -- The title bar, and its three buttons' places, grey.
-    Palette.titleFill(false).apply()
-    Graphics.rectangle("fill", x, y, w, Math.min(title + r, h), r)
-    local dot = title * 0.22
-    Graphics.setColor(1.0, 1.0, 1.0, 0.25)
-    for i = 0, 2 do
-      Graphics.circle("fill", x + title * 0.55 + (i as float) * dot * 3.0, y + title / 2.0, dot)
+    if title > 0.0 then
+      Palette.titleFill(false).apply()
+      Graphics.rectangle("fill", x, y, w, Math.min(title + r, h), r)
+      local dot = title * 0.22
+      Graphics.setColor(1.0, 1.0, 1.0, 0.25)
+      for i = 0, 2 do
+        Graphics.circle("fill", x + title * 0.55 + (i as float) * dot * 3.0, y + title / 2.0, dot)
+      end
     end
     el.paintChildren(x, y)
     if self.lit then

@@ -11,7 +11,7 @@
 -- hidden, and shown again) lands it.
 
 import shine
-from uikit import *
+from uikit import MotionPrefs
 
 export class DockJump
   -- While an app starts: how high, as a share of the icon, and how long

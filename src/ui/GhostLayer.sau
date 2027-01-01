@@ -12,6 +12,9 @@ from Palette import Palette
 
 export class GhostLayer extends View
   session: Session
+  -- Over an app that fills the screen (`FullPages`): its windows, too, are
+  -- said from where the desktop's area is, which this does not cover.
+  page: boolean
 
   -- What is in it stands where the screen says, in every language: not
   -- mirrored where the language is written right to left.
@@ -19,9 +22,10 @@ export class GhostLayer extends View
     return false
   end
 
-  fn init(session: Session, key: string? = nil)
+  fn init(session: Session, page: boolean = false, key: string? = nil)
     self.super(key)
     self.session = session
+    self.page = page
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
@@ -41,15 +45,20 @@ export class GhostLayer extends View
 
   fn paint(el: Element, x: float, y: float) -> nil
     -- Where the windows' area is: what a window says where it is from.
-    WindowMotion.originX = x
-    WindowMotion.originY = y
-    WindowMotion.areaW = el.size.width
-    WindowMotion.areaH = el.size.height
+    if self.page then
+      x = WindowMotion.originX
+      y = WindowMotion.originY
+    else
+      WindowMotion.originX = x
+      WindowMotion.originY = y
+      WindowMotion.areaW = el.size.width
+      WindowMotion.areaH = el.size.height
+    end
     local now = Os.clock()
     local sized = WindowMotion.sizes()
     for ghost in self.session.ghosts do
       if ghost.toDock then
-        GhostLayer.toDock(ghost, x, y, el.size.width, el.size.height, now, sized)
+        GhostLayer.toDock(ghost, x, y, WindowMotion.areaW, WindowMotion.areaH, now, sized)
       else
         local gone = GhostLayer.goneOf(ghost, now, Palette.motion(WindowMotion.leave))
         if gone < 1.0 then

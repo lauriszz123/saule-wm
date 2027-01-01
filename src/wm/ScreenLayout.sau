@@ -1,0 +1,222 @@
+-- Where several displays are, beside each other, and which part of the one
+-- frame drawn over them each shows (Shine's `Displays.arrange`).
+--
+-- A display is as large in here as what it shows: its pixels over its own
+-- scale, in points. The frame is drawn at one scale, the largest any of
+-- them wants, so that nothing is ever drawn smaller than it is shown: a
+-- display at another gets a part larger than its panel, made smaller on
+-- the way, as a Mac does with a resolution between two whole ones.
+--
+-- Nothing here knows of a window or draws.
+
+import shine
+from uikit import *
+
+-- One display: what Shine's `Displays.list` says of it, and what of the
+-- frame it shows.
+export class Monitor
+  id: string = ""
+  -- As it names itself; a laptop's own panel mostly does not.
+  name: string = ""
+  builtIn: boolean = false
+  pixelsW: integer = 0
+  pixelsH: integer = 0
+  rate: float = 0.0
+  -- The scale that suits it, and the one it is drawn at.
+  suited: float = 1.0
+  scale: float = 1.0
+
+  -- Where it is among the others, in points, the main one at 0, 0.
+  left: float = 0.0
+  top: float = 0.0
+
+  -- The part of the frame it shows, in the frame's pixels.
+  x: integer = 0
+  y: integer = 0
+  w: integer = 0
+  h: integer = 0
+
+  -- From a line of `Displays.list`; nil where it is none.
+  static fn read(row: string) -> Monitor?
+    local part = String.split(row, "\t")
+    if #part < 8 then
+      return nil
+    end
+    local size = String.split(part[5]!, "x")
+    local screen = Monitor()
+    screen.id = part[1]!
+    screen.name = part[2]!
+    screen.builtIn = part[4]! == "built-in"
+    screen.pixelsW = ((size[1] ?? "") as integer?) ?? 0
+    screen.pixelsH = ((size[2] ?? "") as integer?) ?? 0
+    screen.rate = (part[6]! as float?) ?? 0.0
+    screen.suited = (part[8]! as float?) ?? 1.0
+    screen.scale = screen.suited
+    if screen.pixelsW <= 0 or screen.pixelsH <= 0 then
+      return nil
+    end
+    return screen
+  end
+
+  -- What it is called in Settings.
+  fn title() -> string
+    if self.builtIn then
+      return "Built-in Display"
+    end
+    if self.name == "" then
+      return "Display"
+    end
+    return self.name
+  end
+
+  -- How large it is in points.
+  fn wide() -> float
+    return Math.floor((self.pixelsW as float) / self.scale + 0.5) as float
+  end
+
+  fn high() -> float
+    return Math.floor((self.pixelsH as float) / self.scale + 0.5) as float
+  end
+
+  fn box() -> Rect
+    return Rect(self.left, self.top, self.wide(), self.high())
+  end
+end
+
+export class ScreenLayout
+  -- The least of an edge two displays share: enough for the pointer to be
+  -- got through without aiming.
+  static shared: float = 48.0
+
+  -- The part of the frame `screens` need: its size in pixels, and the
+  -- scale it is drawn at. Each is given its own (`Monitor.x` and on).
+  static fn cut(screens: table<Monitor>) -> (integer, integer, float)
+    local scale = 1.0
+    for screen in screens do
+      scale = Math.max(scale, screen.scale)
+    end
+    local left = 0.0
+    local top = 0.0
+    for screen in screens do
+      left = Math.min(left, screen.left)
+      top = Math.min(top, screen.top)
+    end
+    local width = 0
+    local height = 0
+    for screen in screens do
+      screen.x = Math.floor((screen.left - left) * scale + 0.5)
+      screen.y = Math.floor((screen.top - top) * scale + 0.5)
+      if screen.scale == scale then
+        -- Its own pixels, one for one.
+        screen.w = screen.pixelsW
+        screen.h = screen.pixelsH
+      else
+        screen.w = Math.floor((screen.pixelsW as float) * scale / screen.scale + 0.5)
+        screen.h = Math.floor((screen.pixelsH as float) * scale / screen.scale + 0.5)
+      end
+      width = Math.max(width, screen.x + screen.w)
+      height = Math.max(height, screen.y + screen.h)
+    end
+    return width, height, scale
+  end
+
+  -- `screens`, the main one first, put where they were asked to be
+  -- (`left`, `top`) as nearly as they can: the main one at 0, 0, the
+  -- others each touching another along an edge, none over another. The
+  -- ones nearest the main one first.
+  static fn settle(screens: table<Monitor>) -> nil
+    if #screens == 0 then
+      return
+    end
+    local main = screens[1]!
+    local dx = main.left
+    local dy = main.top
+    for screen in screens do
+      screen.left = screen.left - dx
+      screen.top = screen.top - dy
+    end
+    local placed: table<Monitor> = {main}
+    local waiting: table<Monitor> = {}
+    for i = 2, #screens do
+      Table.insert(waiting, screens[i]!)
+    end
+    local away = fn(screen: Monitor) -> float
+      local x = screen.left + screen.wide() / 2.0 - main.wide() / 2.0
+      local y = screen.top + screen.high() / 2.0 - main.high() / 2.0
+      return x * x + y * y
+    end
+    Table.sort(waiting, fn(a: Monitor, b: Monitor) -> boolean
+      return away(a) < away(b)
+    end)
+    for screen in waiting do
+      ScreenLayout.dock(screen, placed)
+      Table.insert(placed, screen)
+    end
+  end
+
+  -- `screen` against one of `placed`, as near as can be to where it is.
+  static local fn dock(screen: Monitor, placed: table<Monitor>) -> nil
+    local w = screen.wide()
+    local h = screen.high()
+    local wantX = screen.left
+    local wantY = screen.top
+    local best = -1.0
+    local offer = fn(x: float, y: float)
+      local far = (x - wantX) * (x - wantX) + (y - wantY) * (y - wantY)
+      if best >= 0.0 and far >= best then
+        return
+      end
+      for other in placed do
+        local box = other.box()
+        local apart = x + w <= box.x or x >= box.x + box.width or y + h <= box.y or y >= box.y + box.height
+        if not apart then
+          return
+        end
+      end
+      best = far
+      screen.left = x
+      screen.top = y
+    end
+    for other in placed do
+      local box = other.box()
+      local alongX = Math.clamp(wantX, box.x - w + ScreenLayout.shared, box.x + box.width - ScreenLayout.shared)
+      local alongY = Math.clamp(wantY, box.y - h + ScreenLayout.shared, box.y + box.height - ScreenLayout.shared)
+      offer(box.x + box.width, alongY)
+      offer(box.x - w, alongY)
+      offer(alongX, box.y + box.height)
+      offer(alongX, box.y - h)
+    end
+    -- No side of any is free along there (many displays round one): to
+    -- the right of all of them.
+    if best < 0.0 then
+      local right = 0.0
+      for other in placed do
+        right = Math.max(right, other.left + other.wide())
+      end
+      screen.left = right
+      screen.top = 0.0
+    end
+  end
+
+  -- `screens` as nobody has placed them yet: to the right of one another,
+  -- the main one first, their tops in line, as a Mac puts a new one.
+  static fn row(screens: table<Monitor>) -> nil
+    local at = 0.0
+    for screen in screens do
+      screen.left = at
+      screen.top = 0.0
+      at += screen.wide()
+    end
+  end
+
+  -- One under another: a narrow frame, for a chip that draws none wider
+  -- than one of them.
+  static fn column(screens: table<Monitor>) -> nil
+    local at = 0.0
+    for screen in screens do
+      screen.left = 0.0
+      screen.top = at
+      at += screen.high()
+    end
+  end
+end

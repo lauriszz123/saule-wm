@@ -1,0 +1,318 @@
+import shine
+from uikit import *
+from wm import Client, DeskFiles, Launcher, Session, System
+from ui.DeskLayer import DeskLayer
+from ui.Desktop import Desktop
+from "wmapi" import BarMenu, BarMenuItem, DeskMenuItems, WmAppEvents
+from support.Computer import Computer
+
+-- The files on the desktop (`DeskFiles`): when Files is started to show
+-- them, the window it shows them in, which is none among the others, and
+-- the menus a right click opens there. Files itself is stood in for.
+
+class Ear implements WmAppEvents
+  opens: table<table<string>> = {}
+  chosen: table<string> = {}
+
+  fn init()
+  end
+
+  fn opened(arguments: table<string>)
+    Table.insert(self.opens, arguments)
+  end
+
+  fn fullScreen(window: integer, on: boolean)
+  end
+  fn fileMoved(was: string, now: string)
+  end
+
+  fn contextChosen(id: string)
+    Table.insert(self.chosen, id)
+  end
+
+  fn lookSaid(what: string)
+  end
+
+  fn ending()
+  end
+
+  fn menuChosen(id: string)
+  end
+
+  fn noticeAnswered(notice: integer, action: string, reply: string)
+  end
+
+  fn dragEntered(window: integer, paths: table<string>, x: float, y: float, wish: string)
+  end
+
+  fn dragMoved(x: float, y: float, wish: string)
+  end
+
+  fn dragLeft()
+  end
+
+  fn dropped(paths: table<string>, x: float, y: float, wish: string)
+  end
+
+  fn dragEnded(how: string)
+  end
+
+  fn mediaPressed(button: string)
+  end
+end
+
+class Desk
+  static ear: Ear? = nil
+
+  static folder: string = ""
+
+  -- An app called Files, which writes down what it is started with.
+  static fn install() -> nil
+    if Desk.folder == "" then
+      Desk.folder = Os.tmpname() .. ".apps"
+      Os.mkdir(Desk.folder, true)
+      local file = Io.open(Desk.folder .. "/files", IoMode.Write)!
+      file.write("#!/bin/sh\necho \"$1\" >> '" .. Desk.folder .. ".said'\n")
+      file.close()
+      Os.execute("chmod +x '" .. Desk.folder .. "/files'")
+    end
+    Os.remove(Desk.folder .. ".said")
+    Launcher.folder = Desk.folder
+  end
+
+  static fn started() -> string
+    local file = Io.open(Desk.folder .. ".said", IoMode.Read)
+    if file == nil then
+      return ""
+    end
+    local said = file!.read("a") ?? ""
+    file!.close()
+    return said
+  end
+
+  static fn click(x: float, y: float, button: integer = 1) -> nil
+    Headless.moveMouse(x, y)
+    Computer.frames(1)
+    Headless.pressMouse(button)
+    Computer.frames(1)
+    Headless.releaseMouse(button)
+    Computer.frames(2)
+  end
+
+  -- Files there, as the window 77 of the process 770, which hears.
+  static fn files(session: Session) -> Client
+    System.deskItems = 3
+    local ear = Ear()
+    Desk.ear = ear
+    session.appEvents[770] = ear
+    session.opensIn[770] = true
+    session.desk.adopt(session, 77, 770, 1280.0, 772.0)
+    Computer.frames(3)
+    return session.desk.client!
+  end
+
+  static fn titles() -> table<string>
+    local out: table<string> = {}
+    for node in Computer.t!.findAll(role: AccessRole.MenuItem) do
+      Table.insert(out, node.semantics.label ?? "")
+    end
+    return out
+  end
+end
+
+describe "The files on the desktop" do
+  before do
+    Desk.install()
+  end
+
+  after do
+    System.deskItems = 0
+    Headless.releaseMouse(1)
+    Headless.releaseMouse(2)
+    Computer.frames(2)
+  end
+
+  test "are started only where there are any, on a computer, windowed" do
+    local session = Computer.fresh()
+    expect(session.desk.wanted(session)).toBeFalse()
+    System.deskItems = 2
+    expect(session.desk.wanted(session)).toBeTrue()
+    session.windowed = false
+    expect(session.desk.wanted(session)).toBeFalse()
+    session.windowed = true
+    System.form = "tablet"
+    expect(session.desk.wanted(session)).toBeFalse()
+    System.form = "laptop"
+  end
+
+  test "are started once, with what has Files show them" do
+    Computer.fresh()
+    Computer.frames(5)
+    expect(Desk.started()).toBe("")
+    System.deskItems = 2
+    Computer.wait(3.0)
+    Os.sleep(0.3)
+    expect(Desk.started()).toBe("desktop:\n")
+  end
+
+  test "are no window among the others, and lie from the bar to the foot" do
+    local session = Computer.fresh()
+    local client = Desk.files(session)
+    expect(#session.clients).toBe(0)
+    expect(client.viewX).toBe(0.0)
+    expect(client.viewY).toBe(28.0)
+    expect(client.viewW).toBe(1280.0)
+  end
+
+  test "are told when the folder changed, and only then" do
+    local session = Computer.fresh()
+    Desk.files(session)
+    local count = #Desk.ear!.opens
+    Computer.frames(30)
+    expect(#Desk.ear!.opens).toBe(count)
+    System.deskRound += 1
+    Computer.frames(2)
+    expect(#Desk.ear!.opens).toBe(count + 1)
+    expect(Desk.ear!.opens[count + 1]!).toEqual({"look"})
+  end
+
+  test "have the keyboard once pressed, and a window takes it back" do
+    local session = Computer.fresh()
+    local client = Desk.files(session)
+    local window = Computer.window(5, "Notes", 200.0, 200.0)
+    expect(session.inUse()).toBe(window)
+    Desk.click(1000.0, 150.0)
+    expect(session.inUse()).toBe(client)
+    expect(session.focused == nil).toBeTrue()
+    Desk.click(400.0, 400.0)
+    expect(session.inUse()).toBe(window)
+  end
+
+  test "stay a moment after the last is gone, then end" do
+    local session = Computer.fresh()
+    Desk.files(session)
+    System.deskItems = 0
+    Computer.wait(2.0)
+    expect(session.desk.client != nil).toBeTrue()
+    Computer.wait(DeskFiles.linger)
+    expect(session.desk.client == nil).toBeTrue()
+  end
+
+  test "come over the windows while they ask something" do
+    local session = Computer.fresh()
+    Desk.files(session)
+    Computer.window(5, "Notes", 200.0, 200.0)
+    -- Its window is heard at a point where the two lie over one another.
+    Desk.click(400.0, 400.0)
+    expect(session.inUse()!.id).toBe(5)
+    session.desk.above = true
+    session.note("desktop files ask")
+    Computer.frames(2)
+    Desk.click(400.0, 400.0)
+    expect(session.inUse()!.id).toBe(77)
+    session.desk.above = false
+  end
+end
+
+describe "The desktop's right-click menu" do
+  before do
+    Desk.install()
+  end
+
+  after do
+    System.deskItems = 0
+    Headless.releaseMouse(2)
+    Computer.frames(2)
+  end
+
+  test "opens at the pointer on an empty desktop, and is done once there is somebody to" do
+    local session = Computer.fresh()
+    Desk.click(500.0, 400.0, 2)
+    Computer.wait(0.4)
+    for title in {"New Folder", "New File", "Get Info", "Change Wallpaper…", "Sort By"} do
+      expect(Table.contains(Desk.titles(), title)).toBeTrue()
+    end
+    Computer.t!.tap("New Folder", AccessRole.MenuItem)
+    expect(session.dockMenu).toBe("")
+    expect(session.desk.wanted(session)).toBeTrue()
+    Desk.files(session)
+    Computer.frames(3)
+    -- From the corner of its window, which begins under the bar.
+    expect(Desk.ear!.opens[#Desk.ear!.opens]!).toEqual({"new-folder", "500.0", "372.0"})
+  end
+
+  test "tiled, has the wallpaper and nothing that needs icons" do
+    Computer.fresh(windowed: false)
+    Desk.click(500.0, 400.0, 2)
+    Computer.wait(0.4)
+    expect(Desk.titles()).toEqual({"Change Wallpaper…"})
+  end
+
+  test "asked for by the files, is theirs, and they hear what was chosen" do
+    local session = Computer.fresh()
+    Desk.files(session)
+    local menu = DeskMenuItems.empty("name", true)
+    session.desk.asked(session, 770, menu, 300.0, 200.0)
+    Computer.wait(0.4)
+    expect(session.desk.menuY).toBe(228.0)
+    Computer.t!.tap("Sort By", AccessRole.MenuItem)
+    Computer.wait(0.2)
+    Computer.t!.tap("Kind", AccessRole.MenuItem)
+    expect(Desk.ear!.chosen).toEqual({"sort kind"})
+    expect(session.dockMenu).toBe("")
+    -- Another app cannot open one.
+    session.desk.asked(session, 99, menu, 300.0, 200.0)
+    expect(session.dockMenu).toBe("")
+  end
+
+  test "closed, leaves the files the keyboard they had" do
+    local session = Computer.fresh()
+    local client = Desk.files(session)
+    Desk.click(600.0, 300.0)
+    expect(client.keyed).toBeTrue()
+    session.desk.asked(session, 770, DeskMenuItems.empty("name", true), 300.0, 200.0)
+    Computer.wait(0.4)
+    session.closeDockMenu()
+    Computer.frames(4)
+    expect(client.keyed).toBeTrue()
+  end
+
+  test "stays on the screen in its corner" do
+    Computer.fresh()
+    Desk.click(1270.0, 690.0, 2)
+    Computer.wait(0.4)
+    for node in Computer.t!.findAll(role: AccessRole.MenuItem) do
+      expect(node.frame.x >= 0.0 and node.frame.x + node.frame.width <= 1280.0).toBeTrue()
+      expect(node.frame.y >= 0.0 and node.frame.y + node.frame.height <= 800.0).toBeTrue()
+    end
+  end
+end
+
+describe "Files let go over an empty desktop" do
+  after do
+    System.deskItems = 0
+    Headless.releaseMouse(1)
+    Computer.frames(2)
+  end
+
+  test "are put there by Files, started as they come" do
+    local session = Computer.fresh()
+    Headless.moveMouse(600.0, 300.0)
+    Headless.pressMouse(1)
+    Computer.frames(1)
+    session.drag.start(50, {"/home/a/plan.txt"}, "plan.txt")
+    Computer.at = {600.0, 300.0}
+    Computer.carry(640.0, 340.0)
+    expect(session.desk.wanted(session)).toBeTrue()
+    Computer.letGo()
+    Computer.frames(2)
+    expect(session.drag.on()).toBeFalse()
+    Desk.files(session)
+    Computer.frames(3)
+    local words = Desk.ear!.opens[#Desk.ear!.opens]!
+    expect(words[1]).toBe("drop")
+    expect(words[2]).toBe("640.0")
+    expect(words[3]).toBe("312.0")
+    expect(words[5]).toBe("/home/a/plan.txt")
+  end
+end

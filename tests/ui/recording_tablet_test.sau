@@ -1,0 +1,95 @@
+import shine
+from uikit import *
+from wm import ChipEncoder, Machine, ScreenRecording, Session, System
+from support.Tablet import Pad, app
+
+-- The screen recorded from a tablet's Control Centre, or a phone's
+-- (`WIDE=390`), by a finger. The encoder is a stand-in. `SHOTS=folder`
+-- keeps pictures.
+
+describe "Recording a tablet's screen" do
+  local home = Os.tmpname() .. "-home"
+  local homeWas = Os.getenv("SAULE_PERSON_HOME") ?? ""
+  local program = ScreenRecording.program
+  local wide = Os.getenv("WIDE") ?? "0"
+  local frames = fn(count: integer)
+    for i = 1, count do
+      Fake.advance(Tester.frameTime)
+      Pad.t!.pump()
+    end
+  end
+  local shot = fn(name: string)
+    local shots = Os.getenv("SHOTS")
+    if shots != nil then
+      Graphics.captureScreenshot(shots! .. "/" .. name .. wide .. ".png")
+      frames(1)
+    end
+  end
+
+  before do
+    -- Not this computer's own graphics chip.
+    ChipEncoder.nodes = ""
+    Os.mkdir(home, true)
+    Os.setenv("SAULE_PERSON_HOME", home)
+    local path = home .. "/encoder"
+    local file = Io.open(path, IoMode.Write)!
+    file.write("#!/bin/sh\nfor word; do case \"$word\" in *.mp4) into=$word;; esac; done; cat > \"$into\"\n")
+    file.close()
+    Os.spawn("chmod", {"755", path})!.wait()
+    ScreenRecording.program = path
+    Pad.phone = Machine.whole(wide)
+  end
+
+  after do
+    ScreenRecording.program = program
+    System.microphone = false
+    Os.setenv("SAULE_PERSON_HOME", homeWas)
+    Os.spawn("rm", {"-rf", home})!.wait()
+    Pad.done()
+  end
+
+  test "is chosen in Control Centre, counted down, and stopped from the bar after a question" do
+    Pad.fresh()
+    local session = Pad.session!
+    session.settingUp = false
+    session.locked = false
+    local t = Pad.t!
+    app(session, 1, "Letter")
+    session.home = false
+    frames(20)
+    session.openPanel("control")
+    frames(40)
+    System.microphone = true
+    t.tap("Screen Recording")
+    frames(60)
+    expect(session.panelDetail).toBe("record")
+    expect(t.has("Computer Sound")).toBeTrue()
+    expect(t.has("Microphone")).toBeTrue()
+    expect(session.film.sound).toBeFalse()
+    shot("record-card")
+    t.tap("Start Recording")
+    frames(40)
+    expect(session.recording).toBeFalse()
+    expect(session.recordsIn()).toBe(3)
+    expect(t.has("Computer Sound")).toBeFalse()
+    shot("record-count")
+    frames(160)
+    expect(session.recording).toBeTrue()
+    shot("record-pill")
+    t.tap("Stop Recording")
+    frames(30)
+    expect(session.recording).toBeTrue()
+    shot("record-ask")
+    t.tap("Stop")
+    expect(session.recording).toBeFalse()
+    local rounds = 0
+    while session.film.stands != "" and rounds < 4000 do
+      frames(1)
+      rounds += 1
+    end
+    expect(#Os.list(home .. "/Movies")).toBe(1)
+    expect(session.history[1]!.body).toBe("The recording was saved to Movies.")
+    frames(40)
+    shot("record-said")
+  end
+end

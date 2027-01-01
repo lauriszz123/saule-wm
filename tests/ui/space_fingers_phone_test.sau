@@ -1,0 +1,68 @@
+import shine
+from uikit import *
+from wm import Keymap, Pointer
+from ui.Desktop import Desktop
+from support.Tablet import Pad, app
+
+-- A phone with a touchpad or a keyboard put to it: as a tablet's
+-- (`space_fingers_tablet_test`).
+Pad.phone = 390
+
+describe "Three fingers on a phone" do
+  before do
+    Pointer.padDesktops = true
+    Pointer.padMission = true
+    Pad.fresh()
+    Pad.session!.settingUp = false
+    Pad.session!.locked = false
+  end
+
+  after do
+    Pad.done()
+  end
+
+  test "go between apps across, and open the app switcher up" do
+    local session = Pad.session!
+    app(session, 1, "Files")
+    app(session, 2, "Notes")
+    session.home = false
+    session.focus(session.clients[1])
+    Fake.advance(1)
+    session.focus(session.clients[2])
+    Fake.advance(1)
+    Pad.t!.wait(0.5)
+    local first = session.fullscreenClient()!.id
+    Headless.swipe(0.1, 0.0)
+    Pad.t!.pump(1)
+    expect(session.slide > 50.0).toBeTrue()
+    Headless.swipe(0.3, 0.0)
+    Pad.t!.pump(1)
+    Headless.endSwipe()
+    Pad.t!.wait(1.5)
+    expect(session.fullscreenClient()!.id != first).toBeTrue()
+    expect(#session.row()).toBe(1)
+    Headless.swipe(0.0, -0.1)
+    Pad.t!.pump(1)
+    Headless.endSwipe()
+    Pad.t!.wait(0.5)
+    expect(session.switcherOpen).toBeTrue()
+  end
+
+  test "the desktops' keys go between apps too" do
+    local session = Pad.session!
+    app(session, 1, "Files")
+    app(session, 2, "Notes")
+    session.home = false
+    session.focus(session.clients[1])
+    Fake.advance(1)
+    session.focus(session.clients[2])
+    Fake.advance(1)
+    Pad.t!.wait(0.5)
+    local first = session.fullscreenClient()!.id
+    Keymap.useSuper()
+    Desktop.shortcut(session, KeyEvent(KeyEventKind.Down, "left", ctrl: true))
+    Pad.t!.wait(1.5)
+    expect(session.fullscreenClient()!.id != first).toBeTrue()
+    expect(#session.row()).toBe(1)
+  end
+end

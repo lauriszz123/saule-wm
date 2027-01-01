@@ -4,7 +4,7 @@
 -- slow frame moves it as far as the quick ones it stands for.
 
 import shine
-from uikit import *
+from uikit import MotionPrefs
 
 export class WindowSpring
   -- How long one swing takes (seconds), and how much of it is damped (1:

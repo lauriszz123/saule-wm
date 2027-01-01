@@ -9,6 +9,7 @@ from support.Computer import Computer
 describe "Another desktop shown" do
   before do
     Computer.fresh()
+    Computer.desktops(4)
   end
 
   after do

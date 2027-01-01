@@ -1,0 +1,109 @@
+import shine
+from "wmapi" import WmOptions
+from service.Preferences import Preferences
+from service.SettingsService import SettingsService
+from support.Room import Room
+from wm import Keymap, Session, System
+
+-- Settings of the release before, in use: a lock set to "Never" stays so,
+-- and one never touched has the new times.
+
+-- What a settings file with `text` in it says.
+local fn read(text: string) -> WmOptions
+  local home = Os.tmpname()
+  Os.mkdir(home .. "/saule", true)
+  Os.setenv("XDG_CONFIG_HOME", home)
+  Os.mkdir(String.replace(Preferences.path(), "/wm.conf", ""), true)
+  local file = Io.open(Preferences.path(), IoMode.Write)!
+  file.write(text)
+  file.close()
+  return Preferences.load()!
+end
+
+-- A file the release before wrote itself (`tests/support/settings`): with
+-- nothing changed, or with the lock set to "Never".
+local fn kept(name: string) -> WmOptions
+  local file = Io.open("tests/support/settings/before-" .. name .. ".conf", IoMode.Read)!
+  local text = file.read("a") ?? ""
+  file.close()
+  return read(text)
+end
+
+local fn apply(session: Session, options: WmOptions) -> nil
+  SettingsService(session).apply(options)
+  -- Settings guess anew whose screen it is.
+  Keymap.host = "saule"
+end
+
+describe "Settings of before, in use" do
+  local was: string? = nil
+
+  before do
+    was = Os.getenv("XDG_CONFIG_HOME")
+  end
+
+  after do
+    System.askedForm = nil
+    Room.close()
+    if was == nil then
+      Os.unsetenv("XDG_CONFIG_HOME")
+    else
+      Os.setenv("XDG_CONFIG_HOME", was!)
+    end
+  end
+
+  test "never locked is never locked still, dark or asleep" do
+    local options = kept("never")
+    expect(options.passwordAfter).toBe(-1)
+    local session = Room.open(true, true, false)
+    apply(session, options)
+    -- The screen goes off at the new time, and nothing is asked.
+    Room.wait(302.0)
+    expect(session.screenOff).toBeTrue()
+    Room.touch()
+    expect(session.screenOff).toBeFalse()
+    expect(session.locked).toBeFalse()
+    -- So does the computer sleep.
+    Room.wait(602.0)
+    expect(Room.asked("sleep idle")).toBeTrue()
+    Room.slept(7200, "a key")
+    expect(session.screenOff).toBeFalse()
+    expect(session.locked).toBeFalse()
+    -- Kept over the next start, as its own choice.
+    Preferences.save(SettingsService(session).current())
+    expect(Preferences.load()!.passwordAfter).toBe(-1)
+  end
+
+  test "never locked is not locked by a sleep that was quicker than the screen" do
+    local session = Room.open(true, true, false)
+    apply(session, kept("never"))
+    Room.wait(1.0)
+    Room.says({sleeps: "1", slept: "50", woken: "the lid opened"})
+    Room.wait(1.0)
+    expect(session.locked).toBeFalse()
+  end
+
+  test "as they came, the computer locks at the new times" do
+    local options = kept("untouched")
+    local session = Room.open(true, true, false)
+    apply(session, options)
+    expect(session.rest.sleepBattery).toBe(600)
+    expect(session.rest.sleepCharger).toBe(1800)
+    Room.wait(302.0)
+    Room.touch()
+    expect(session.screenOff).toBeFalse()
+    expect(session.locked).toBeTrue()
+  end
+
+  test "a tablet's Auto-Lock at Never stays on, and its button and sleep lock" do
+    System.askedForm = "tablet"
+    local session = Room.open(true, true, false)
+    apply(session, kept("never"))
+    Room.wait(4000.0)
+    expect(session.screenOff).toBeFalse()
+    session.sleep()
+    Room.wait(2.0)
+    expect(Room.asked("sleep")).toBeTrue()
+    expect(session.locked).toBeTrue()
+  end
+end

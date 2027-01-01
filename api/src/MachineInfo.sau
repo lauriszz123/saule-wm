@@ -9,6 +9,7 @@
 
 from InputDevice import InputDevice
 from WifiNetwork import WifiNetwork
+from WmDisplay import WmDisplay
 from SoundOutput import SoundOutput
 from BluetoothDevice import BluetoothDevice
 from PackageUpdate import PackageUpdate
@@ -37,6 +38,12 @@ export class MachineInfo
   inputMuted: boolean = false
   headphones: string = "none"
   outputs: table<SoundOutput> = {}
+
+  -- The displays, the main one first, and whether they all show the same
+  -- (`WmSettings.setDisplay`, `arrangeDisplays`). None in a window on
+  -- another desktop, whose displays they are.
+  displays: table<WmDisplay> = {}
+  displaysMirrored: boolean = false
 
   -- Bluetooth: "none" (no radio, or the system has no Bluetooth), "off"
   -- or "on"; whether it is looking for devices; the devices found and
@@ -172,6 +179,8 @@ export class MachineInfo
   -- there is nothing to set.
   name: string = ""
   timeZone: string = "UTC"
+  -- The country or region, by its two letters; "" when none was chosen.
+  region: string = ""
   kept: boolean = false
 
   -- Who the computer is for, the short name their account goes by (what

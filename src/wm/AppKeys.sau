@@ -28,6 +28,17 @@ export class AppKeys
     }
   end
 
+  -- Command and `key`, as the desktop passes them on: the app is told the
+  -- Super key is down, and has the key with it.
+  static fn withCommand(key: string) -> table<KeyStroke>
+    return {
+      KeyStroke("lgui", true, false),
+      KeyStroke(key, true, false),
+      KeyStroke(key, false, false),
+      KeyStroke("lgui", false, false),
+    }
+  end
+
   static fn send(id: integer, strokes: table<KeyStroke>) -> nil
     for stroke in strokes do
       Compositor.sendKey(id, stroke.key, stroke.down, false, stroke.ctrl, false)

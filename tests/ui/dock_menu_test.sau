@@ -1,6 +1,6 @@
 import shine
 from uikit import *
-from wm import Session, Search, Program
+from wm import Launcher, Session, Search, Program
 from ui.DockMenu import DockMenu
 
 -- The Dock's menu for a Linux app the Dock has but the apps list does not
@@ -35,5 +35,39 @@ describe "The Dock menu of a Linux app" do
 
     Search.linuxList = before
     Os.remove(list)
+  end
+end
+
+-- Files cannot be taken out of the Dock, and nothing is said of that: the
+-- line over it stood there all the same, on top of the one over Quit.
+describe "The Dock menu of Files" do
+  test "has no line with nothing under it" do
+    local folder = Os.tmpname()
+    Os.remove(folder)
+    Os.mkdir(folder)
+    for name in {"files", "editor"} do
+      local f = Io.open(folder .. "/" .. name, IoMode.Write)!
+      f.write("x")
+      f.close()
+    end
+    local before = Launcher.folder
+    Launcher.folder = folder
+    local session = Session()
+    session.forgetPrograms()
+    local t = Tester(DockMenu(session, "files"), width: 800, height: 600)
+    t.settle()
+    expect(t.has("Open")).toBeTrue()
+    expect(#t.findAll(nil, AccessRole.Separator)).toBe(0)
+    t.close()
+    t = Tester(DockMenu(session, "editor"), width: 800, height: 600)
+    t.settle()
+    expect(t.has("Remove from Dock")).toBeTrue()
+    expect(#t.findAll(nil, AccessRole.Separator)).toBe(1)
+    t.close()
+    Launcher.folder = before
+    for name in {"files", "editor"} do
+      Os.remove(folder .. "/" .. name)
+    end
+    Os.remove(folder)
   end
 end

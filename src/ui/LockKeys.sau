@@ -1,0 +1,181 @@
+-- The keyboard while the screen is locked: every key pressed and all that
+-- is typed comes here, but for what the password's field has taken
+-- (`Desktop.shortcut`, `Desktop.body`), and none of it goes further.
+--
+--   any key       without a password, unlocks; with one, brings its field,
+--                 and what the key types is the first letter
+--   Escape        back to the time, what was typed forgotten
+--   Return        the password tried
+--   a modifier    alone, nothing, as on a Mac
+--
+-- On a tablet with a keyboard the time goes up as if swiped, and what is
+-- typed is the passcode's; a letter brings the field in place of the
+-- number pad.
+--
+-- The letters are kept here (`Session.password`) until the field has the
+-- keyboard, a frame or two later: none is lost, however quickly they come.
+
+import shine
+from uikit import *
+from wm import OnScreen, Session
+
+export class LockKeys
+  -- What the computer's own keys do, they do while it is locked too
+  -- (`Desktop.machineKey`): those that show or open nothing of a person's.
+  static machine: table<string, boolean> = {
+    volumeup: true,
+    volumedown: true,
+    mute: true,
+    brightnessup: true,
+    brightnessdown: true,
+    sleep: true,
+    power: true,
+    audioplay: true,
+    audiostop: true,
+    audionext: true,
+    audioprev: true,
+    capslock: true,
+    numlock: true,
+  }
+
+  -- Keys that type nothing and ask for nothing: held for the one after
+  -- them, or no key of a keyboard's.
+  static quiet: table<string, boolean> = {
+    lshift: true,
+    rshift: true,
+    lctrl: true,
+    rctrl: true,
+    lalt: true,
+    ralt: true,
+    lgui: true,
+    rgui: true,
+    capslock: true,
+    numlock: true,
+    controllerhome: true,
+  }
+
+  -- How long the field waits for somebody who went away again, seconds.
+  static patience: float = 60.0
+
+  -- Whether Command is held; the tests hold it by this.
+  static command: fn() -> boolean = fn() -> boolean
+    return Keyboard.isAnyDown({"lgui", "rgui"})
+  end
+
+  -- The key pressed last only woke the screen: what it types is dropped.
+  static local woke: boolean = false
+
+  static fn wake(session: Session, key: string) -> nil
+    LockKeys.woke = true
+    session.wake("the key " .. key)
+  end
+
+  -- A key pressed. Always taken: one left would go on to walk the focus
+  -- to what is behind the lock screen (Tab, the arrows).
+  static fn key(session: Session, e: KeyEvent) -> boolean
+    LockKeys.woke = false
+    if LockKeys.quiet[e.key] == true or session.checking then
+      return true
+    end
+    if not session.needsPassword() then
+      LockKeys.open(session)
+      return true
+    end
+    match e.key
+      case "escape" then LockKeys.rest(session)
+      case "return" then
+        if session.password == "" then
+          LockKeys.open(session)
+        elseif session.codeLength() == 0 then
+          session.submit(session.password)
+        end
+      case "backspace" then
+        LockKeys.open(session)
+        local length = String.len(session.password)
+        if length > 0 then
+          LockKeys.typed(session, String.sub(session.password, 1, length - 1))
+        end
+      case _ then LockKeys.open(session)
+    end
+    return true
+  end
+
+  -- What was typed, before the field has the keyboard. Taken while it is
+  -- locked, whatever is done with it.
+  static fn text(session: Session, text: string) -> boolean
+    if not session.locked then
+      return false
+    end
+    if LockKeys.command() or LockKeys.woke or session.screenOff or session.checking or not session.needsPassword() then
+      return true
+    end
+    -- The space, or the Return, that asked for the field is no letter.
+    if session.password == "" and String.trim(text) == "" then
+      return true
+    end
+    if session.tabletDevice() and not session.lockLetters and not LockKeys.digits(text) then
+      session.lockLetters = true
+      OnScreen.startWithLetters()
+    end
+    LockKeys.open(session)
+    LockKeys.typed(session, session.password .. text)
+    session.tryCode()
+    return true
+  end
+
+  -- What the field has now. A shortcut pressed in it writes nothing: Shine
+  -- gives a letter pressed with Command as typed too.
+  static fn entered(session: Session, text: string) -> nil
+    if LockKeys.command() and String.len(text) > String.len(session.password) then
+      session.note("a shortcut in the password")
+      return
+    end
+    session.password = text
+    session.wrong = false
+  end
+
+  static local fn digits(text: string) -> boolean
+    for i = 1, String.len(text) do
+      local letter = String.sub(text, i, i)
+      if letter < "0" or letter > "9" then
+        return false
+      end
+    end
+    return true
+  end
+
+  static local fn typed(session: Session, password: string) -> nil
+    session.password = password
+    session.wrong = false
+    session.note("password typed")
+  end
+
+  -- A key, a click or a tap: in, or to the password.
+  static fn open(session: Session) -> nil
+    if session.tabletDevice() then
+      if session.lockPage == "cover" and not session.lockHeld then
+        session.letGoLock(true)
+      end
+      return
+    end
+    if not session.needsPassword() then
+      session.unlock()
+    elseif not session.lockAsks then
+      session.lockAsks = true
+      session.note("lock asks")
+    end
+  end
+
+  -- Back to the time, what was typed forgotten. Where nobody has been let
+  -- in the field stays.
+  static fn rest(session: Session) -> nil
+    if session.tabletDevice() then
+      session.cancelPasscode()
+      return
+    end
+    session.password = ""
+    session.wrong = false
+    session.lockAsks = not session.signedIn
+    session.note("lock rests")
+  end
+end

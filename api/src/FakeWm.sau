@@ -77,7 +77,37 @@ export class FakeWm implements WmLink
 
   -- Whether the app takes files opened in it and dropped on it.
   opens: boolean = false
+  -- What the app last said it has open (`WmApp.showing`), how often it
+  -- did, and whether it keeps what is not saved.
+  showing: table<string> = {}
+  openSaid: integer = 0
+  keeps: boolean = false
   drops: boolean = false
+
+  -- Whether it follows what is dragged over it (`WmApp.onDrag`), what it
+  -- last said of that and whether it shows the place itself; and whether
+  -- something is carried over it now.
+  follows: boolean = false
+  dragSaid: string = ""
+  dragMarked: boolean = false
+  carrying: boolean = false
+
+  -- The right-click menu it opened at the pointer (`WmApp.contextMenu`),
+  -- and where; and what it shows in Quick Look ("" for nothing), out of
+  -- where, and what Preview said of it.
+  context: BarMenu? = nil
+  contextX: float = 0.0
+  contextY: float = 0.0
+  looked: string = ""
+  lookedFrom: table<float> = {}
+  lookSaid: table<string> = {}
+  lookWidth: float = 0.0
+  lookHeight: float = 0.0
+
+  -- The files the app said it has open (`WmApp.holdFiles`), and those it
+  -- said it moved, where each was and is (`WmApp.filesMoved`).
+  held: table<string> = {}
+  moves: table<string> = {}
 
   local events: WmAppEvents? = nil
 
@@ -150,12 +180,82 @@ export class FakeWm implements WmLink
     self.told().opened(arguments)
   end
 
+  -- Files carried to (`x`, `y`) over the app's window, in its points,
+  -- with the keys held that ask for `wish` ("copy", "move"): what the
+  -- app says letting go of them there would do ("" for nothing).
+  fn carry(paths: table<string>, x: float, y: float, wish: string = "") -> string
+    if not self.follows then
+      throw Error("the app does not follow what is dragged over it (`WmApp.onDrag`)")
+    end
+    if self.carrying then
+      self.told().dragMoved(x, y, wish)
+    else
+      self.carrying = true
+      self.told().dragEntered(1, paths, x, y, wish)
+    end
+    return self.dragSaid
+  end
+
+  -- They are carried off the window again, or no more.
+  fn carryOff() -> nil
+    self.carrying = false
+    self.dragSaid = ""
+    self.told().dragLeft()
+  end
+
+  -- They are let go there: what the app says became of them.
+  fn letGo(paths: table<string>, x: float, y: float, wish: string = "") -> string
+    self.carry(paths, x, y, wish)
+    self.carrying = false
+    self.told().dropped(paths, x, y)
+    return self.dragSaid
+  end
+
+  -- A file the app has open was moved by another.
+  fn moveFile(was: string, now: string) -> nil
+    self.told().fileMoved(was, now)
+  end
+
+  -- What the app dragged out was let go of elsewhere.
+  fn dragEnd(how: string) -> nil
+    self.told().dragEnded(how)
+  end
+
   -- Files dropped on the app's window at (`x`, `y`), in its points.
   fn drop(paths: table<string>, x: float = 0.0, y: float = 0.0) -> nil
+    if self.follows then
+      self.letGo(paths, x, y)
+      return
+    end
     if not self.drops then
       throw Error("the app does not take drops (`WmApp.onDrop`)")
     end
     self.told().dropped(paths, x, y)
+  end
+
+  -- Choose `item` from the right-click menu the app opened last.
+  fn chooseContext(item: string) -> nil
+    local menu = self.context
+    if menu == nil then
+      throw Error("the app opened no right-click menu (`WmApp.contextMenu`)")
+    end
+    for one in menu!.items do
+      if one.title == item then
+        if not one.enabled then
+          throw Error(item .. " cannot be chosen now")
+        end
+        self.context = nil
+        self.told().contextChosen(one.id)
+        return
+      end
+    end
+    throw Error("the right-click menu has no \"" .. item .. "\": " .. FakeWm.titles(menu!))
+  end
+
+  -- What is done in Quick Look: "closed", "next", "previous" or "open";
+  -- or, to Preview, "show PATH".
+  fn look(what: string) -> nil
+    self.told().lookSaid(what)
   end
 
   -- A media key pressed for what the app plays.
@@ -204,8 +304,37 @@ export class FakeWm implements WmLink
     self.opens = true
   end
 
+  fn setOpen(arguments: table<string>, keeps: boolean)
+    self.showing = arguments
+    self.openSaid += 1
+    self.keeps = keeps
+  end
+
+  -- The app's window fills the screen, or not (`WmAppEvents.fullScreen`).
+  fn fullScreen(on: boolean) -> nil
+    self.told().fullScreen(1, on)
+  end
+
+  -- The session ends (`WmAppEvents.ending`).
+  fn endSession()
+    self.told().ending()
+  end
+
   fn takeDrops()
     self.drops = true
+  end
+
+  fn followDrags()
+    self.follows = true
+  end
+
+  fn dragSays(how: string, marked: boolean)
+    self.dragSaid = how
+    self.dragMarked = marked
+  end
+
+  fn dragDone(how: string)
+    self.dragSaid = how
   end
 
   fn setMenus(menus: table<BarMenu>)
@@ -220,6 +349,25 @@ export class FakeWm implements WmLink
 
   fn startDrag(paths: table<string>, label: string)
     self.dragged = paths
+  end
+
+  fn contextMenu(menu: BarMenu, x: float, y: float)
+    self.context = menu
+    self.contextX = x
+    self.contextY = y
+  end
+
+  fn quickLook(path: string, place: table<float>)
+    self.looked = path
+    self.lookedFrom = place
+  end
+
+  fn lookSays(what: string, width: float, height: float)
+    Table.insert(self.lookSaid, what)
+    if what == "size" then
+      self.lookWidth = width
+      self.lookHeight = height
+    end
   end
 
   fn launch(name: string, arguments: table<string>) -> boolean
@@ -274,5 +422,15 @@ export class FakeWm implements WmLink
     notice.title = title
     notice.body = body
     Table.insert(self.notices, notice)
+  end
+
+  fn holdFiles(paths: table<string>)
+    self.held = paths
+  end
+
+  fn filesMoved(moves: table<string>)
+    for word in moves do
+      Table.insert(self.moves, word)
+    end
   end
 end

@@ -1,0 +1,35 @@
+-- Apps asked to quit: by Command+Q, the Dock's menu, or a card swiped away
+-- in the app switcher.
+--
+-- A Saule app is asked to close each of its windows, and quits with the
+-- last: one with text not saved asks about it first. A Linux app is told by
+-- Command+Q itself, in any one of its windows: the bridge ends all of it,
+-- with its item in the bar, which closing its windows alone leaves there.
+
+from shine import Compositor
+from Client import Client
+from AppKeys import AppKeys, KeyStroke
+
+export class Quitting
+  -- How a window is asked to close, and told keys: a test hears them itself.
+  static close: fn(integer) -> nil = fn(id: integer) -> nil
+    Compositor.requestClose(id)
+  end
+  static press: fn(integer, table<KeyStroke>) -> nil = fn(id: integer, strokes: table<KeyStroke>) -> nil
+    AppKeys.send(id, strokes)
+  end
+
+  -- `clients` asked; `linux` says which Linux app one is, "" for none.
+  static fn ask(clients: table<Client>, linux: fn(Client) -> string) -> nil
+    local told: table<string, boolean> = {}
+    for client in clients do
+      local app = linux(client)
+      if app == "" then
+        Quitting.close(client.id)
+      elseif told[app] != true then
+        told[app] = true
+        Quitting.press(client.id, AppKeys.withCommand("q"))
+      end
+    end
+  end
+end

@@ -1,0 +1,49 @@
+-- A click with Mod held, windowed: Command and a click, as on a Mac (pick
+-- one file more, open a link in a new tab). The window manager keeps Mod
+-- for itself until a key it gives the app comes with it
+-- (`ClientWindow.commandKey`), so a click has to say so too: the app is
+-- told that Super is down before the press and that it is up after the
+-- release. A Linux app is told Ctrl, which is what it goes by.
+
+from shine import Compositor
+from wm import Client, Session
+from Keys import Keys
+
+export class CommandClick
+  -- The window told, and which key, until the press is over.
+  static local id: integer = 0
+  static local held: string = ""
+
+  -- The key `client`'s app is told is down with a press now: "" for none.
+  -- `mod`: whether Mod is held.
+  static fn key(session: Session, client: Client, mod: boolean) -> string
+    if not mod or not session.windowed or session.resizing or client != session.inUse() then
+      return ""
+    end
+    if Session.linuxApp(client) != nil then
+      return "lctrl"
+    end
+    return "lgui"
+  end
+
+  static fn pressed(session: Session, client: Client) -> nil
+    CommandClick.over()
+    local name = CommandClick.key(session, client, Keys.modDown())
+    if name != "" then
+      CommandClick.id = client.id
+      CommandClick.held = name
+      Compositor.sendKey(client.id, name, true, false, name == "lctrl", false)
+    end
+  end
+
+  static fn over() -> nil
+    if CommandClick.held != "" then
+      Compositor.sendKey(CommandClick.id, CommandClick.held, false, false, false, false)
+      CommandClick.held = ""
+    end
+  end
+
+  static fn waits() -> boolean
+    return CommandClick.held != ""
+  end
+end

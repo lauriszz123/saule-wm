@@ -6,7 +6,7 @@
 -- Before the app has drawn anything, the window's own blank.
 
 import shine
-from uikit import *
+from uikit import Constraints, Display, Element, Size, View
 from wm import Client
 from Palette import Palette
 from ClientView import ClientView

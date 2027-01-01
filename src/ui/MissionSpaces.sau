@@ -1,0 +1,389 @@
+-- The desktops along the top of Mission Control, as on a Mac: each small,
+-- with its windows on it, the one on the screen ringed. A click goes to
+-- one, the cross in its corner takes it away, + makes another, and one
+-- dragged along the row goes to another place in it. A window dragged
+-- onto one of them, or onto the +, goes there (`MissionDrag`).
+--
+-- Where each stands is a number of its own (`at`), stepped toward its
+-- place in the row: another made, taken away or carried past, they make
+-- room and close up, moved and not built again.
+
+import shine
+from uikit import *
+from wm import Client, Screens, Session, Spaces
+from Palette import Palette
+from Wallpaper import Wallpaper
+from WindowPicture import WindowPicture
+from FrameStep import FrameStep
+from MissionDrag import MissionDrag, MissionHandle
+
+export class MissionSpaces extends View
+  session: Session
+  -- Where a window is on its desktop (`MissionControl.box`).
+  box: fn(Client) -> Rect?
+  -- The display whose desktops they are ("" the main one).
+  display: string
+
+  -- The largest each is, the gap between them, the + and the room at the
+  -- sides.
+  static wide: float = 150.0
+  static high: float = 94.0
+  static gap: float = 18.0
+  static plus: float = 54.0
+  static side: float = 48.0
+  static top: float = 14.0
+  -- Narrower than this, one is called by its number alone.
+  static named: float = 72.0
+  -- The room round one its cross hangs over.
+  static room: float = 11.0
+
+  -- Where each is along its display, by number; and the + of each display.
+  static local at: table<integer, float> = {}
+  static local plusAt: table<string, float> = {}
+
+  fn init(session: Session, box: fn(Client) -> Rect?, display: string = "", key: string? = nil)
+    self.super(key)
+    self.session = session
+    self.box = box
+    self.display = display
+  end
+
+  fn keepsDirection() -> boolean
+    return true
+  end
+
+  -- How large each of `display`'s is: as large as lets all of them stand in
+  -- the row.
+  static fn size(session: Session, display: string = "") -> Size
+    local screen = Screens.box(display)
+    local sw = screen.width
+    local sh = screen.height
+    local count = Math.max(#session.row(display), 1) as float
+    local space = sw - 2.0 * MissionSpaces.side - MissionSpaces.plus - count * MissionSpaces.gap
+    local w = Math.floor(Math.clamp(space / count, 24.0, MissionSpaces.wide)) as float
+    return Size(w, Math.floor(Math.min(w * sh / Math.max(sw, 1.0), MissionSpaces.high)) as float)
+  end
+
+  -- Whether there can be another.
+  static fn more(session: Session) -> boolean
+    return session.spaces.count() < Spaces.most
+  end
+
+  -- The numbers in the order they stand in now: a desktop carried along
+  -- the row is at the place it would be let go of in.
+  static fn order(session: Session, display: string = "") -> table<integer>
+    local out: table<integer> = {}
+    for space in session.row(display) do
+      Table.insert(out, space.number)
+    end
+    if Table.contains(out, MissionDrag.space) then
+      for i = #out, 1, -1 do
+        if out[i] == MissionDrag.space then
+          Table.remove(out, i)
+        end
+      end
+      Table.insert(out, MissionDrag.space, Math.clamp(MissionSpaces.placeAt(session, display), 1, #out + 1))
+    end
+    return out
+  end
+
+  -- Where the first stands.
+  static local fn first(session: Session, display: string, each: Size) -> float
+    local count = (#session.row(display)) as float
+    local all = count * each.width + (count - 1.0) * MissionSpaces.gap
+    if MissionSpaces.more(session) then
+      all += MissionSpaces.gap + MissionSpaces.plus
+    end
+    return Math.floor((Screens.box(display).width - all) / 2.0) as float
+  end
+
+  -- The place the desktop in the hand is over.
+  static fn placeAt(session: Session, display: string = "") -> integer
+    local each = MissionSpaces.size(session, display)
+    local middle = MissionDrag.x - Screens.box(display).x - MissionDrag.gripX + each.width / 2.0
+    local left = MissionSpaces.first(session, display, each)
+    local place = Math.floor((middle - left) / (each.width + MissionSpaces.gap)) + 1
+    return Math.clamp(place, 1, #session.row(display))
+  end
+
+  -- What is at (`x`, `y`) of the frame, on whichever display that is: a
+  -- desktop's number, -1 the +, 0 nothing.
+  static fn hit(session: Session, x: float, y: float, strip: float) -> integer
+    local display = Screens.at(x, y)
+    local screen = Screens.box(display)
+    x -= screen.x
+    if y - screen.y > strip then
+      return 0
+    end
+    local each = MissionSpaces.size(session, display)
+    local half = MissionSpaces.gap / 2.0
+    for space in session.row(display) do
+      local left: float? = MissionSpaces.at[space.number]
+      if left != nil and x >= left! - half and x < left! + each.width + half then
+        -- Nothing goes onto one an app fills.
+        if space.filled != 0 then
+          return 0
+        end
+        return space.number
+      end
+    end
+    local left: float? = MissionSpaces.plusAt[display]
+    if MissionSpaces.more(session) and left != nil and x >= left! - half and x < left! + MissionSpaces.plus + half then
+      return -1
+    end
+    return 0
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    MissionSpaces.step(self.session, self.display, Math.min(FrameStep.of(dt) * MotionPrefs.rate(Durations.track), 1.0))
+  end
+
+  -- Each nearer its place: `part` of the way. One not seen before is there.
+  static fn step(session: Session, display: string, part: float) -> nil
+    local each = MissionSpaces.size(session, display)
+    local x = MissionSpaces.first(session, display, each)
+    for number in MissionSpaces.order(session, display) do
+      MissionSpaces.at[number] = MissionSpaces.nearer(MissionSpaces.at[number], x, part)
+      if number == MissionDrag.space then
+        MissionSpaces.at[number] = MissionDrag.x - Screens.box(display).x - MissionDrag.gripX
+      end
+      x += each.width + MissionSpaces.gap
+    end
+    MissionSpaces.plusAt[display] = MissionSpaces.nearer(MissionSpaces.plusAt[display], x, part)
+  end
+
+  static local fn nearer(was: float?, target: float, part: float) -> float
+    if was == nil or MotionPrefs.reduced or Math.abs(target - was!) < 0.5 then
+      return target
+    end
+    return was! + (target - was!) * part
+  end
+
+  -- Forgotten once Mission Control has gone: next time they stand where
+  -- they belong from the first.
+  static fn forget() -> nil
+    MissionSpaces.at = {}
+    MissionSpaces.plusAt = {}
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local scratch = context.data().scratch
+    local screen = Screens.box(self.display)
+    local each = MissionSpaces.size(session, self.display)
+    if #Table.keys(MissionSpaces.plusAt) == 0 then
+      MissionSpaces.step(session, self.display, 1.0)
+    end
+    local hover = (scratch.hover as integer?) ?? 0
+    local layers: table<View> = {Spacer()}
+    local row = session.row(self.display)
+    for place = 1, #row do
+      local number = row[place].number
+      if number != MissionDrag.space then
+        Table.insert(layers, self.item(context, number, place, each, screen, hover == number))
+      end
+    end
+    if MissionSpaces.more(session) then
+      Table.insert(layers, self.another(each))
+    end
+    -- The one in the hand over the others.
+    if MissionDrag.space != 0 and session.workspaceOf(MissionDrag.space)?.display == self.display then
+      Table.insert(layers, self.item(context, MissionDrag.space, session.spaces.place(MissionDrag.space), each, screen, false))
+    end
+    return ZStack(mirrored: false, children: layers)
+  end
+
+  local fn item(context: BuildContext, number: integer, place: integer, each: Size, screen: Rect, hover: boolean) -> View
+    local session = self.session
+    local scratch = context.data().scratch
+    local room = MissionSpaces.room
+    local called = session.spaces.called(number)
+    local name = "Desktop " .. tostring(called)
+    local said = name
+    if each.width < MissionSpaces.named then
+      said = tostring(called)
+    end
+    -- An app that fills the screen: by its name.
+    local filler: Client? = nil
+    if session.workspaceOf(number) != nil then
+      filler = session.full.of(session.workspaceOf(number)!)
+    end
+    if filler != nil then
+      name = session.appName(filler!)
+      said = name
+    end
+    -- White in light and dark: what is behind is Mission Control's shade,
+    -- dark in both.
+    local ring = Palette.white(0.22)
+    if MissionDrag.over == number or (number == session.shownOn(self.display) and MissionDrag.over == 0) then
+      ring = Palette.accent
+    end
+    local framed = self.picture(number, each, screen).padding(2.5).background(ring, radius: 8.0)
+    local label: View = Text(said).font(12.0).foregroundStyle(Palette.white())
+    if filler != nil then
+      label = Text(said, maxLines: 1).font(12.0).foregroundStyle(Palette.white()).frame(maxWidth: each.width + 2.0 * room)
+    end
+    local face: View = VStack(alignment: StackAlignment.Center, spacing: 6.0, sizing: StackSize.Fit, children: {framed, label})
+      .padding(insets: EdgeInsets(left: room, top: room, right: room, bottom: 0.0))
+    local parts: table<View> = {face}
+    local more = #session.spaces.desktops(self.display) > 1 or filler != nil
+    if more and MissionDrag.space == 0 and MissionDrag.client == nil and (hover or session.tabletDevice()) then
+      -- As large as a finger on a tablet, as far as the picture has room.
+      local reach = 26.0
+      if session.tabletDevice() then
+        reach = Math.clamp(each.width * 0.5, 26.0, 44.0)
+      end
+      local cross = Pressable(MissionCross(filler != nil), radius: 12.0, onTap: fn()
+        if filler != nil then
+          session.setFull(filler!, false)
+        else
+          session.removeSpace(number)
+        end
+      end).accessibility(role: AccessRole.Button, label: match filler != nil
+        case true then "Exit Full Screen, " .. name
+        case false then "Remove " .. name
+      end)
+      Table.insert(parts, Positioned(left: 0.0, top: 0.0, width: reach, height: reach, child: cross))
+    end
+    local handle = MissionHandle(
+      ZStack(mirrored: false, children: parts).frame(width: each.width + 5.0 + 2.0 * room, height: each.height + 28.0 + room),
+      MissionHandle.heldIn(scratch, tostring(number)),
+      onTap: fn()
+        session.closeMission()
+        session.show(number)
+      end,
+      onOver: fn(over: boolean)
+        if over then
+          scratch.hover = number
+        elseif ((scratch.hover as integer?) ?? 0) == number then
+          scratch.hover = 0
+        end
+        context.markNeedsBuild()
+      end,
+      onStart: fn(x: float, y: float)
+        if #session.row(self.display) < 2 then
+          return
+        end
+        MissionDrag.clear()
+        MissionDrag.x = x
+        MissionDrag.y = y
+        MissionDrag.gripX = x - screen.x - (MissionSpaces.at[number] ?? 0.0)
+        MissionDrag.space = number
+        context.markNeedsBuild()
+      end,
+      onMove: fn(x: float, y: float)
+        MissionDrag.x = x
+        MissionDrag.y = y
+      end,
+      onDrop: fn(x: float, y: float)
+        if MissionDrag.space != number then
+          return
+        end
+        local to = MissionSpaces.placeAt(session, self.display)
+        MissionDrag.clear()
+        session.moveSpace(number, to)
+        context.markNeedsBuild()
+      end
+    ).accessibility(role: AccessRole.Button, label: name, selected: number == session.shownOn(self.display))
+    return MissionSpaces.standing(handle, MissionSpaces.top - room, "desktop" .. tostring(number), fn() -> float
+      return (MissionSpaces.at[number] ?? 0.0) - room - 2.5
+    end)
+  end
+
+  -- The desktop number `number`, small: the wallpaper and its windows'
+  -- latest pictures, which are there already.
+  local fn picture(number: integer, each: Size, screen: Rect) -> View
+    local k = each.width / Math.max(screen.width, 1.0)
+    local inside: table<View> = {
+      Spacer(),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Wallpaper(child: Spacer())),
+    }
+    local find = self.box
+    for client in self.session.clients do
+      if client.workspace == number and not client.minimised and not client.leaving and client != MissionDrag.client then
+        local box = find(client)
+        if box != nil then
+          Table.insert(inside, Positioned(
+            left: (box!.x - screen.x) * k,
+            top: (box!.y - screen.y) * k,
+            width: box!.width * k,
+            height: box!.height * k,
+            child: WindowPicture(client, radius: 2.0, key: "space" .. tostring(client.id))
+          ))
+        end
+      end
+    end
+    return Clip(child: ZStack(mirrored: false, children: inside)).frame(width: each.width, height: each.height)
+  end
+
+  -- The +.
+  local fn another(each: Size) -> View
+    local session = self.session
+    local fill = Palette.white(0.16)
+    if MissionDrag.over == -1 and Screens.at(MissionDrag.x, MissionDrag.y) == self.display then
+      fill = Palette.accent
+    end
+    local plus = Text("+").font(26.0).foregroundStyle(Palette.white())
+      .centered()
+      .frame(width: MissionSpaces.plus, height: Math.max(each.height, 44.0))
+      .background(fill, radius: 8.0)
+    local face = Pressable(plus, radius: 8.0, onTap: fn()
+      session.addSpace(self.display)
+    end).accessibility(role: AccessRole.Button, label: "Add Desktop")
+    return MissionSpaces.standing(face, MissionSpaces.top + 2.5, "another", fn() -> float
+      return MissionSpaces.plusAt[self.display] ?? 0.0
+    end)
+  end
+
+  -- `view` where `x` says along the row, `top` down it. What moves is as
+  -- wide as the row: the pointer finds only what is moved within the box of
+  -- its `Motion`.
+  static local fn standing(view: View, top: float, name: string, x: fn() -> float) -> View
+    local held = ZStack(mirrored: false, children: {Spacer(), Positioned(left: 0.0, top: top, child: view)})
+    return Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Motion(child: held, dx: x), key: name)
+  end
+end
+
+-- The cross that takes a desktop away, in the top left of what it is
+-- pressed by; or, for an app that fills the screen, the two arrows toward
+-- each other that bring it back to being a window.
+class MissionCross extends View
+  back: boolean
+
+  fn init(back: boolean)
+    self.super(nil)
+    self.back = back
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.constrain(Size(26.0, 26.0))
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local cx = x + 13.0
+    local cy = y + 13.0
+    Graphics.setColor(0.0, 0.0, 0.0, 0.35)
+    Graphics.circle("fill", cx, cy + 1.0, 12.0)
+    Graphics.setColor(0.93, 0.93, 0.95, 1.0)
+    Graphics.circle("fill", cx, cy, 11.0)
+    Graphics.setColor(0.2, 0.2, 0.22, 1.0)
+    Graphics.setLineWidth(1.8)
+    if self.back then
+      for way in {-1.0, 1.0} do
+        local tip = 1.5 * way
+        Graphics.line(cx + 5.5 * way, cy - 5.5 * way, cx + tip, cy - tip)
+        Graphics.line(cx + tip, cy - tip, cx + 5.0 * way, cy - tip)
+        Graphics.line(cx + tip, cy - tip, cx + tip, cy - 5.0 * way)
+      end
+    else
+      Graphics.line(cx - 4.0, cy - 4.0, cx + 4.0, cy + 4.0)
+      Graphics.line(cx + 4.0, cy - 4.0, cx - 4.0, cy + 4.0)
+    end
+    Graphics.setLineWidth(1.0)
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+  end
+end

@@ -1,0 +1,311 @@
+-- The menu bar of an app that fills the screen, as a Mac's: out of sight
+-- until the pointer is pushed against the top edge, when it slides in with
+-- the window's own title bar and its buttons under it; both go as the pointer
+-- leaves them, and stay while a menu is open.
+--
+-- An app that draws the strip across its top itself has that: the window
+-- moves down under the bar with it, as large as it was, and its buttons come
+-- over it. Any other has the window manager's title bar, over what it shows:
+-- a Linux app too, whose own has no buttons while it fills the screen. One
+-- with no bar at all (a game's) has only the menu bar.
+--
+-- Out as the screen is swiped to another desktop, it goes along with its
+-- app's, out as it was, and is away once that one is off the screen.
+--
+-- Not while a button is held, nor for an app that holds the pointer (a game
+-- turning its view with the mouse). Away, it looks where the pointer is as
+-- the pointer moves, and no more.
+
+import shine
+from uikit import Box, BuildContext, Color, Display, Divider, Durations, EdgeInsets, Element, Motion, MotionPrefs, PointerEvent, PointerKind
+from uikit import Positioned, Repaint, Size, Constraints, Spacer, StackAlignment, VStack, View, ZStack
+from wm import Client, Screens, Session
+from BarHere import BarHere
+from Chrome import Chrome
+from FrameStep import FrameStep
+from Palette import Palette
+from SpaceSlide import SpaceSlide
+from StatusBar import StatusBar
+from TitleBar import TitleBar
+
+export class FullReveal extends View
+  session: Session
+  -- The display it is on ("" the main one), and whether an app fills that.
+  display: string
+  covers: fn() -> boolean
+
+  static coming: float = Durations.slow
+  static going: float = Durations.away(Durations.slow)
+
+  -- How far each display's is out, 0 to 1, and whether it is wanted.
+  static at: table<string, float> = {}
+  static local wanted: table<string, boolean> = {}
+  -- The number of the desktop each came out over.
+  static local over: table<string, integer> = {}
+
+  fn init(session: Session, display: string, covers: fn() -> boolean, key: string? = nil)
+    self.super(key)
+    self.session = session
+    self.display = display
+    self.covers = covers
+  end
+
+  static fn eased(display: string) -> float
+    local left = 1.0 - Math.clamp(FullReveal.at[display] ?? 0.0, 0.0, 1.0)
+    return 1.0 - left * left * left
+  end
+
+  -- Whether what the app itself draws across its top is its title bar now.
+  static fn strips(client: Client, session: Session) -> boolean
+    return not client.ownFrame and not client.filledByApp and Chrome.unified(client, session) and Chrome.bar(client) <= 0.0
+  end
+
+  -- How far down `client`, filling `display`, is for the bar over it.
+  static fn down(client: Client, session: Session, display: string) -> float
+    if (FullReveal.at[display] ?? 0.0) <= 0.0 or not FullReveal.strips(client, session) then
+      return 0.0
+    end
+    return FullReveal.eased(display) * Palette.barHeight
+  end
+
+  -- The desktop it is out over, or the one shown while it is away.
+  local fn number() -> integer
+    if (FullReveal.at[self.display] ?? 0.0) > 0.0 then
+      return FullReveal.over[self.display] ?? self.session.shownOn(self.display)
+    end
+    return self.session.shownOn(self.display)
+  end
+
+  -- Whether the screen is between two desktops now, this one's app among
+  -- what is passing.
+  local fn carried() -> boolean
+    local session = self.session
+    return self.display == session.activeDisplay and self.filler() != nil
+      and (session.spaceHeld or session.spaceAt != (session.placeShown() as float))
+  end
+
+  -- The window filling the display, while it does.
+  local fn filler() -> Client?
+    local workspace = self.session.workspaceOf(self.number())
+    if workspace == nil then
+      return nil
+    end
+    return self.session.fillerOn(workspace!)
+  end
+
+  static local fn titled(client: Client?, session: Session) -> boolean
+    if client == nil or FullReveal.strips(client!, session) then
+      return false
+    end
+    return client!.barWanted > 0.0 or Chrome.bar(client!) > 0.0
+  end
+
+  -- How much of the screen's top it has, all of it out.
+  local fn depth(filler: Client?) -> float
+    local deep = Palette.barHeight
+    if FullReveal.titled(filler, self.session) then
+      deep += Palette.titleHeight
+    elseif filler != nil and FullReveal.strips(filler!, self.session) then
+      deep += filler!.barWanted
+    end
+    return deep
+  end
+
+  -- Whether the window manager has something else over the screen.
+  static fn busy(session: Session) -> boolean
+    return session.locked or session.settingUp or session.missionControl or session.missionReveal > 0.0
+      or session.shooting != "" or session.confirming != "" or session.launching or session.appsOpen or session.drag.on()
+  end
+
+  -- Whether an app that fills the screen has the mouse to itself now: what
+  -- hides at the screen's edges stays away.
+  static fn kept(client: Client?) -> boolean
+    return PointerEvent.primaryHeld or (client != nil and client!.holdsPointer)
+  end
+
+  local fn isWanted(filler: Client?) -> boolean
+    local session = self.session
+    local was = FullReveal.wanted[self.display] == true
+    local covers = self.covers
+    if filler == nil or not covers() or FullReveal.busy(session) then
+      return false
+    end
+    if self.display == session.activeDisplay and (session.menuOpen or session.appMenuOpen or session.panel != "") then
+      return true
+    end
+    local rawX, rawY = Mouse.getPos()
+    local x = Display.toLogical(rawX)
+    local y = Display.toLogical(rawY)
+    if Screens.several() then
+      if Screens.at(x, y) != self.display then
+        return false
+      end
+      y -= Screens.box(self.display).y
+    end
+    if was then
+      return not filler!.holdsPointer and y <= self.depth(filler) + 6.0
+    end
+    return y <= 1.0 and not FullReveal.kept(filler)
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local at = FullReveal.at[self.display] ?? 0.0
+    local covers = self.covers
+    if at <= 0.0 and not covers() then
+      FullReveal.wanted[self.display] = false
+      return
+    end
+    local filler = self.filler()
+    if at > 0.0 and self.carried() then
+      return
+    end
+    if at <= 0.0 then
+      FullReveal.over[self.display] = self.session.shownOn(self.display)
+    elseif filler != nil and self.number() != self.session.shownOn(self.display) then
+      -- Off the screen with its app.
+      filler!.buttonsOut = false
+      FullReveal.at[self.display] = 0.0
+      FullReveal.wanted[self.display] = false
+      el.markNeedsBuild()
+      return
+    end
+    local wanted = self.isWanted(filler)
+    FullReveal.wanted[self.display] = wanted
+    if filler != nil then
+      filler!.buttonsOut = wanted
+    end
+    local to = 0.0
+    local time = FullReveal.going
+    if wanted then
+      to = 1.0
+      time = FullReveal.coming
+    end
+    if at == to then
+      return
+    end
+    local step = FrameStep.of(dt) / MotionPrefs.time(time)
+    if MotionPrefs.reduced then
+      step = FrameStep.of(dt) / MotionPrefs.crossFade
+    end
+    local was = at
+    if to > at then
+      at = Math.min(to, at + step)
+    else
+      at = Math.max(to, at - step)
+    end
+    FullReveal.at[self.display] = at
+    -- Built as it starts to come and once it has gone; between, it moves.
+    if was == 0.0 or at == 0.0 then
+      el.markNeedsBuild()
+    end
+    local m = Element.paintMargin
+    el.markMovedWithin(0.0, -m, el.size.width, self.depth(filler) + m, false)
+    Repaint.request("FullReveal")
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local display = self.display
+    if (FullReveal.at[display] ?? 0.0) <= 0.0 then
+      return Spacer()
+    end
+    local filler = self.filler()
+    local titled = FullReveal.titled(filler, session)
+    local deep = Palette.barHeight
+    if titled then
+      deep += Palette.titleHeight
+    end
+    local bar: View = StatusBar(session, display: display)
+    if Screens.several() then
+      bar = BarHere(display, bar)
+    end
+    local rows: table<View> = {
+      Positioned(left: 0.0, top: 0.0, right: 0.0, height: deep, child: BarGround()),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, height: Palette.barHeight, child: bar),
+    }
+    local high = deep
+    if titled then
+      local title = TitleBar(filler!, session, Spacer())
+      Table.insert(rows, Positioned(left: 0.0, top: Palette.barHeight, right: 0.0, height: Palette.titleHeight, child: title))
+      Table.insert(rows, Positioned(left: 0.0, right: 0.0, top: deep - 1.0, height: 1.0, child: Box(color: Palette.outline)))
+    elseif filler != nil and FullReveal.strips(filler!, session) then
+      -- Over the app's own strip, where a window's stand over it.
+      high += filler!.barWanted
+      local buttons = TitleBar(filler!, session, Spacer(), bare: true)
+      local wide = Chrome.reach(filler!)
+      if Chrome.turned(filler!) then
+        Table.insert(rows, Positioned(right: 0.0, top: deep, width: wide, height: filler!.barWanted, child: buttons))
+      else
+        Table.insert(rows, Positioned(left: 0.0, top: deep, width: wide, height: filler!.barWanted, child: buttons))
+      end
+    end
+    local number = self.number()
+    local moving = Motion(child: ZStack(mirrored: false, children: rows), dx: fn() -> float
+      if display != session.activeDisplay then
+        return 0.0
+      end
+      return SpaceSlide.along(session, Math.max(session.spaces.place(number), 1))
+    end, dy: fn() -> float
+      if MotionPrefs.reduced then
+        return 0.0
+      end
+      return -(1.0 - FullReveal.eased(display)) * deep
+    end, opacity: fn() -> float
+      local seen = 1.0
+      if display == session.activeDisplay then
+        seen = SpaceSlide.seen(session, Math.max(session.spaces.place(number), 1))
+      end
+      if MotionPrefs.reduced then
+        return (FullReveal.at[display] ?? 0.0) * seen
+      end
+      return FullReveal.eased(display) * seen
+    end)
+    return VStack(alignment: StackAlignment.Fill) do
+      moving.frame(height: high)
+      Spacer()
+    end
+  end
+
+  -- The window down under the bar is drawn there: made a window again, it
+  -- goes to its place from there (`WindowMotion`).
+  fn paint(el: Element, x: float, y: float) -> nil
+    local filler = self.filler()
+    if filler != nil then
+      local down = FullReveal.down(filler!, self.session, self.display)
+      if down > 0.0 then
+        filler!.drawnY = y + down
+      end
+    end
+    el.paintChildren(x, y)
+  end
+end
+
+-- Under the bar over an app: the bar's glass is made for a wallpaper, and
+-- over a video or a white page what is on it could not be read. Nothing
+-- pressed on it reaches the app.
+class BarGround extends View
+  fn init(key: string? = nil)
+    self.super(key)
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn occludes(el: Element) -> boolean
+    return true
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    return event.kind == PointerKind.Down and inside
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    Palette.titleFill(true).withAlpha(0.96).apply()
+    Graphics.rectangle("fill", x, y, el.size.width, el.size.height)
+  end
+end

@@ -8,15 +8,19 @@
 import shine
 from uikit import *
 from wm import Client, Session
+from MissionDrag import MissionDrag
 
 export class MissionFlight extends SingleChildView
   session: Session
   client: Client
+  -- Where it is on the screen.
+  was: Rect
 
-  fn init(child: View, session: Session, client: Client, key: string? = nil)
+  fn init(child: View, session: Session, client: Client, was: Rect, key: string? = nil)
     self.super(child, key)
     self.session = session
     self.client = client
+    self.was = was
   end
 
   -- How far it has come, quick at first and settling, both ways.
@@ -26,6 +30,10 @@ export class MissionFlight extends SingleChildView
   end
 
   fn paint(el: Element, x: float, y: float) -> nil
+    -- In the hand, it is there and not here (`MissionCarried`).
+    if MissionDrag.client == self.client then
+      return
+    end
     local e = MissionFlight.eased(self.session)
     if e >= 1.0 then
       el.paintChildren(x, y)
@@ -38,11 +46,11 @@ export class MissionFlight extends SingleChildView
       Graphics.setOpacity(was)
       return
     end
-    local client = self.client
+    local was = self.was
     local w = Math.max(el.size.width, 1.0)
-    local k = (client.drawnW + (w - client.drawnW) * e) / w
+    local k = (was.width + (w - was.width) * e) / w
     Graphics.push()
-    Graphics.translate(client.drawnX + (x - client.drawnX) * e, client.drawnY + (y - client.drawnY) * e)
+    Graphics.translate(was.x + (x - was.x) * e, was.y + (y - was.y) * e)
     Graphics.scale(k, k)
     Graphics.translate(-x, -y)
     el.paintChildren(x, y)

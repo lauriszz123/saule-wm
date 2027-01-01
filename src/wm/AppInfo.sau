@@ -49,6 +49,14 @@ export class Notice
   pid: integer
   held: boolean
 
+  -- Of a Linux app (`WmSettings.noticeOf`): `pid` is the Wayland bridge's
+  -- then, told how it went even where it has no buttons, and it is the
+  -- bridge that brings the app forward.
+  linux: boolean = false
+
+  -- The recording it says was kept, which it opens; "" for none.
+  file: string = ""
+
   fn init(title: string, body: string, at: float, app: string = "", stamp: integer = 0)
     self.title = title
     self.body = body
@@ -68,5 +76,10 @@ export class Notice
   -- It has buttons, or a field, to answer it with.
   fn asks() -> boolean
     return #self.actions > 0 or self.reply != ""
+  end
+
+  -- Somebody is to be told as it goes.
+  fn awaited() -> boolean
+    return self.pid != 0 and (self.linux or self.asks())
   end
 end

@@ -1,0 +1,41 @@
+from Clipping import Clipping
+
+-- Text and links dragged as files, and read as what they are.
+describe "Something dragged that is not a file" do
+  local folder = ""
+
+  local put = fn(name: string, text: string) -> string
+    local file = Io.open(folder .. name, IoMode.Write)!
+    file.write(text)
+    file.close()
+    return folder .. name
+  end
+
+  before do
+    folder = Os.tmpname() .. "-run"
+    Os.mkdir(folder)
+    Os.mkdir(folder .. "/saule-dragged")
+    folder = folder .. "/saule-dragged/"
+  end
+
+  test "its text is had, a link's as its address" do
+    local text = put("Some words.txt", "Some words\nand more")
+    local link = put("A place.webloc", "<plist version=\"1.0\"><dict><key>URL</key><string>https://example.org/a?b=1&amp;c=2</string></dict></plist>")
+    expect(Clipping.text(text)).toBe("Some words\nand more")
+    expect(Clipping.text(link)).toBe("https://example.org/a?b=1&c=2")
+    expect(Clipping.texts({text, link})).toBe("Some words\nand more\nhttps://example.org/a?b=1&c=2")
+  end
+
+  test "a picture and a person's own file are files" do
+    expect(Clipping.text(put("cat.png", "x"))).toBe(nil)
+    expect(Clipping.text("/home/a/notes.txt")).toBe(nil)
+    expect(Clipping.texts({put("a.txt", "a"), "/home/a/notes.txt"})).toBe(nil)
+  end
+
+  test "a file that says where a link goes sends nobody to the computer's own files" do
+    expect(Clipping.link(put("a.url", "[InternetShortcut]\r\nURL=https://example.org/\r\n"))).toBe("https://example.org/")
+    expect(Clipping.link(put("b.url", "[InternetShortcut]\r\nURL=file:///etc/passwd\r\n"))).toBe(nil)
+    expect(Clipping.link(put("c.webloc", "<string>javascript:alert(1)</string>"))).toBe(nil)
+    expect(Clipping.link(put("d.webloc", "nothing"))).toBe(nil)
+  end
+end

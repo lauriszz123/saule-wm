@@ -5,7 +5,7 @@
 
 import shine
 from uikit import *
-from wm import Client, Keymap, Pointer, Session
+from wm import AppKeys, Client, Keymap, Pointer, Session
 from ClientView import ClientView
 from Keys import Keys
 
@@ -55,11 +55,14 @@ export class ClientWindow extends View
     if self.session.ownsKeyboard() then
       if node.hasFocus() then
         node.letGo()
+      elseif self.client.keyed then
+        -- Let go of as it was being shown elsewhere (`rehoused`).
+        Session.tellFocus(self.client, false)
       end
       return
     end
 
-    if self.session.focused == self.client and not node.hasFocus() then
+    if self.session.inUse() == self.client and not node.hasFocus() then
       node.requestFocus()
     end
   end
@@ -72,6 +75,10 @@ export class ClientWindow extends View
 
     return Focus(
       node: node,
+      -- Shown here from this frame on, and somewhere else till the last: it
+      -- has the keyboard at once, not from its next `tick`. A key let go of
+      -- in between would stay down for the app, and repeat for good.
+      autofocus: client.rehoused() and session.focused == client and not session.ownsKeyboard(),
       wantsText: true,
       -- The app keeps the keyboard through a click on the bar or the Dock.
       keepsKeyboard: true,
@@ -82,10 +89,7 @@ export class ClientWindow extends View
         return ClientWindow.forwardKey(session, id, e, false)
       end,
       onText: fn(text: string) -> boolean
-        -- Typed with the window manager's key held, it was a shortcut
-        -- (Super+Shift+2 types "@"); typed in resize mode, it was a stray
-        -- key. Neither is the app's.
-        if Keys.modDown() or session.resizing then
+        if not ClientWindow.takesText(session) then
           return false
         end
         Compositor.sendText(id, text)
@@ -97,9 +101,18 @@ export class ClientWindow extends View
         if session.find(id) == nil then
           return
         end
-        Compositor.sendFocus(id, focused)
+        -- Shown in another part of the screen from one frame to the next, to
+        -- fill it or back, it has the keyboard all the while: an app told
+        -- otherwise stops its game or its video, and lets go of the pointer.
+        if client.keyed and client.rehoused() and session.focused == client and not session.ownsKeyboard() then
+          return
+        end
+        Session.tellFocus(client, focused)
         if focused then
           session.focus(client)
+          if session.copies.dueIn(id) then
+            AppKeys.send(id, AppKeys.withCommand("v"))
+          end
         end
       end,
       child: ClientView(
@@ -126,9 +139,6 @@ export class ClientWindow extends View
     printscreen: true,
     -- A controller's middle button (`HomeButton`).
     controllerhome: true,
-    -- Three fingers swept a touchpad up or down.
-    swipeup: true,
-    swipedown: true,
   }
 
   -- Pass a key on to the app, except the window manager's own shortcuts,
@@ -197,16 +207,63 @@ export class ClientWindow extends View
     return true
   end
 
+  static fn byWord(session: Session, id: integer, e: KeyEvent) -> boolean
+    if not session.windowed or session.resizing or session.recordingKeys() then
+      return false
+    end
+    if not e.alt or e.ctrl or e.meta or Keys.modHeld(e) or Keys.isShortcut(e) then
+      return false
+    end
+    if not Table.contains({"left", "right", "backspace", "delete"}, e.key) then
+      return false
+    end
+    local client = session.find(id)
+    return client != nil and Session.linuxApp(client!) != nil
+  end
+
+  -- The last key pressed was pressed with the window manager's key.
+  static local withMod: boolean = false
+
+  -- Whether what was typed is the app's. Typed with the window manager's key
+  -- held, it was a shortcut (Super+Shift+2 types "@"): told by the key just
+  -- before it, as that key may be up again by the time a slow frame asks.
+  -- Typed in resize mode, it was a stray key. Nor is anything typed once the
+  -- screen is locked, though the window has the keyboard until the lock
+  -- screen is there; and what a key types that only lit the dark screen.
+  static fn takesText(session: Session) -> boolean
+    if ClientWindow.withMod or Keys.modDown() then
+      return false
+    end
+    return not (session.resizing or session.locked or session.rest.keyWoke)
+  end
+
   static fn forwardKey(
     session: Session,
     id: integer,
     e: KeyEvent,
     down: boolean
   ) -> boolean
+    if down then
+      ClientWindow.withMod = Keys.modHeld(e)
+    end
     -- The keys with a picture on them (volume, brightness, sleep, power)
     -- are the computer's, whichever window has the keyboard: never the
     -- app's, down or up.
     if ClientWindow.machineKeys[e.key] == true then
+      return false
+    end
+    -- Locked, no key is an app's: this window has the keyboard until the
+    -- lock screen is there, a frame later. Nor with the screen dark: it
+    -- wakes that (`Desktop.shortcut`).
+    if (session.locked or session.screenOff) and down then
+      return false
+    end
+    if down then
+      session.rest.keyWoke = false
+    end
+    -- Files being carried are put back by Escape, which is then not the
+    -- app's: it goes on to the desktop.
+    if down and e.key == "escape" and session.drag.held() then
       return false
     end
     -- Windowed, a Mac's keys: Mod is the app's Command (`commandKey`), for
@@ -220,6 +277,15 @@ export class ClientWindow extends View
         Compositor.sendKey(id, "lshift", true, true, false, false)
       end
       Compositor.sendKey(id, e.key, true, e.shift, false, false)
+      return true
+    end
+    -- Windowed, Option and an arrow, Backspace or Delete is by a word, as on
+    -- a Mac: Saule's own apps have it so, and the Linux apps' bridge makes
+    -- it theirs (`keys::word_as`), told by Super down with it.
+    if down and ClientWindow.byWord(session, id, e) then
+      Compositor.sendKey(id, "lgui", true, false, false, false)
+      Compositor.sendKey(id, e.key, true, e.shift, false, true)
+      Compositor.sendKey(id, "lgui", false, false, false, false)
       return true
     end
     local ours = Keys.modHeld(e) or (e.ctrl and e.alt) or Keys.isShortcut(e)

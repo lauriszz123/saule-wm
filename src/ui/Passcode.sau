@@ -1,0 +1,180 @@
+-- What is under the time on a tablet's lock screen with a password
+-- (`TabletLock`): the number pad, or a field and the keyboard. The right
+-- one given, it fades away over what was on the screen, its dots full
+-- (`Session.lockAway`).
+
+import shine
+from uikit import *
+from wm import OnScreen, Session
+from Palette import Palette
+from TouchKeyboard import TouchKeyboard
+from LockKeys import LockKeys
+from LockScreen import LockScreen
+from PadKey import PadKey
+
+export class Passcode
+  -- A ring, and from one to the next.
+  static ring: float = 13.0
+  static pitch: float = 35.0
+
+  -- The passcode: the number pad, or the field and the keyboard.
+  static fn page(session: Session) -> View
+    if session.lockLetters then
+      return Passcode.letters(session)
+    end
+    local said = "Enter Passcode"
+    if session.checking then
+      said = "Verifying…"
+    elseif session.wrong then
+      said = "Incorrect Passcode"
+    end
+
+    -- A ring for each digit the code has, filled as they are typed; where
+    -- that is not known, a dot for each typed, and four at least.
+    local typed = #session.password
+    if not session.locked then
+      typed = session.lockTyped
+    end
+    local known = session.codeLength()
+    local count = known
+    if known == 0 then
+      count = Math.max(typed, 4)
+    end
+    -- Closer together where a long one would not fit on a phone.
+    local w, _ = Window.getSize()
+    local pitch = Math.min(Passcode.pitch, ((w as float) / Window.getScale() - 64.0) / (count as float))
+    local round = Math.min(Passcode.ring, pitch * 0.65)
+    local dots: table<View> = {}
+    for i = 1, count do
+      local dot = Spacer().frame(width: round, height: round)
+      if i <= typed then
+        Table.insert(dots, dot.background(PadKey.ink, radius: round / 2.0))
+      else
+        Table.insert(dots, dot.background(Palette.clear, radius: round / 2.0, border: PadKey.ink))
+      end
+    end
+    -- Wrong: side to side, settling.
+    local shake = LockScreen.shake(session)
+    local dotRow = HStack(sizing: StackSize.Fit, spacing: pitch - round, children: dots)
+    local shaken = HStack(sizing: StackSize.Fit, children: {
+      Spacer().frame(width: Math.max(shake, 0.0) * 2.0),
+      dotRow,
+      Spacer().frame(width: Math.max(-shake, 0.0) * 2.0),
+    })
+
+    local rows: table<View> = {}
+    for r = 0, 2 do
+      local row: table<View> = {}
+      for c = 1, 3 do
+        local digit = r * 3 + c
+        Table.insert(row, PadKey(session, digit))
+      end
+      Table.insert(rows, HStack(sizing: StackSize.Fit, spacing: 24.0, children: row))
+    end
+    local low = PadKey.low()
+    local apart = fn(full: float, close: float) -> float
+      if low then
+        return close
+      end
+      return full
+    end
+    local erase = "Cancel"
+    if typed > 0 then
+      erase = "Delete"
+    end
+    local last = HStack(sizing: StackSize.Fit, spacing: 24.0, children: {
+      PadKey.word("Letters", fn()
+        OnScreen.startWithLetters()
+        session.toggleLetters()
+      end),
+      PadKey(session, 0),
+      PadKey.word(erase, fn()
+        if #session.password > 0 then
+          session.eraseDigit()
+        else
+          session.cancelPasscode()
+        end
+      end),
+    })
+    Table.insert(rows, last)
+
+    -- OK, once there is something to try; a code whose length is known is
+    -- tried with its last digit.
+    local ok: View = Spacer().frame(height: 34.0)
+    if known == 0 and typed > 0 and session.locked and not session.checking then
+      ok = PadKey.ok(session)
+    end
+
+    return VStack(alignment: StackAlignment.Center) do
+      Spacer().expanded()
+      Text(said).font(20.0).foregroundStyle(PadKey.ink)
+      Spacer().frame(height: apart(18.0, 8.0))
+      show(shaken)
+      Spacer().frame(height: apart(14.0, 4.0))
+      show(ok)
+      Spacer().frame(height: apart(22.0, 4.0))
+      VStack(alignment: StackAlignment.Center, spacing: apart(16.0, 8.0), children: rows)
+      Spacer().expanded()
+    end
+  end
+
+  -- A password with letters: its field over the keyboard.
+  static fn letters(session: Session) -> View
+    local said = "Enter Password"
+    if session.checking then
+      said = "Verifying…"
+    elseif session.wrong then
+      said = "Incorrect Password"
+    end
+    -- A phone's screen is as narrow as the field, or narrower.
+    local w, _ = Window.getSize()
+    local wide = Math.min(320.0, (w as float) / Window.getScale() - 48.0)
+    local field = TextField(
+      value: session.password,
+      placeholder: "Password",
+      style: TextStyle(PadKey.ink, 16.0),
+      placeholderStyle: TextStyle(PadKey.faint, 16.0),
+      background: Palette.wash,
+      border: Palette.clear,
+      focusBorder: Palette.clear,
+      padding: EdgeInsets.only(left: 16.0, top: 10.0, right: 36.0, bottom: 10.0),
+      radius: 12.0,
+      width: wide,
+      enabled: not session.checking,
+      autofocus: true,
+      obscure: true,
+      node: LockScreen.node,
+      onChanged: fn(text: string)
+        LockKeys.entered(session, text)
+      end,
+      onSubmitted: fn(text: string)
+        if text != "" then
+          session.submit(text)
+        end
+      end,
+      key: "tabletPassword"
+    )
+    local shake = LockScreen.shake(session)
+    local shaken = HStack(sizing: StackSize.Fit, children: {
+      Spacer().frame(width: Math.max(shake, 0.0) * 2.0),
+      LockScreen.marked(field),
+      Spacer().frame(width: Math.max(-shake, 0.0) * 2.0),
+    })
+    local back = PadKey.word("Numbers", fn()
+      session.toggleLetters()
+    end, 100.0)
+    local cancel = PadKey.word("Cancel", fn()
+      session.cancelPasscode()
+    end, 100.0)
+    return VStack(alignment: StackAlignment.Fill) do
+      Spacer().expanded()
+      Text(said).font(20.0).foregroundStyle(PadKey.ink).centered()
+      Spacer().frame(height: 18.0)
+      shaken.centered()
+      Spacer().frame(height: 10.0)
+      HStack(children: {Spacer().expanded(), back, Spacer().frame(width: 16.0), cancel, Spacer().expanded()})
+      Spacer().expanded()
+      TouchKeyboard(session, key: "lockKeyboard").frame(height: TouchKeyboard.height())
+    end
+  end
+end

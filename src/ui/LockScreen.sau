@@ -1,89 +1,168 @@
 -- The locked screen, and the screen the computer starts at when it has a
 -- password: the wallpaper, darkened toward the edges, the time large and
--- the date under it, over everything, as a Mac's.
+-- the date over it, and at the foot who is asked, as a Mac's.
 --
+--                                              US
+--                 Tuesday 24 November
 --                        14:05
---                   Tuesday 24 November
 --
 --                         ( A )
 --                      Ada Lovelace
 --                  ┌──────────────────┐
---                  │ Enter Password   │
+--                  │ Enter Password ⇪ │
 --                  └──────────────────┘
 --
 --                  Restart      Shut Down
 --
--- With a password, it is typed and Enter asks the system whether it is
--- right (`Session.submit`): the session can't read what is kept of it.
--- A wrong one says so and is cleared; the system makes each wrong one in
--- a row wait longer for its answer. Without a password a click or Enter
--- unlocks, which keeps a glance or a stray key out, not a person.
+-- Any key, a click or a tap opens it (`LockKeys`). Without a password it
+-- is unlocked; with one the field comes, the key's letter in it, and
+-- Return asks the system whether the password is right
+-- (`Session.submit`): the session can't read what is kept of it. A wrong
+-- one shakes the field and is cleared; the system makes each wrong one in
+-- a row wait longer for its answer. Escape, or a minute without a key,
+-- and it is back at the time.
 --
--- Until somebody has been let in, it is where the computer starts, and
--- offers what a computer nobody is using yet can do: restart, or turn
--- off.
+-- Caps Lock shows as a mark in the field. With more than one keyboard
+-- layout, the one in use is at the top right: clicked, the next.
+--
+-- Until somebody has been let in, it is where the computer starts: the
+-- field is there from the beginning, and it offers what a computer nobody
+-- is using yet can do: restart, or turn off.
 
+import shine
 from uikit import *
 from wm import Layouts, Session, SessionEnd, System
 from Palette import Palette
 from Wallpaper import Wallpaper
 from Clock import Clock
+from Hud import Hud
+from LockKeys import LockKeys
 
 export class LockScreen extends View
   session: Session
 
   -- What gives the password's field the keyboard: it has it for as long
-  -- as the screen is locked, whatever was clicked.
+  -- as it is there, whatever was clicked.
   static node: FocusNode = FocusNode()
+  -- And the lock screen itself, while there is no field to have it: with
+  -- none, nothing typed would be told of.
+  static still: FocusNode = FocusNode()
 
   static fieldWidth: float = 220.0
+  static fieldHeight: float = 34.0
   static avatar: float = 64.0
+  -- How long the field shakes when the password was wrong, seconds, and
+  -- how far, points.
+  static shakes: float = 0.45
+  static far: float = 12.0
 
-  fn init(session: Session, key: string? = nil)
+  -- On another display than the one that asks: the time alone, over the
+  -- wallpaper. A click there opens it too.
+  apart: boolean
+
+  fn init(session: Session, apart: boolean = false, key: string? = nil)
     self.super(key)
     self.session = session
+    self.apart = apart
   end
 
-  -- It has a tick to run: the time on it moves on, and the field keeps
-  -- the keyboard.
+  -- It has a tick to run: the time on it moves on, and the field comes,
+  -- shakes and keeps the keyboard.
   fn ticks() -> boolean
     return true
   end
 
+  -- What it is built from that nothing else has it built again for.
+  local fn look() -> string
+    local session = self.session
+    return Clock.time() .. tostring(Keyboard.isLocked("caps")) .. Layouts.code() .. tostring(session.screenOff)
+  end
+
   fn tick(el: Element, dt: float) -> nil
-    local now = Clock.time()
-    if now != (el.data.scratch.time as string?) then
-      el.data.scratch.time = now
+    local session = self.session
+    local scratch = el.data.scratch
+    local look = self.look()
+    if look != ((scratch.look as string?) ?? "") then
+      scratch.look = look
       el.markNeedsBuild()
     end
-    local session = self.session
-    if session.locked and session.needsPassword() and not LockScreen.node.hasFocus() then
+    if not session.locked or self.apart then
+      return
+    end
+    -- Nobody there any more, or the screen dark: at the time again.
+    if session.signedIn and session.lockAsks and not session.checking then
+      if session.screenOff or Activity.idle() > LockKeys.patience then
+        LockKeys.rest(session)
+      end
+    end
+    LockScreen.keep(LockScreen.asks(session))
+    -- The field coming or going, and shaking: moved and faded where it
+    -- is drawn (`Motion`).
+    local coming = LockScreen.coming(scratch, session)
+    if stepMotions(el, {coming}, dt) or LockScreen.shaking(session) then
+      Repaint.requestMarked()
+    end
+    -- Gone all the way: built again, without it.
+    if coming.value <= 0.0 and not session.lockAsks and scratch.field == true then
+      el.markNeedsBuild()
+    end
+  end
+
+  -- The keyboard to the password's field, or while it is not there (or
+  -- is being checked) to the lock screen: it is never what is behind's.
+  static fn keep(field: boolean) -> nil
+    if field then
       LockScreen.node.requestFocus()
     end
+    if not LockScreen.node.hasFocus() and not LockScreen.still.hasFocus() then
+      LockScreen.still.requestFocus()
+    end
+  end
+
+  -- Whether there is a field to type in now.
+  static fn asks(session: Session) -> boolean
+    return session.needsPassword() and session.lockAsks and not session.checking and not session.screenOff
+  end
+
+  static local fn coming(scratch: table, session: Session) -> AnimationController
+    return motionOn(scratch, "asks", session.lockAsks, Palette.motion(Durations.base))
+  end
+
+  static fn shaking(session: Session) -> boolean
+    return Os.clock() - session.wrongAt < LockScreen.shakes + 0.05
+  end
+
+  -- How far to the side the field is, the password having been wrong:
+  -- to and fro, settling. Where motion is reduced, the words say it.
+  static fn shake(session: Session) -> float
+    local since = Os.clock() - session.wrongAt
+    if since < 0.0 or since >= LockScreen.shakes or MotionPrefs.reduced then
+      return 0.0
+    end
+    return Math.sin(since * 45.0) * LockScreen.far * (1.0 - since / LockScreen.shakes)
   end
 
   fn body(context: BuildContext) -> View
     local session = self.session
     -- As a Mac's: the day written out over the time, the time large and
     -- bold.
-    local date = Text(Clock.longToday(), style: TextStyle(Palette.text.withAlpha(0.85), 20.0, Palette.boldFace()))
-    local time = Text(Clock.time(), style: TextStyle(Palette.text.withAlpha(0.92), 96.0, Palette.boldFace()))
+    local date = Text(Clock.longToday(), style: TextStyle(Palette.onWallpaper().withAlpha(0.85), 20.0, Palette.boldFace()))
+    local time = Text(Clock.time(), style: TextStyle(Palette.onWallpaper().withAlpha(0.92), 96.0, Palette.boldFace()))
 
+    local coming = LockScreen.coming(context.data().scratch, session)
+    context.data().scratch.field = session.lockAsks or coming.value > 0.0
     local items: table<View> = {
       Spacer().frame(height: 60.0),
       date,
       time,
       Spacer(),
     }
-    if session.needsPassword() then
-      for view in LockScreen.asking(session) do
+    if not self.apart then
+      for view in LockScreen.person(session, coming) do
         Table.insert(items, view)
       end
-    else
-      local hint = Text("Click or press Enter to unlock").font(12.0)
-      Table.insert(items, hint.foregroundStyle(Palette.dimText))
     end
-    if not session.signedIn then
+    if not session.signedIn and not self.apart then
       Table.insert(items, Spacer().frame(height: 18.0))
       Table.insert(items, LockScreen.power(session))
     end
@@ -94,71 +173,127 @@ export class LockScreen extends View
       spacing: 6.0,
       children: items
     )
-    local unlock = fn()
-      session.unlock()
+    local open = fn()
+      LockKeys.open(session)
     end
-    local tap = GestureArea(child: middle, onTap: unlock)
-    return Wallpaper(child: tap, vignette: true)
+    local layers: table<View> = {
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: GestureArea(child: middle, onTap: open, onSecondaryTap: open), key: "middle"),
+    }
+    if self.apart then
+      return Wallpaper(child: ZStack(children: layers), vignette: true)
+    end
+    if #Layouts.chosen > 1 then
+      Table.insert(layers, Positioned(right: 20.0, top: 16.0, child: LockScreen.inUse(session), key: "layout"))
+    end
+    -- The keyboard from the frame it is built in: what had it has let go.
+    local all = Focus(
+      child: ZStack(children: layers),
+      node: LockScreen.still,
+      autofocus: true,
+      wantsText: true,
+      tabStop: false,
+      keepsKeyboard: true
+    )
+    return Wallpaper(child: all, vignette: true)
   end
 
-  -- Who is asked, the field their password goes in, and what is said
-  -- under it.
-  static fn asking(session: Session) -> table<View>
+  -- Who is asked and, once there is a password to type, its field and
+  -- what is said under it. Their room is kept, so nothing moves as they
+  -- come.
+  static fn person(session: Session, coming: AnimationController) -> table<View>
     local person = System.person
     if person == "" then
       person = "Saule Linux"
     end
-    local name = Text(person).font(16.0).foregroundStyle(Palette.text)
+    local name = Text(person).font(16.0).foregroundStyle(Palette.onWallpaper())
 
-    local field = TextField(
-      value: session.password,
-      placeholder: "Enter Password",
-      style: TextStyle(Palette.text, 14.0),
-      placeholderStyle: TextStyle(Palette.dimText, 14.0),
-      background: Palette.wash,
-      border: Palette.clear,
-      focusBorder: Palette.clear,
-      padding: EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
-      radius: 17.0,
-      width: LockScreen.fieldWidth,
-      enabled: not session.checking,
-      autofocus: true,
-      obscure: true,
-      node: LockScreen.node,
-      onChanged: fn(text: string)
-        session.password = text
-      end,
-      onSubmitted: fn(text: string)
-        session.submit(text)
-      end,
-      key: "password"
-    )
-
+    local field: View = Spacer()
     local said = " "
-    if session.checking then
-      said = "Verifying…"
-    elseif session.wrong then
-      said = "Incorrect password. Try again."
-    elseif #Layouts.chosen > 1 then
-      said = "Keyboard layout: " .. Layouts.name(Layouts.code())
+    if session.needsPassword() and (session.lockAsks or coming.value > 0.0) then
+      field = Motion(
+        child: LockScreen.field(session),
+        dx: fn() -> float
+          return LockScreen.shake(session)
+        end,
+        opacity: fn() -> float
+          return coming.value
+        end,
+        over: true
+      )
+      if session.checking then
+        said = "Verifying…"
+      elseif session.wrong then
+        said = "Incorrect password. Try again."
+      end
     end
-    local note = Text(said).font(12.0).foregroundStyle(Palette.dimText)
 
     return {
       LockScreen.initial(person),
       Spacer().frame(height: 2.0),
       name,
       Spacer().frame(height: 4.0),
-      field,
-      note,
+      field.frame(width: LockScreen.fieldWidth, height: LockScreen.fieldHeight),
+      Text(said).font(12.0).foregroundStyle(Palette.onWallpaper().withAlpha(0.78)),
     }
+  end
+
+  static fn field(session: Session) -> View
+    local field = TextField(
+      value: session.password,
+      placeholder: "Enter Password",
+      style: TextStyle(Palette.onWallpaper(), 14.0),
+      placeholderStyle: TextStyle(Palette.onWallpaper().withAlpha(0.78), 14.0),
+      background: Palette.wash,
+      border: Palette.clear,
+      focusBorder: Palette.clear,
+      padding: EdgeInsets.only(left: 14.0, top: 8.0, right: 32.0, bottom: 8.0),
+      radius: 17.0,
+      width: LockScreen.fieldWidth,
+      enabled: LockScreen.asks(session),
+      obscure: true,
+      node: LockScreen.node,
+      onChanged: fn(text: string)
+        LockKeys.entered(session, text)
+      end,
+      onSubmitted: fn(text: string)
+        if text != "" then
+          session.submit(text)
+        end
+      end,
+      key: "password"
+    )
+    return LockScreen.marked(field)
+  end
+
+  -- `field` with a mark at its end while Caps Lock is on.
+  static fn marked(field: View) -> View
+    if not Keyboard.isLocked("caps") then
+      return field
+    end
+    local mark = Icon(Hud.capsLock, size: 16.0, color: Palette.onWallpaper()).help("Caps Lock is on")
+    return ZStack(children: {
+      field,
+      Positioned(right: 10.0, top: 0.0, bottom: 0.0, child: mark.centered().frame(width: 20.0), key: "caps"),
+    })
+  end
+
+  -- The keyboard layout in use; clicked, the next of those chosen.
+  static fn inUse(session: Session) -> View
+    local label = Text(Layouts.short(Layouts.code())).font(13.0).foregroundStyle(Palette.onWallpaper())
+    return Pressable(
+      label.padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 5.0)).background(Palette.wash, 13.0),
+      onTap: fn()
+        session.nextLayout()
+      end,
+      radius: 13.0
+    )
   end
 
   -- Where a Mac has a person's picture: a disc with their first letter.
   static fn initial(person: string) -> View
     local letter = Text(String.upper(String.sub(person, 1, 1))).font(26.0)
     local size = LockScreen.avatar
-    local disc = letter.foregroundStyle(Palette.text).centered().frame(
+    local disc = letter.foregroundStyle(Palette.onWallpaper()).centered().frame(
       width: size,
       height: size
     )
@@ -189,7 +324,7 @@ export class LockScreen extends View
   end
 
   static fn button(title: string, action: Action) -> View
-    local label = Text(title).font(12.0).foregroundStyle(Palette.dimText)
+    local label = Text(title).font(12.0).foregroundStyle(Palette.onWallpaper().withAlpha(0.78))
     local inset = EdgeInsets.symmetric(horizontal: 12.0, vertical: 5.0)
     return Pressable(
       label.padding(insets: inset).background(Palette.wash, 13.0),

@@ -25,6 +25,10 @@ export class BarMenuItem
   -- A tick before it: the one of a group in force ("Wrap Lines").
   checked: boolean = false
 
+  -- The item of a right-click menu it opens out of ("Sort By"), by its
+  -- title; "" for one in the menu itself. The bar's menus have none.
+  within: string = ""
+
   static fn of(
     id: string,
     title: string,
@@ -72,7 +76,7 @@ export class BarMenu
         if item.checked then
           flags ..= "c"
         end
-        Table.insert(parts, item.id .. "\t" .. item.title .. "\t" .. item.keys .. "\t" .. flags)
+        Table.insert(parts, item.id .. "\t" .. item.title .. "\t" .. item.keys .. "\t" .. flags .. "\t" .. item.within)
       end
       Table.insert(parts, "")
     end

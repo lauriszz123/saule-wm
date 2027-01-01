@@ -4,13 +4,10 @@
 -- and on both a tablet and a desktop the search lists them first among
 -- what it finds, as a Mac's Spotlight learns what is chosen.
 
-from log import Logger
-from wm import Session
+from wm import KeptFile, Session
 from Storage import Storage
 
 export class Recents
-  static local log: Logger = Logger("wm.recents")
-
   static fn path() -> string
     return Storage.settingsFolder() .. "/recent"
   end
@@ -43,15 +40,6 @@ export class Recents
   static fn save(names: table<string>) -> nil
     local folder = Storage.settingsFolder()
     Os.mkdir(folder, true)
-    local path = Recents.path()
-    local part = path .. ".part"
-    local file = Io.open(part, IoMode.Write)
-    if file == nil then
-      Recents.log.warn("could not save the recent apps", {path: path})
-      return
-    end
-    file!.write(String.join("\n", names) .. "\n")
-    file!.close()
-    Os.rename(part, path)
+    KeptFile.write(Recents.path(), String.join("\n", names) .. "\n")
   end
 end

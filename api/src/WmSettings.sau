@@ -60,6 +60,14 @@ export extern interface WmSettings
   fn setMuted(muted: boolean)
   fn setBrightness(percent: integer)
 
+  -- The displays (`MachineInfo.displays`): set one's mode and scale (0:
+  -- as suits it). Kept for each display, and how they are laid out for
+  -- those used together.
+  fn setDisplay(id: string, width: integer, height: integer, rate: float, scale: float)
+  -- Lay them out: `main` is the main one, each at "id<TAB>left<TAB>top",
+  -- in points; or all show the same.
+  fn arrangeDisplays(main: string, places: table<string>, mirrored: boolean)
+
   -- Wi-Fi: the radio, joining a network (`password` "" for one that
   -- wants none, or whose password is kept), forgetting one, and looking
   -- for networks again.
@@ -72,6 +80,10 @@ export extern interface WmSettings
   -- time zone.
   fn setComputerName(name: string)
   fn setTimeZone(zone: string)
+
+  -- The country or region the computer is used in, by its two letters
+  -- ("LT"): how Linux apps write dates, times and numbers.
+  fn setRegion(code: string)
 
   -- Who the computer is for, and their password: `old` must be the
   -- password there is ("" when there is none), and `new` "" takes it
@@ -167,11 +179,25 @@ export extern interface WmSettings
   -- on a tablet, with what it was to open left aside.
   fn takeOpens()
 
+  -- What the app that calls it has open, as what it would be started with
+  -- to show the same again: files, addresses, and words of its own. Said
+  -- as it starts and whenever it changes; kept with its windows, for the
+  -- next login. `keeps` is whether the app keeps what is not saved by
+  -- itself: as the session ends it is told so (`WmAppEvents.ending`) and
+  -- not asked to close, which would bring up its question.
+  fn setOpen(arguments: table<string>, keeps: boolean)
+
   -- The menus the bar shows after the app's name while one of its
   -- windows has the keyboard: File, Edit, View and the like. Said again
   -- whenever they change (an item comes or goes, or is ticked, or can
   -- no longer be chosen); none to have only the app's own menu.
   fn setMenus(menus: table<BarMenu>)
+
+  -- Open `menu` under the bar's item whose window is `id`, just pressed:
+  -- the Wayland bridge's, for a Linux app's item. What is chosen comes
+  -- back to that window as text, "menu" and the item's id, or "menu"
+  -- alone where nothing was.
+  fn statusMenu(id: integer, menu: BarMenu)
 
   -- What the app is playing, for Now Playing (the menu bar's sound menu,
   -- Settings › Sound) and the keyboard's media keys: `state` "playing",
@@ -198,12 +224,47 @@ export extern interface WmSettings
   -- the drag is held: the window manager draws them by the pointer, said
   -- as `label`, and gives them to what they are let go over: a window
   -- whose app takes drops (`takeDrops`, `WmAppEvents.dropped`), or an
-  -- app's icon in the Dock, which opens them.
+  -- app's icon in the Dock, which opens them. A folder's path ends in
+  -- "/": it is drawn as one, and only what opens folders takes it.
   fn startDrag(paths: table<string>, label: string)
 
   -- The app that calls it takes files dropped on its windows
   -- (`WmAppEvents.dropped`), once it has said where to tell it (`listen`).
   fn takeDrops()
+
+  -- The same of an app that says, place by place, whether it takes them:
+  -- it is told where they are as they are carried over its windows
+  -- (`WmAppEvents.dragEntered`), its own among them, and answers with
+  -- `dragSays`.
+  fn followDrags()
+
+  -- What letting go of the files carried would do where they are now,
+  -- answered as it changes: "copy", "move" or "link", or "" where they
+  -- are not taken. `marked` where the app shows the place itself: no ring
+  -- is drawn round its window then.
+  async fn dragSays(how: string, marked: boolean)
+
+  -- What became of the files let go over the app (`WmAppEvents.dropped`),
+  -- the same way: answered to each of those by an app that follows them.
+  async fn dragDone(how: string)
+
+  -- A right-click menu at (`x`, `y`) of the app's window, in its points,
+  -- drawn by the window manager over every window: for the files on the
+  -- desktop, whose window is behind all others. What is chosen comes back
+  -- as `WmAppEvents.contextChosen`. From any other app it does nothing.
+  fn contextMenu(menu: BarMenu, x: float, y: float)
+
+  -- Quick Look: the file at `path` shown over everything, growing out of
+  -- `place`, where its icon is in the app's window (left, top, width and
+  -- height, in points). Called again with another path, it shows that one
+  -- instead; with "", it closes. The app keeps the keyboard, and hears
+  -- what is done in it as `WmAppEvents.lookSaid`.
+  fn quickLook(path: string, place: table<float>)
+
+  -- Preview's own, showing the file (`lookSaid`'s "show"): "size", it is
+  -- best seen at `width` by `height` points; or what was pressed in it,
+  -- "close", "open", "next" or "previous".
+  fn lookSays(what: string, width: float, height: float)
 
   -- The search agent offering itself (`SearchAgent`): taken from the
   -- process the system started for it, and from no other.
@@ -218,6 +279,17 @@ export extern interface WmSettings
   -- "" (the words on its button, "Reply"). What it is known by when it
   -- is answered (`WmAppEvents.noticeAnswered`); 0 where it was not shown.
   fn ask(title: string, body: string, actions: table<string>, reply: string) -> integer
+
+  -- A Linux app's notification, by the Wayland bridge: `app` its desktop
+  -- entry and its name with a tab between, `actions` its buttons' words.
+  -- In place of the one known by `replaces`, where that is not 0. What it
+  -- is known by: always a number, though it may never be shown (Do Not
+  -- Disturb). `noticeAnswered` tells the button, "" where it was clicked,
+  -- "dismissed" where it went.
+  fn noticeOf(app: string, title: string, body: string, actions: table<string>, replaces: integer) -> integer
+
+  -- The Linux app took notification `id` back.
+  fn closeNotice(id: integer)
 
   -- Start the app called `name` ("editor", whatever its case), as the
   -- launcher would, with `arguments` for it: the file a file browser was
@@ -240,6 +312,21 @@ export extern interface WmSettings
   fn clipboardText() -> string
   fn setClipboardText(text: string)
 
+  -- The clipboard history, told by the Wayland bridge what the clipboard,
+  -- text alone, does not have. `text`, copied just now or about to be, is
+  -- a password by its app's word (`x-kde-passwordManagerHint`): it is kept
+  -- out of the history.
+  async fn copiedSecret(text: string)
+
+  -- A picture copied in the Linux app `app` (`kind` "picture", `path` a
+  -- PNG file the window manager can read), or files ("files", `words`
+  -- their paths, a line each).
+  async fn copied(kind: string, path: string, words: string, app: string)
+
+  -- The file of the picture chosen in the history last, for the bridge to
+  -- offer; "" once anything else is copied or chosen.
+  fn copyChosen() -> string
+
   -- Take a picture of the screen, as `screencapture` asks: `mode`
   -- "screen" (all of it), "area" (a part dragged out) or "window" (one
   -- clicked), after `delay` seconds, saved in Pictures as `name` (a
@@ -251,12 +338,39 @@ export extern interface WmSettings
   fn playSound(path: string) -> boolean
 
   -- Keep the screen from dimming and locking for `seconds` more (at most
-  -- an hour): what `caffeinate` asks for, again and again, while what it
-  -- runs runs.
+  -- an hour), 0 to let go: `keepAwake` for one that does not say who.
   fn stayAwake(seconds: integer)
+
+  -- Kept awake by `who`, as it is to be called in the system's log, for
+  -- `seconds` more (at most an hour): asked again before that for as long
+  -- as it is needed, 0 as it ends. `what` is "display", the screen kept
+  -- on and the computer awake with it (a film, a call), or "system", the
+  -- screen may go off and only the computer stays awake (a download).
+  fn keepAwake(who: string, what: string, seconds: integer)
+
+  -- Where the top left of the app's part of window `id` is on the screen,
+  -- and the part of the screen its menus may cover: x, y, left, top, right
+  -- and bottom, in the screen's own pixels. Nothing for a window it does
+  -- not know. The Wayland bridge asks, as a Linux app opens a menu.
+  fn windowPlace(id: integer) -> table<integer>
+
+  -- Bring window `id` to the front with the keyboard, back from the Dock
+  -- if it is there: a link opened in a browser that is running, or an app
+  -- of one window started again. Asked by the Wayland bridge only.
+  fn activateWindow(id: integer)
 
   -- Turn the screen `turns` quarter turns clockwise from upright (0 to
   -- 3), as a tablet turned in the hand is: what `wmctl rotate` asks.
   -- False where the screen cannot be turned.
   fn rotate(turns: integer) -> boolean
+
+  -- The files the app that calls it has open, all of them, each time they
+  -- change: it is told where they are once they are moved
+  -- (`WmAppEvents.fileMoved`).
+  fn holdFiles(paths: table<string>)
+
+  -- Files were moved or renamed by the app that calls it: where each was
+  -- and where it is now, one after the other. A folder's has what is in it
+  -- with it.
+  async fn filesMoved(moves: table<string>)
 end

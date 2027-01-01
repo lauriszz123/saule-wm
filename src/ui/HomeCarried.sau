@@ -9,6 +9,7 @@ from uikit import *
 from wm import Session
 from AppIcon import AppIcon
 from Dock import Dock
+from DockFit import DockFit
 from HomeBar import HomeBar
 from FrameStep import FrameStep
 from Glide import Glide
@@ -68,8 +69,8 @@ export class Carried extends View
       end
     end
     local open = #Dock.recents(session)
-    local slot = Dock.iconNow(session) + 8.0
-    local wide = ((kept + open) as float) * slot - 8.0 + 24.0
+    local slot = Dock.iconNow(session) + DockFit.usual
+    local wide = ((kept + open) as float) * slot - DockFit.usual + 24.0
     if open > 0 and kept > 0 then
       wide += 17.0
     end

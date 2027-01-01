@@ -3,20 +3,42 @@
 
 import shine
 from log import Logger
-from uikit import Durations, MotionPrefs, Repaint
+from uikit import Durations, MotionPrefs, Rect, Repaint
 from AppKeys import AppKeys
+from Quitting import Quitting
 from Client import Client, Ghost
+from WindowSaid import WindowSaid
+from Popups import Popups
+from DeskFiles import DeskFiles
+from QuickLook import QuickLook
+from WindowHost import WindowHost
 from Direction import Direction
+from FileDrag import FileDrag
+from OpenFiles import OpenFiles
 from Launcher import Launcher
+from LinuxApps import LinuxApps
+from WindowsPrograms import WindowsPrograms
 from Program import Program
+from OpenWindows import OpenWindows
+from Reopen import Reopen
+from Rest import Rest
+from ScreenRecording import ScreenRecording
+from Asleep import Asleep
+from Showing import Showing
+from CopyHistory import Copied, CopyHistory
 from Search import Search, SearchHit
 from SessionEnd import SessionEnd
 from SnapPlaces import SnapPlaces
 from Split import Split
+from Spaces import Spaces
+from OpensOn import OpensOn
+from FullSpaces import FullHost, FullSpaces
+from SpacesFollow import SpacesFollow
 from Workspace import Workspace
 from Keymap import Keymap
 from Machine import Machine
 from Setup import Setup
+from Screens import Screens
 from System import System, LinuxApp
 from Layouts import Layouts
 from AppInfo import AppInfo, Notice
@@ -25,10 +47,7 @@ from Pointer import Pointer
 from Alerts import Alerts
 from Flight import Flight
 
-export class Session
-  -- How many workspaces there are.
-  static count: integer = 4
-
+export class Session implements WindowHost, FullHost
   static local log: Logger = Logger("wm.session")
 
   -- How much weight one arrow key moves in resize mode: a tenth of a new
@@ -38,7 +57,17 @@ export class Session
   -- Every window, oldest first, whatever its workspace.
   clients: table<Client>
 
+  -- The desktops, and all of them in their order (`Spaces.all`, the same
+  -- table). A client says which it is on by the number of it, which is not
+  -- its place in the table: `workspaceOf` finds it.
+  spaces: Spaces = Spaces()
+  -- The apps that fill the screen, with a desktop each.
+  full: FullSpaces
   workspaces: table<Workspace>
+
+  -- The display the pointer or the window in front is on: whose desktops
+  -- the keys, the fingers and Mission Control go by ("" the main one).
+  activeDisplay: string = ""
 
   -- The workspace on screen, by number.
   current: integer
@@ -56,6 +85,9 @@ export class Session
 
   -- The launcher (Super+Space) is open, and has the keyboard.
   launching: boolean
+
+  -- What was copied lately (Super+Shift+V).
+  copies: CopyHistory = CopyHistory()
 
   -- The system menu, behind the sun in the status bar, is open.
   menuOpen: boolean
@@ -146,15 +178,10 @@ export class Session
   -- The apps that open what they are asked to while they run
   -- (`WmAppEvents.opened`), by process number.
   opensIn: table<integer, boolean>
-  -- The apps that take files dropped on their windows
-  -- (`WmAppEvents.dropped`), by process number.
-  dropsIn: table<integer, boolean>
-  -- Files dragged out of an app's window (`WmSettings.startDrag`), while
-  -- its press lasts: their paths, what they are called by the pointer,
-  -- and the process they came from. None while nothing is carried.
-  carried: table<string>
-  carriedLabel: string
-  carriedFrom: integer
+  -- Files dragged out of an app's window (`WmSettings.startDrag`), and
+  -- the apps that take them.
+  drag: FileDrag
+  openFiles: OpenFiles
   -- Which of the app's menus is open: 0 for the one under its name, else
   -- the place of one it gave (`appMenus`), while `appMenuOpen`.
   appMenuIndex: integer
@@ -266,10 +293,20 @@ export class Session
   shotH: float = 0.0
   shotAt: float = 0.0
   shotFrames: integer = 0
+  -- The window it is of (0 for none), and whether it is to be recorded
+  -- instead.
+  shotWindow: integer = 0
+  shotFilms: boolean = false
 
-  -- Kept from dimming and locking until then (`Os.clock`): what
-  -- `caffeinate` asks for while what it runs runs, a little at a time.
+  -- Kept from dimming, going dark and sleeping until then (`Os.clock`):
+  -- Control Centre's Keep Awake. What an app asks for is `rest.awake`'s.
   awakeUntil: float = -10.0
+  -- When a computer left alone rests, and what keeps it from it (`Nap`).
+  rest: Rest = Rest()
+  -- Whether the screen is being recorded, which keeps it on, and the
+  -- recording itself (`ui`'s `RecordingTurn` moves it on each frame).
+  recording: boolean = false
+  film: ScreenRecording = ScreenRecording()
   -- Night Shift on, from Control Centre: the screen's colours warmer.
   static nightShift: boolean = false
 
@@ -278,8 +315,10 @@ export class Session
   shotPath: string = ""
 
   -- The last picture taken, shown in the corner of the screen for a
-  -- moment (the ui's `ShotThumbnail`), and when.
+  -- moment (the ui's `ShotThumbnail`), and when; and the recording it is
+  -- of, where it is of one.
   lastShot: string = ""
+  lastFilm: string = ""
   lastShotAt: float = -10.0
 
   -- Where the window being dragged by its title bar goes if it is let go
@@ -430,6 +469,21 @@ export class Session
   -- settings, and takes in what programs it started have answered).
   chores: table<fn() -> nil>
 
+  -- Linux apps' menus, and their pictures for the pointer.
+  popups: Popups
+  -- The files on the desktop, and a file shown in Quick Look: windows of
+  -- Files' and Preview's that are none among the others.
+  desk: DeskFiles
+  look: QuickLook
+
+  -- The menu open under an app's item in the bar, and that item (its
+  -- window; 0 for none): one of the bar's menus, its place among the
+  -- app's `statusIndex`. And where the item's right edge is.
+  static statusIndex: integer = -1
+  statusMenu: BarMenu? = nil
+  statusMenuOf: integer = 0
+  statusRight: float = 0.0
+
   -- The apps the window manager was started with, which the launcher
   -- offers as well as the installed ones.
   local given: table<string>
@@ -472,7 +526,7 @@ export class Session
 
   -- The windows on the workspace shown that have a new picture since
   -- `takeFramed` was last asked, by id.
-  local framed: table<integer>
+  framed: table<integer>
 
   -- The apps opened when someone logs in, by name (Settings' "Open at
   -- Login"), and whether they have been: once, when the session is
@@ -480,18 +534,26 @@ export class Session
   loginApps: table<string> = {}
   local loginOpened: boolean = false
 
+  -- The windows open when the session last ended, opened again.
+  reopen: Reopen
+
+  -- A tablet's apps that were open then: cards in the switcher.
+  asleep: Asleep = Asleep()
+  -- What each app says it has open.
+  showing: Showing = Showing()
+
   fn init()
     Keymap.choose()
     self.clients = {}
-    self.workspaces = {}
-    for number = 1, Session.count do
-      Table.insert(self.workspaces, Workspace(number))
-    end
+    self.workspaces = self.spaces.all
+    self.full = FullSpaces(self, self.spaces)
+    self.spaces.add()
     self.current = 1
     self.focused = nil
     self.split = Split.Horizontal
     self.resizing = false
     self.launching = false
+    self.copies.open = false
     self.appsOpen = false
     self.menuOpen = false
     self.settingUp = Machine.needsSetup()
@@ -526,10 +588,10 @@ export class Session
     self.appMenus = {}
     self.menusSaid = {}
     self.opensIn = {}
-    self.dropsIn = {}
-    self.carried = {}
-    self.carriedLabel = ""
-    self.carriedFrom = 0
+    self.openFiles = OpenFiles()
+    self.drag = FileDrag(fn(pid: integer, say: fn(WmAppEvents) -> nil)
+      self.tell(pid, say)
+    end)
     self.appMenuIndex = 0
     self.replying = 0
     self.replyText = ""
@@ -548,6 +610,10 @@ export class Session
     self.confirming = ""
     self.exitCode = 0
     self.chores = {}
+    self.popups = Popups()
+    self.desk = DeskFiles()
+    self.look = QuickLook()
+    self.reopen = Reopen()
     self.given = {}
     self.started = false
     self.changed = false
@@ -556,7 +622,190 @@ export class Session
 
   -- The workspace on screen.
   fn workspace() -> Workspace
-    return self.workspaces[self.current]
+    return self.workspaceOf(self.current) ?? self.workspaces[1]
+  end
+
+  -- The workspace number `number`; nil where it is gone.
+  fn workspaceOf(number: integer) -> Workspace?
+    return self.spaces.of(number)
+  end
+
+  -- The one `client` is on: the one on screen, should that be gone.
+  fn workspaceWith(client: Client) -> Workspace
+    return self.workspaceOf(client.workspace) ?? self.workspace()
+  end
+
+  -- The desktops of `display` (the active one, where none is given), in
+  -- their order.
+  fn row(display: string? = nil) -> table<Workspace>
+    return self.spaces.row(display ?? self.activeDisplay)
+  end
+
+  -- What each display but the active one shows (`current`), by number.
+  shownThere: table<string, integer> = {}
+  -- The main display's id, as the desktops were last put on displays.
+  local mainDisplay: string = ""
+
+  -- The desktop `display` shows ("" the main one), by number.
+  fn shownOn(display: string = "") -> integer
+    if display == self.activeDisplay then
+      return self.current
+    end
+    local workspace = self.workspaceOf(self.shownThere[display] ?? 0)
+    if workspace != nil and workspace!.display == display then
+      return workspace!.number
+    end
+    local row = self.row(display)
+    if #row == 0 then
+      return self.current
+    end
+    return row[1].number
+  end
+
+  -- Where `display`'s row of desktops stands (`spaceAt`): only the active
+  -- one's moves.
+  fn spaceAtOf(display: string = "") -> float
+    if display == self.activeDisplay then
+      return self.spaceAt
+    end
+    return Math.max(self.spaces.place(self.shownOn(display)), 1) as float
+  end
+
+  -- Whether `client`'s desktop is on a screen: with one display, the one
+  -- shown.
+  fn isShown(client: Client) -> boolean
+    if client.workspace == self.current then
+      return true
+    end
+    if not Screens.several() then
+      return false
+    end
+    local workspace = self.workspaceOf(client.workspace)
+    return workspace != nil and self.shownOn(workspace!.display) == client.workspace
+  end
+
+  -- The window filling `display`, if any.
+  fn fullscreenOn(display: string = "") -> Client?
+    if display == self.activeDisplay then
+      return self.fullscreenClient()
+    end
+    local number = self.shownOn(display)
+    local workspace = self.workspaceOf(number)
+    if workspace != nil and workspace!.filled != 0 then
+      return self.full.of(workspace!)
+    end
+    for client in self.clients do
+      if client.workspace == number and client.fullscreen and not client.minimised and not client.leaving then
+        return client
+      end
+    end
+    return nil
+  end
+
+  -- The window that fills the screen on `workspace`: one with the desktop
+  -- for itself, or, where windows are tiled, the one in front there. None on
+  -- a tablet, whose apps all do.
+  fn fillerOn(workspace: Workspace) -> Client?
+    if self.tablet() then
+      return nil
+    end
+    if workspace.filled != 0 then
+      return self.full.of(workspace)
+    end
+    if workspace.number == self.shownOn(workspace.display) then
+      local full = self.fullscreenOn(workspace.display)
+      if full != nil and full!.fullscreen then
+        return full
+      end
+      return nil
+    end
+    local front = workspace.focused
+    if front != nil and front!.fullscreen and not front!.leaving then
+      return front
+    end
+    return nil
+  end
+
+  -- What is open over the desktop, put away: the launcher, a menu, a
+  -- panel. Whether there was any.
+  fn closeOver() -> boolean
+    local open = self.launching or self.searching or self.menuOpen or self.appMenuOpen or self.appsOpen
+      or self.copies.open or self.dockMenu != "" or self.panel != "" or self.about != nil
+    if not open then
+      return false
+    end
+    self.launching = false
+    self.menuOpen = false
+    self.appMenuOpen = false
+    self.appsOpen = false
+    self.copies.open = false
+    self.dockMenu = ""
+    self.about = nil
+    if self.searching then
+      self.closeSearch()
+    end
+    self.closePanel()
+    self.sync()
+    return true
+  end
+
+  -- `display` is the active one now: a window of it was pressed or
+  -- chosen, or its bar, or its wallpaper. Its desktop has the keyboard.
+  fn activate(display: string) -> nil
+    if self.changeActive(display) then
+      self.sync()
+    end
+  end
+
+  local fn changeActive(display: string) -> boolean
+    if display == self.activeDisplay or #self.row(display) == 0 then
+      return false
+    end
+    local number = self.shownOn(display)
+    self.shownThere[self.activeDisplay] = self.current
+    Table.removeKey(self.shownThere, display)
+    self.activeDisplay = display
+    Screens.active = display
+    self.current = number
+    self.settle()
+    return true
+  end
+
+  -- `client`, let go over another display, is on the desktop that shows,
+  -- in the same place under the pointer; it is active then.
+  fn across(client: Client, display: string) -> nil
+    local workspace = self.workspaceWith(client)
+    if workspace.display == display or #self.row(display) == 0 then
+      return
+    end
+    local was = Screens.box(workspace.display)
+    local now = Screens.box(display)
+    client.x += was.x - now.x
+    client.y += was.y - now.y
+    client.wasAt = nil
+    client.glide.stop()
+    local to = self.shownOn(display)
+    for one in self.family(client) do
+      if one.workspace == workspace.number and not one.minimised then
+        if one != client then
+          one.x += was.x - now.x
+          one.y += was.y - now.y
+        end
+        self.put(one, to)
+      end
+    end
+    self.changeActive(display)
+    self.workspace().focused = client
+    self.sync()
+  end
+
+  -- The desktop at the place `place` of that row; nil past its ends.
+  fn spaceIn(place: integer) -> Workspace?
+    local row = self.row()
+    if place < 1 or place > #row then
+      return nil
+    end
+    return row[place]
   end
 
   -- `client` has the keyboard now: it was clicked. A floating window
@@ -577,6 +826,11 @@ export class Session
     local focused = self.focused
     if focused != nil and focused!.fullscreen and focused!.workspace == self.current and not focused!.minimised then
       return focused
+    end
+    -- One with the desktop for itself, a dialog of it with the keyboard.
+    local filler = self.full.of(self.workspace())
+    if filler != nil and not filler!.leaving then
+      return filler
     end
     -- Another window with the keyboard is what is shown: one filling the
     -- screen is not over it (on a computer it goes into the Dock,
@@ -652,6 +906,9 @@ export class Session
   -- On a tablet, back to the home screen; the apps stay open.
   fn goHome() -> nil
     self.home = true
+    if self.focused != nil then
+      self.focused!.tapped = false
+    end
     self.searching = false
     self.note("goHome")
     self.dropDock()
@@ -1005,7 +1262,7 @@ export class Session
   -- goes again, as an iPad's does.
   fn letGoSwitcher(open: boolean) -> nil
     self.switcherHeld = false
-    if open and #self.windowsInUse() > 0 then
+    if open and #self.cards() > 0 then
       self.openSwitcher()
     else
       self.closeSwitcherHome()
@@ -1039,6 +1296,11 @@ export class Session
   -- From the switcher: `client` in front (and with it the one beside it,
   -- where the two are in Split View), its card growing to fill the screen.
   fn switchTo(client: Client) -> nil
+    local asleep = self.asleep.app(client.id)
+    if asleep != nil then
+      self.openAsleep(asleep!)
+      return
+    end
     local card = client.id
     local partner = self.splitPartner(client)
     if partner != nil then
@@ -1051,6 +1313,16 @@ export class Session
     -- switcher would stay where the finger left it.
     self.switcherHeld = false
     self.reveal(client)
+  end
+
+  -- The card of an app that was open before the tablet was turned off,
+  -- tapped: the app started, with what it was showing, growing out of
+  -- its icon as from the home screen, and in front once it is here.
+  local fn openAsleep(app: Program) -> nil
+    self.asleep.drop(app.name)
+    self.closeSwitcherHome()
+    self.zoomOpen(app.name)
+    self.startApp(app, app.arguments)
   end
 
   -- A card in the switcher being swiped up (by its first window's id; 0
@@ -1079,7 +1351,13 @@ export class Session
     self.liftedCard = 0
     self.cardLift = 0.0
     self.cardGone = false
+    local quitting: table<Client> = {}
     for client in group do
+      local asleep = self.asleep.app(client.id)
+      if asleep != nil then
+        self.asleep.drop(asleep!.name)
+        continue
+      end
       if self.splitPartner(client) != nil then
         self.splitLeft = nil
         self.splitRight = nil
@@ -1089,11 +1367,12 @@ export class Session
       end
       client.quitAsked = true
       client.quitAt = Timer.getTime()
-      self.close(client)
+      Table.insert(quitting, client)
     end
+    Quitting.ask(quitting, Session.linuxPath)
     self.sync()
     -- The last one gone: nothing left to choose from, so home.
-    if #self.windowsInUse() == 0 then
+    if #self.cards() == 0 then
       self.closeSwitcherHome()
     end
   end
@@ -1199,6 +1478,16 @@ export class Session
       if not self.isSlideOver(client) and not client.quitAsked then
         Table.insert(out, client)
       end
+    end
+    return out
+  end
+
+  -- The switcher's cards: the windows there are, then a tablet's apps that
+  -- were open before it was turned off (`Asleep`).
+  fn cards() -> table<Client>
+    local out = self.windowsInUse()
+    for client in self.asleep.cards do
+      Table.insert(out, client)
     end
     return out
   end
@@ -1417,6 +1706,10 @@ export class Session
       return nil
     end
     local focused = self.focused
+    -- A dialog is a sheet over its app (`sheets`), not an app in front.
+    if focused != nil then
+      focused = self.family(focused!)[1]
+    end
     if focused == nil or not self.isSlideOver(focused!) then
       return focused
     end
@@ -1447,6 +1740,9 @@ export class Session
     self.foundFiles = {}
     self.home = true
     self.searching = true
+    if self.focused != nil then
+      self.focused!.tapped = false
+    end
     self.searchText = ""
     self.keyboardAway = false
     self.note("openSearch")
@@ -1694,15 +1990,28 @@ export class Session
     return shown
   end
 
-  fn focus(client: Client?) -> nil
+  fn focus(chosen: Client?) -> nil
+    -- The desktop pressed: no window has the keyboard, and so it does
+    -- (`inUse`).
+    if chosen != nil and chosen!.under then
+      if self.focused != nil then
+        self.workspace().focused = nil
+        self.sync()
+      end
+      return
+    end
     local before = self.focusShape()
+    local client = chosen
     if client != nil then
+      client = self.answering(client!)
       -- An app chosen, on a tablet, is the app in front: beside one
       -- waiting for Split View, if one is.
       self.fronted(client!)
-      local workspace = self.workspaces[client!.workspace]
+      local workspace = self.workspaceWith(client!)
       workspace.focused = client
-      workspace.raise(client!)
+      if self.drag.waits != client then
+        workspace.raise(client!)
+      end
     end
     -- A window given the keyboard it has already (each tap in an app)
     -- changes nothing shown: the screen is not built anew for it.
@@ -1788,10 +2097,94 @@ export class Session
     end
     if wanted != self.scale then
       self.scale = wanted
-      Window.setScale(wanted)
+      Screens.useScale(wanted)
       Session.log.info("scale chosen", {scale: wanted})
     end
   end
+
+  -- Displays came, went, or were laid out another way (`Screens`).
+  -- The desktops of one that is gone go to the main one, and back.
+  fn displaysChanged() -> nil
+    self.because("displays")
+    local lit = Screens.rows()
+    local shown: table<integer, boolean> = {}
+    shown[self.current] = true
+    for _, number in self.shownThere do
+      shown[number] = true
+    end
+    local were: table<integer, string> = {}
+    for workspace in self.workspaces do
+      were[workspace.number] = workspace.home
+    end
+    SpacesFollow.follow(self.spaces, self.mainDisplay, lit)
+    self.mainDisplay = lit[1]!
+    -- A window that had to fit a smaller display is as it was, back on its
+    -- own.
+    for workspace in self.workspaces do
+      local was = were[workspace.number] ?? ""
+      for client in workspace.floating do
+        if was == "" and workspace.home != "" then
+          client.wasAt = Rect(client.x, client.y, client.width, client.height)
+          Session.fit(client, Screens.box(workspace.display))
+        elseif was != "" and workspace.home == "" and client.wasAt != nil then
+          local at = client.wasAt!
+          client.x = at.x
+          client.y = at.y
+          client.width = at.width
+          client.height = at.height
+          client.wasAt = nil
+        end
+      end
+    end
+    -- Each goes on showing what it did, before what came to it.
+    local here = self.workspaceOf(self.current)
+    local active = ""
+    if here != nil and here!.home == "" then
+      active = here!.display
+    end
+    local shows: table<string, integer> = {}
+    for id in lit do
+      local display = id
+      if id == lit[1] then
+        display = ""
+      end
+      local row = self.row(display)
+      local number = 0
+      for workspace in row do
+        if shown[workspace.number] == true and (number == 0 or (workspace.home == "" and self.workspaceOf(number)!.home != "")) then
+          number = workspace.number
+        end
+      end
+      if number == 0 and #row > 0 then
+        number = row[1].number
+      end
+      shows[display] = number
+    end
+    self.current = shows[active] ?? self.current
+    Table.removeKey(shows, active)
+    self.shownThere = shows
+    self.activeDisplay = active
+    Screens.active = active
+    SpacesFollow.tidy(self.spaces, self.current)
+    self.settle()
+    self.sync()
+  end
+
+  -- `client`, come from a display that is gone, made to fit the one it is
+  -- on now: all of it on it, between its bar and the Dock.
+  static fn fit(client: Client, box: Rect) -> nil
+    local high = box.height - Session.fitTop - Session.fitFoot
+    if client.resizable then
+      client.width = Math.max(Math.min(client.width, box.width), client.leastWidth)
+      client.height = Math.max(Math.min(client.height, high), client.leastHeight)
+    end
+    client.x = Math.max(Math.min(client.x, box.width - client.width), 0.0)
+    client.y = Math.max(Math.min(client.y, high - client.height), 0.0)
+  end
+
+  -- What the bar and the title bar, and the Dock, take of a display.
+  static fitTop: float = 60.0
+  static fitFoot: float = 80.0
 
   -- Each frame: when the scale in force has changed, every app is told,
   -- so its window is drawn as large and as sharp as what is around it;
@@ -1811,11 +2204,120 @@ export class Session
       return
     end
     self.loginOpened = true
+    local logins: table<Program> = {}
     for name in self.loginApps do
-      if not Launcher.startNamed(name, {}) then
+      local found: Program? = nil
+      for program in self.programs() do
+        if found == nil and program.isCalled(name) then
+          found = program
+        end
+      end
+      if found != nil then
+        Table.insert(logins, found!)
+      else
         Session.log.warn("no app to open at login", {name: name})
       end
     end
+    -- A tablet's are cards in the switcher, none of them started.
+    if self.tablet() then
+      self.asleep.take(self.reopen.kept(), logins)
+    end
+    -- With the windows that were open last, each once.
+    if self.reopen.begin(logins, self.tablet()) then
+      -- Each window's desktop made again, should it not be there: in the
+      -- order they were made in.
+      local numbers: table<integer> = {}
+      for window in self.reopen.windows do
+        Table.insert(numbers, window.workspace)
+      end
+      Table.sort(numbers, fn(a: integer, b: integer) -> boolean
+        return a < b
+      end)
+      for number in numbers do
+        self.spaces.again(number)
+      end
+      self.current = OpenWindows.desktop(self.workspaces, self.reopen.shown).number
+      self.settle()
+      self.sync()
+      return
+    end
+    for program in logins do
+      self.opensOn.asked(program.name, self.current)
+      Launcher.start(program, {})
+    end
+  end
+
+  -- Whether what is open now is what to open at the next login: not at the
+  -- login screen, and not while the last ones are still coming.
+  fn keepsWindows() -> boolean
+    return self.loginOpened and not self.reopen.busy() and self.exitCode == 0
+  end
+
+  -- Whether the question asked before `action` has the box that says if
+  -- windows are opened again: a computer's, once somebody is let in.
+  fn offersReopen(action: string) -> boolean
+    return self.loginOpened and not self.tablet() and Table.contains({"restart", "shutDown", "logOut"}, action)
+  end
+
+  fn tickReopen() -> nil
+    self.reopen.toggle()
+    self.sync()
+  end
+
+  -- The windows as they are, as `Reopen` keeps them.
+  fn windowsSaid() -> string
+    local room = Screens.box("")
+    local byUse: table<Client>? = nil
+    if self.tablet() then
+      byUse = self.cards()
+    end
+    return self.reopen.said(self.workspaces, self.clients, self.current, self.focused, room.width, room.height, fn(client: Client) -> Program?
+      local app = self.programFor(client)
+      if app == nil then
+        return nil
+      end
+      return self.showing.of(app!, client.pid)
+    end, byUse)
+  end
+
+  -- The app `client` is a window of, to start it again: nil where nothing
+  -- here started it.
+  local fn programFor(client: Client) -> Program?
+    return self.asleep.app(client.id) ?? Session.linuxApp(client) ?? Launcher.programOf(client.pid)
+  end
+
+  -- `client`, just opened, put where it was when the session last ended;
+  -- false where it is none of those windows.
+  local fn putBack(client: Client) -> boolean
+    if not self.reopen.busy() then
+      return false
+    end
+    local app = self.programFor(client)
+    if app == nil then
+      return false
+    end
+    local room = Screens.box("")
+    if not self.reopen.arrived(client, app!, self.workspaces, not self.arrangedWindowed, room.width, room.height) then
+      return false
+    end
+    -- Its display is not there: it waits on this one, and has to fit.
+    local workspace = self.workspaceWith(client)
+    if workspace.home != "" and client.placed then
+      client.wasAt = Rect(client.x, client.y, client.width, client.height)
+      Session.fit(client, Screens.box(workspace.display))
+    end
+    -- It filled the screen, and does again: its app is asked to.
+    local front: boolean? = self.reopen.filled[client.id]
+    if front != nil and self.floats() then
+      client.fills = true
+      client.filledByHand = true
+      client.fullscreen = true
+      self.full.fill(client, false, quiet: front != true)
+      self.tell(client.pid, fn(events: WmAppEvents)
+        events.fullScreen(client.id, true)
+      end)
+    end
+    return true
   end
 
   fn tellScale() -> nil
@@ -1839,6 +2341,7 @@ export class Session
       return
     end
     self.windowed = windowed
+    Keymap.arranged(windowed)
     Session.modeChangedAt = Os.clock()
     self.arrange(self.floats())
   end
@@ -1878,7 +2381,7 @@ export class Session
       end
       for i = #self.clients, 1, -1 do
         local client = self.clients[i]
-        local workspace = self.workspaces[client.workspace]
+        local workspace = self.workspaceWith(client)
         local back = client.floating and client.byMode and not client.minimised
         if back and client.resizable and workspace.hasHome(client) then
           workspace.toggleFloating(client, self.split)
@@ -1888,7 +2391,7 @@ export class Session
     end
     for client in self.clients do
       if client.resizable and not client.minimised then
-        local workspace = self.workspaces[client.workspace]
+        local workspace = self.workspaceWith(client)
         if windowed and not client.floating then
           workspace.toggleFloating(client, self.split)
           client.byMode = true
@@ -1909,10 +2412,17 @@ export class Session
       end
     end
     if had != nil and self.find(had!.id) != nil and not had!.minimised then
-      local workspace = self.workspaces[had!.workspace]
+      local workspace = self.workspaceWith(had!)
       workspace.focused = had
       if had!.floating then
         workspace.raise(had!)
+      end
+    end
+    -- Those that fill the screen: each a desktop of its own, or back on the
+    -- one it came from.
+    for client in self.clients do
+      if client.fullscreen then
+        self.full.fill(client, false)
       end
     end
     Session.log.info("windows arranged", {windowed: windowed})
@@ -1939,9 +2449,13 @@ export class Session
     if window == nil or window!.minimised or window!.minimising then
       return
     end
-    window!.minimising = true
-    window!.dockApp = String.lower(self.appName(window!))
-    window!.leftAt = Os.clock()
+    for one in self.family(window!) do
+      if not one.minimised then
+        one.minimising = true
+        one.dockApp = String.lower(self.appName(one))
+        one.leftAt = Os.clock()
+      end
+    end
     self.appMenuOpen = false
     Session.log.debug("window minimised", {id: window!.id})
   end
@@ -1949,7 +2463,7 @@ export class Session
   -- The window out of its workspace and into the Dock.
   local fn putAway(window: Client) -> nil
     window.minimising = false
-    self.workspaces[window.workspace].remove(window)
+    self.workspaceWith(window).remove(window)
     window.minimised = true
     self.sync()
   end
@@ -1960,8 +2474,26 @@ export class Session
     if not client.minimised then
       return
     end
+    for one in self.family(client) do
+      if one.minimised then
+        self.outOfDock(one)
+      end
+    end
+    self.workspace().focused = self.answering(client)
+    if client.fullscreen and not self.tablet() then
+      self.full.fill(client, false)
+    end
+    self.sync()
+  end
+
+  local fn outOfDock(client: Client) -> nil
     client.minimised = false
-    client.workspace = self.current
+    -- On the desktop shown: not one another app fills.
+    local onto = self.spaces.under(self.workspace())
+    if onto.number != self.current then
+      self.standAt(onto.display, onto.number)
+    end
+    client.workspace = onto.number
     -- It comes up out of the Dock, not gliding from where it last was;
     -- on its way down still, up again from where it had got to.
     client.restoredAt = Os.clock()
@@ -1976,7 +2508,6 @@ export class Session
       end
     end
     self.workspace().add(client, self.split)
-    self.sync()
   end
 
   -- The windows in the Dock, oldest first.
@@ -1992,15 +2523,19 @@ export class Session
 
   -- Give `client` the keyboard wherever it is: brought back if it was
   -- minimised, its workspace shown if it is on another.
-  fn reveal(client: Client) -> nil
+  fn reveal(chosen: Client) -> nil
+    local client = self.answering(chosen)
     -- Picked again as it goes into the Dock: it stays.
-    client.minimising = false
+    for one in self.family(client) do
+      one.minimising = false
+    end
     self.fronted(client)
     if client.minimised then
       self.restore(client)
       return
     end
     if client.workspace != self.current then
+      self.changeActive(self.workspaceWith(client).display)
       self.current = client.workspace
     end
     self.workspace().focused = client
@@ -2037,6 +2572,10 @@ export class Session
   -- What `client`'s app is called: what it said of itself, else the
   -- program it was started as, else its window's title.
   fn appName(client: Client) -> string
+    local asleep = self.asleep.app(client.id)
+    if asleep != nil then
+      return asleep!.name
+    end
     -- What the window says it is (a Linux app's, through the bridge).
     local said = Session.linuxApp(client)
     if said != nil then
@@ -2072,7 +2611,10 @@ export class Session
   -- The Linux app a window is, as the Wayland bridge says (`setApp`):
   -- nil for a Saule app's.
   static fn linuxApp(client: Client) -> Program?
-    local said = Compositor.app(client.id)
+    local said = client.said
+    if said == "" then
+      said = Compositor.app(client.id)
+    end
     if said == "" then
       return nil
     end
@@ -2102,6 +2644,27 @@ export class Session
       end
     end
     return out
+  end
+
+  -- `client` said whether a field of its own has the keyboard; whether
+  -- that changes anything. Said just after a touch, a field was tapped and
+  -- the touch keyboard, put away before or not, comes up. A Linux app says
+  -- it again with each tap in a field that had the keyboard already, as
+  -- one has in an app that opens with its cursor in it.
+  fn textAsked(client: Client, on: boolean) -> boolean
+    local touched = on and Os.clock() - client.touchedAt < Session.textTouch
+    if client.wantsText == on and (not touched or (client.textTouched and not self.keyboardAway)) then
+      return false
+    end
+    client.wantsText = on
+    client.textTouched = touched
+    if not on then
+      client.tapped = false
+    end
+    if touched then
+      self.keyboardAway = false
+    end
+    return true
   end
 
   -- An app said what it is: kept by its process.
@@ -2442,14 +3005,40 @@ export class Session
     end
   end
 
-  -- Ask every window of the app called `name` to close, as its own Quit
-  -- would.
+  -- The app called `name` asked to quit (`Quitting`).
   fn quitApp(name: string) -> nil
     self.dockMenu = ""
-    for client in self.windowsOf(name) do
-      self.close(client)
-    end
+    Quitting.ask(self.windowsOf(name), Session.linuxPath)
     self.sync()
+  end
+
+  -- Command+Q: the app of the window in front asked to quit, all its
+  -- windows with it.
+  fn quitFront() -> nil
+    local front = self.focused
+    if front == nil then
+      return
+    end
+    local clients: table<Client> = {}
+    local name = self.appNameOf(front!.pid)
+    if name != "" then
+      clients = self.windowsOf(name)
+    end
+    for client in self.clients do
+      if (client.id == front!.id or self.sameApp(client, front!)) and not Table.contains(clients, client) then
+        Table.insert(clients, client)
+      end
+    end
+    Quitting.ask(clients, Session.linuxPath)
+  end
+
+  -- Which Linux app `client` is of, "" for a Saule app's.
+  static fn linuxPath(client: Client) -> string
+    local app = Session.linuxApp(client)
+    if app == nil then
+      return ""
+    end
+    return app!.path
   end
 
   -- Open the app's menu `index` (0: the one under its name; else the
@@ -2458,7 +3047,7 @@ export class Session
     if self.appMenuOpen and self.appMenuIndex == index then
       self.appMenuOpen = false
     else
-      self.appMenuOpen = self.focused != nil
+      self.appMenuOpen = self.inUse() != nil
       self.appMenuIndex = index
     end
     self.menuOpen = false
@@ -2476,6 +3065,43 @@ export class Session
       self.appMenuLeft = left
       self.sync()
     end
+  end
+
+  -- An app's item in the bar, just pressed, opens `menu`.
+  fn openStatusMenu(id: integer, menu: BarMenu) -> nil
+    if self.popups.item(id) == nil or #menu.items == 0 then
+      return
+    end
+    self.statusMenu = menu
+    self.statusMenuOf = id
+    self.appMenuOpen = true
+    self.appMenuIndex = Session.statusIndex
+    self.menuOpen = false
+    self.panel = ""
+    self.note("status menu")
+    self.sync()
+  end
+
+  -- The item `id` of that menu chosen: it closes, and the app is told.
+  fn chooseStatus(id: string) -> nil
+    local item = self.statusMenuOf
+    self.statusMenuOf = 0
+    self.appMenuOpen = false
+    if item != 0 then
+      Compositor.sendText(item, "menu " .. id)
+    end
+    self.sync()
+  end
+
+  -- Closed with nothing chosen, however that was: the app is told too.
+  -- Once a frame.
+  local fn statusMenuGone() -> nil
+    if self.statusMenuOf == 0 or (self.appMenuOpen and self.appMenuIndex == Session.statusIndex) then
+      return
+    end
+    Compositor.sendText(self.statusMenuOf, "menu")
+    self.statusMenuOf = 0
+    self.note("status menu")
   end
 
   -- Whichever of the bar's menus is open, closed.
@@ -2501,7 +3127,7 @@ export class Session
   -- Show the focused app's "About" card.
   fn showAbout() -> nil
     self.appMenuOpen = false
-    local client = self.focused
+    local client = self.inUse()
     if client != nil then
       self.about = self.appInfo(client!)
     end
@@ -2517,7 +3143,7 @@ export class Session
   -- Mac's apps are sent Command+comma.
   fn openAppSettings() -> nil
     self.appMenuOpen = false
-    local client = self.focused
+    local client = self.inUse()
     if client != nil then
       AppKeys.send(client!.id, AppKeys.withCtrl(","))
     end
@@ -2561,6 +3187,7 @@ export class Session
     end
     Table.insert(self.notices, notice)
     while #self.notices > Session.mostNotices do
+      self.unanswered(self.notices[1]!)
       Table.remove(self.notices, 1)
     end
     self.sync()
@@ -2584,6 +3211,59 @@ export class Session
     return notice.id
   end
 
+  -- A Linux app's notification, through the Wayland bridge (`pid`), with
+  -- `actions` for its buttons. In place of `replaces` where that one is
+  -- still shown: its words change and its time starts again, with no
+  -- second chime (a download saying how far it is). What it is known by.
+  fn noticeOf(app: string, title: string, body: string, actions: table<string>, replaces: integer, pid: integer) -> integer
+    for notice in self.notices do
+      if replaces != 0 and notice.id == replaces and notice.linux and not notice.leaving then
+        notice.title = title
+        notice.body = body
+        notice.actions = actions
+        notice.at = Os.clock()
+        notice.stamp = Machine.now()
+        self.sync()
+        return notice.id
+      end
+    end
+    for notice in Session.copiedNotices(self.history) do
+      if replaces != 0 and notice.id == replaces and notice.linux then
+        self.clearHistory(replaces)
+      end
+    end
+    local notice = self.notify(title, body, Program.apart(app))
+    notice.linux = true
+    if Table.contains(self.notices, notice) then
+      notice.actions = actions
+      notice.pid = pid
+    end
+    return notice.id
+  end
+
+  static local fn copiedNotices(notices: table<Notice>) -> table<Notice>
+    local out: table<Notice> = {}
+    for notice in notices do
+      Table.insert(out, notice)
+    end
+    return out
+  end
+
+  -- The app of Linux notification `id` took it back.
+  fn closeNotice(id: integer) -> nil
+    for notice in self.notices do
+      if notice.id == id and notice.linux then
+        notice.pid = 0
+        self.dismiss(notice)
+      end
+    end
+    for notice in Session.copiedNotices(self.history) do
+      if notice.id == id and notice.linux then
+        self.clearHistory(id)
+      end
+    end
+  end
+
   -- `notice` answered: by its button `action`, with `reply` typed
   -- (`action` "reply"), or clicked itself (`action` ""). Its app is
   -- told, and comes forward when it was clicked; the card goes, and in
@@ -2598,7 +3278,9 @@ export class Session
       self.tell(pid, fn(events: WmAppEvents)
         events.noticeAnswered(notice.id, action, reply)
       end)
-      if action == "" then
+      if notice.linux then
+        notice.pid = 0
+      elseif action == "" then
         for client in self.clients do
           local owner = Compositor.pid(client.id)
           if owner != nil and owner! == pid and not client.leaving then
@@ -2616,14 +3298,18 @@ export class Session
   -- An app's question gone without an answer: the app is told, and it
   -- is kept in Notification Centre as news.
   fn unanswered(notice: Notice) -> nil
-    if notice.asks() and notice.pid != 0 then
+    if notice.awaited() then
+      local pid = notice.pid
       notice.actions = {}
       notice.reply = ""
+      if notice.linux then
+        notice.pid = 0
+      end
       if self.replying == notice.id then
         self.replying = 0
         self.replyText = ""
       end
-      self.tell(notice.pid, fn(events: WmAppEvents)
+      self.tell(pid, fn(events: WmAppEvents)
         events.noticeAnswered(notice.id, "dismissed", "")
       end)
     end
@@ -2661,7 +3347,8 @@ export class Session
     self.appEvents[pid] = events
     -- Said again after it: see `takeOpens`.
     Table.removeKey(self.opensIn, pid)
-    Table.removeKey(self.dropsIn, pid)
+    self.drag.forget(pid)
+    self.openFiles.forget(pid)
   end
 
   -- The app `pid` opens what it is asked to while it runs.
@@ -2835,7 +3522,7 @@ export class Session
         if picture != nil then
           local ghost = Ghost.of(client, picture!, now, false)
           ghost.way = 1.0
-          if client.sending < client.workspace then
+          if self.spaces.place(client.sending) < self.spaces.place(client.workspace) then
             ghost.way = -1.0
           end
           Table.insert(self.ghosts, ghost)
@@ -2851,7 +3538,7 @@ export class Session
         end
         client.snapshot = nil
         client.picture = nil
-        self.workspaces[client.workspace].remove(client)
+        self.workspaceWith(client).remove(client)
         Table.remove(self.clients, i)
         changed = true
       end
@@ -2877,7 +3564,7 @@ export class Session
 
   -- Whether `client`, closing, is seen to go: it is on the screen.
   local fn goes(client: Client) -> boolean
-    local here = client.workspace == self.current and not client.minimised
+    local here = self.isShown(client) and not client.minimised
     return here and client.shownAt != nil and client.seenW > 0.0 and not self.locked
   end
 
@@ -2885,7 +3572,8 @@ export class Session
   fn byUse() -> table<Client>
     local out: table<Client> = {}
     for client in self.clients do
-      if not client.leaving then
+      -- A dialog is with the window it is over.
+      if not client.leaving and self.dialogParent(client) == nil then
         local at = #out + 1
         while at > 1 and out[at - 1].focusedAt < client.focusedAt do
           at -= 1
@@ -3001,14 +3689,27 @@ export class Session
   -- 5: `mode` "area" (a part of the screen dragged out), "window" (one
   -- clicked) or "tools" (the toolbar); "" when nothing is being chosen.
   fn startShot(mode: string) -> nil
+    -- Not over the lock screen, whichever app asks.
+    if self.locked then
+      return
+    end
     -- Asked for by an app with no window (Screenshot) as it zoomed out of
     -- its icon: the zoom, waiting for a window, is over.
     if self.zoomName != "" and self.zoomClient == 0 and self.zoomHome then
       self.zoomEnded()
       self.home = true
     end
+    -- A shortcut's part or window is a picture's; the toolbar's is what it
+    -- was set to.
+    if self.shooting == "" then
+      self.film.asked()
+      if mode != "tools" or not ScreenRecording.available() then
+        self.film.chosen = false
+      end
+    end
     self.shooting = mode
     self.launching = false
+    self.copies.open = false
     self.appsOpen = false
     -- A menu open stays, as a Mac's does: the part of the screen chosen
     -- may be the menu itself.
@@ -3024,7 +3725,10 @@ export class Session
   -- Take a picture of the part of the screen at (`x`, `y`), `w` by `h`
   -- (all of it where `w` is 0), once the timer runs out and what chose it
   -- is off the screen: a frame or two later, as it is drawn without it.
-  fn queueShot(x: float, y: float, w: float, h: float) -> nil
+  -- With the toolbar set to record, that part (or `window`) is recorded.
+  fn queueShot(x: float, y: float, w: float, h: float, window: integer = 0) -> nil
+    self.shotFilms = self.shooting != "" and self.film.chosen
+    self.shotWindow = window
     self.shooting = ""
     self.shotWaiting = true
     self.shotX = x
@@ -3047,8 +3751,60 @@ export class Session
       return true
     end
     self.shotWaiting = false
-    self.takeShot()
+    if self.shotFilms then
+      self.startFilm()
+    else
+      self.takeShot()
+    end
     return true
+  end
+
+  -- Record the whole screen in `seconds`: a tablet's Control Centre.
+  fn recordScreen(seconds: float) -> nil
+    self.queueShot(0.0, 0.0, 0.0, 0.0)
+    self.shotFilms = true
+    self.shotAt = Os.clock() + seconds
+  end
+
+  -- Whether a recording is waited for, by the toolbar's timer or Control
+  -- Centre's: how many seconds are left (0 for none).
+  fn recordsIn() -> integer
+    if not self.shotWaiting or not self.shotFilms then
+      return 0
+    end
+    return Math.max(Math.ceil(self.shotAt - Os.clock()), 0)
+  end
+
+  local fn startFilm() -> nil
+    if self.film.stands != "" then
+      return
+    end
+    local s = Window.getScale()
+    local wide, high = Window.getSize()
+    local whole = self.shotW <= 0.0 or self.shotH <= 0.0
+    local box = Rect(self.shotX, self.shotY, self.shotW, self.shotH)
+    if whole then
+      box = Screens.box(Screens.active)
+    end
+    local part = ScreenRecording.within(box.x * s, box.y * s, box.width * s, box.height * s, wide, high)
+    if part[3]! < 2 or part[4]! < 2 then
+      return
+    end
+    self.film.display = Screens.active
+    self.film.start(part, self.shotWindow, whole, Machine.now())
+    self.recording = self.film.on()
+    self.sync()
+  end
+
+  -- The recording stopped, or the one waited for given up: it is kept
+  -- once its end is written.
+  fn stopRecording() -> nil
+    if self.shotFilms then
+      self.shotWaiting = false
+    end
+    self.film.stop()
+    self.recording = false
+    self.sync()
   end
 
   -- The person's Pictures: on Saule Linux this runs as an account of its
@@ -3075,11 +3831,16 @@ export class Session
         -- In the screen's own pixels.
         local s = Window.getScale()
         Graphics.captureScreenshot(path, self.shotX * s, self.shotY * s, self.shotW * s, self.shotH * s)
+      elseif Screens.several() then
+        -- The whole screen is the display in use.
+        local screen = Screens.named(Screens.active) ?? Screens.all[1]!
+        Graphics.captureScreenshot(path, screen.x as float, screen.y as float, screen.w as float, screen.h as float)
       else
         Graphics.captureScreenshot(path)
       end
       Session.log.info("screenshot", {file: name})
       Alerts.shutter()
+      self.lastFilm = ""
       self.lastShot = path
       self.lastShotAt = Os.clock()
       Table.insert(self.history, Notice("Screenshot", name .. " was saved to Pictures.", Os.clock(), "", Machine.now()), 1)
@@ -3096,7 +3857,22 @@ export class Session
     self.sync()
   end
 
-  -- The last picture opened in Preview, from its thumbnail.
+  -- What the thumbnail in the corner stands for: the picture, or the
+  -- recording it is the first picture of.
+  fn shotFile() -> string
+    if self.lastFilm != "" then
+      return self.lastFilm
+    end
+    return self.lastShot
+  end
+
+  -- A recording played, by what plays videos here.
+  fn openFilm(path: string) -> nil
+    Launcher.openLinux(ScreenRecording.player, ScreenRecording.link(path))
+  end
+
+  -- The last picture opened in Preview, from its thumbnail; a recording
+  -- in what plays videos here.
   fn openShot() -> nil
     if self.lastShot != "" then
       -- On a tablet, Preview comes to the front with it, off the home
@@ -3111,7 +3887,11 @@ export class Session
           self.switcherHomeward = false
         end
       end
-      self.startNamed("Preview", {self.lastShot})
+      if self.lastFilm != "" then
+        self.openFilm(self.lastFilm)
+      else
+        self.startNamed("Preview", {self.lastShot})
+      end
       self.lastShotAt = -10.0
       self.sync()
     end
@@ -3133,7 +3913,7 @@ export class Session
   -- A floating window filling the screen, or back to its own place and
   -- size (its title bar double-clicked).
   fn toggleZoom(client: Client) -> nil
-    if not client.floating then
+    if not client.floating or client.fullscreen then
       return
     end
     -- Snapped to a half, it fills the screen; filling it, or snapped, it
@@ -3158,10 +3938,10 @@ export class Session
     local c = window!
     if not c.floating then
       c.reshapedAt = Os.clock()
-      self.workspaces[c.workspace].toggleFloating(c, self.split)
+      self.workspaceWith(c).toggleFloating(c, self.split)
     end
     c.onTop = not c.onTop
-    self.workspaces[c.workspace].stack()
+    self.workspaceWith(c).stack()
     self.appMenuOpen = false
     self.sync()
   end
@@ -3183,12 +3963,12 @@ export class Session
       c.y = c.pipY
       c.width = c.pipW
       c.height = c.pipH
-      self.workspaces[c.workspace].stack()
+      self.workspaceWith(c).stack()
       self.sync()
       return
     end
     if not c.floating then
-      self.workspaces[c.workspace].toggleFloating(c, self.split)
+      self.workspaceWith(c).toggleFloating(c, self.split)
     end
     c.zoomed = false
     c.snapped = ""
@@ -3202,7 +3982,7 @@ export class Session
     c.width = width
     c.pip = true
     c.onTop = true
-    self.workspaces[c.workspace].stack()
+    self.workspaceWith(c).stack()
     self.sync()
   end
 
@@ -3246,7 +4026,7 @@ export class Session
     -- A window of a fixed size always floats: tiled, it would be stretched.
     if window != nil and window!.resizable then
       window!.reshapedAt = Os.clock()
-      self.workspaces[window!.workspace].toggleFloating(window!, self.split)
+      self.workspaceWith(window!).toggleFloating(window!, self.split)
       -- Floated or tiled on purpose now, whatever the mode did.
       window!.byMode = false
       Session.log.debug(
@@ -3299,6 +4079,7 @@ export class Session
     -- Over everything else that hangs open: that goes.
     if open then
       self.launching = false
+      self.copies.open = false
       self.menuOpen = false
       self.appMenuOpen = false
       self.panel = ""
@@ -3312,6 +4093,7 @@ export class Session
   fn toggleLauncher() -> nil
     self.appsOpen = false
     self.launching = not self.launching
+    self.copies.open = false
     self.resizing = false
     -- The files are looked for by the search agent: started now, so it
     -- is there by the time something is typed; and what was found the
@@ -3326,18 +4108,67 @@ export class Session
 
   fn closeLauncher() -> nil
     self.launching = false
+    self.copies.open = false
     self.appsOpen = false
     self.sync()
   end
 
+  -- The clipboard history, opened or closed. What was copied a moment ago
+  -- is in it.
+  fn toggleCopies() -> nil
+    if self.copies.open then
+      self.closeCopies()
+      return
+    end
+    self.lookAtCopies(true)
+    self.launching = false
+    self.copies.open = true
+    self.appsOpen = false
+    self.resizing = false
+    self.menuOpen = false
+    self.appMenuOpen = false
+    self.panel = ""
+    self.dockMenu = ""
+    self.sync()
+  end
+
+  fn closeCopies() -> nil
+    self.copies.open = false
+    self.sync()
+  end
+
+  -- One of the history chosen: on the clipboard, and pasted into the
+  -- window in front, where there is one.
+  fn pasteCopy(item: Copied) -> nil
+    self.copies.choose(item, Machine.now())
+    local client = self.focused
+    if client != nil and client!.workspace == self.current then
+      self.copies.pasteInto(client!.id)
+    end
+    self.closeCopies()
+  end
+
+  -- What was copied since the last look, into the history.
+  local fn lookAtCopies(soon: boolean) -> nil
+    local text = self.copies.look(soon)
+    if text == nil then
+      return
+    end
+    local app = ""
+    if self.focused != nil then
+      app = self.appName(self.focused!)
+    end
+    self.copies.take(text!, app, Machine.now())
+  end
+
   -- Whether the window manager has the keyboard rather than an app: the
-  -- launcher, the system menu, a question, the lock screen or the
+  -- launcher, the clipboard history, the system menu, a question, the lock screen or the
   -- first-start setup is up.
   fn ownsKeyboard() -> boolean
     local asking = self.confirming != ""
     local over = self.locked or self.settingUp or self.panel != "" or self.replying != 0 or self.missionControl
     local menus = self.menuOpen or self.appMenuOpen or self.about != nil or self.dockMenu != "" or self.shooting != ""
-    return self.launching or self.appsOpen or menus or over or asking
+    return self.launching or self.appsOpen or self.copies.open or menus or over or asking
   end
 
   -- The setup's next page; after its last, it has been through and
@@ -3384,6 +4215,7 @@ export class Session
     end
     self.menuOpen = false
     self.launching = false
+    self.copies.open = false
     self.appsOpen = false
     self.sync()
   end
@@ -3406,6 +4238,7 @@ export class Session
       self.panel = name
       self.menuOpen = false
       self.launching = false
+      self.copies.open = false
       self.appsOpen = false
       self.searching = false
       if name == "notifications" then
@@ -3451,6 +4284,7 @@ export class Session
     self.panel = name
     self.menuOpen = false
     self.launching = false
+    self.copies.open = false
     self.appsOpen = false
     self.searching = false
     self.sync()
@@ -3526,11 +4360,12 @@ export class Session
     self.sync()
   end
 
-  -- Put the computer to sleep. It wakes locked: the lock screen goes up
-  -- as it is asked, so that is what is on the screen when it stops.
+  -- Put the computer to sleep: the screen goes dark first, and locks as
+  -- Settings has it, so that nothing of it is seen as it wakes (`Nap`).
   fn sleep() -> nil
-    self.lock()
-    System.sleep()
+    self.menuOpen = false
+    self.rest.wanted = true
+    self.sync()
   end
 
   fn closeMenu() -> nil
@@ -3551,6 +4386,11 @@ export class Session
   -- Ask "are you sure?" before `action`: "restart", "shutDown",
   -- "logOut" or "removeApp".
   fn confirm(action: string) -> nil
+    -- Locked, nothing asks over the lock screen, an app in the background
+    -- least of all; but a tablet's power button, held.
+    if self.locked and action != "power" then
+      return
+    end
     self.menuOpen = false
     self.confirming = action
     self.sync()
@@ -3565,21 +4405,32 @@ export class Session
 
   fn cancelConfirm() -> nil
     self.confirming = ""
+    self.reopen.asked()
     self.sync()
   end
 
   -- Do what was confirmed.
   fn confirmed() -> nil
+    if self.exitCode != 0 then
+      return
+    end
     match self.confirming
       case "restart" then self.leave(SessionEnd.reboot)
       case "shutDown" then self.leave(SessionEnd.powerOff)
       case "power" then self.leave(SessionEnd.powerOff)
       case "logOut" then self.leave(SessionEnd.logOut)
+      case "stopRecording" then self.stopRecording()
+      case "openWindows" then self.openWindowsProgram()
       case "removeApp" then
         if self.removing != nil then
           System.removeApp(self.removing!.id)
         end
       case _ then nil
+    end
+    -- The session ends: the question goes to black with all behind it,
+    -- which would otherwise light up for a moment as it closes.
+    if self.exitCode != 0 then
+      return
     end
     self.confirming = ""
     self.sync()
@@ -3745,9 +4596,19 @@ export class Session
     if not self.screenOff then
       return
     end
+    self.rest.keyWoke = String.starts(why, "the key ")
+    -- On its way to sleep, or just back and not known to be: lit once
+    -- that is over, when it is known how long it was and so whether it is
+    -- to be locked (`Nap`).
+    if self.rest.going != "" then
+      self.rest.wakeWanted = why
+      return
+    end
     local began = Timer.getTime()
     self.screenOff = false
-    if self.locking then
+    local due = self.rest.due()
+    self.rest.lockDue = false
+    if self.locking or (due and self.needsPassword() and not self.locked and not self.settingUp) then
       self.locking = false
       self.lock()
     end
@@ -3783,7 +4644,15 @@ export class Session
   lockOpen: boolean = false
   lockPage: string = "cover"
   lockLetters: boolean = false
+  -- Let in by the passcode: how much of it is still to be seen, from 1 to
+  -- 0, over what it opened (`TabletLock`), and how many were typed.
+  lockAway: float = 0.0
+  lockTyped: integer = 0
   wrongAt: float = -10.0
+  -- A computer's lock screen shows the password's field: from the start
+  -- where nobody has been let in, else once a key or a click asks for it
+  -- (`LockKeys`).
+  lockAsks: boolean = true
 
   -- Read as the lock screen is drawn (`Motion`), and eased there: the
   -- swipe builds nothing. Marked changed, it rebuilt the whole screen for
@@ -3804,6 +4673,8 @@ export class Session
     if self.needsPassword() then
       self.lockPage = "passcode"
       self.note("lockLifted")
+      -- Typed on a keyboard as it went up.
+      self.tryCode()
     else
       self.letIn()
     end
@@ -3819,12 +4690,32 @@ export class Session
   end
 
   fn typeDigit(digit: string) -> nil
-    if self.checking then
+    if self.checking or not self.locked then
       return
     end
     self.password = self.password .. digit
     self.wrong = false
     self.note("typeDigit")
+    self.tryCode()
+  end
+
+  -- How many digits the code has that the number pad is for, or 0 where
+  -- that is not known or there are letters in it.
+  fn codeLength() -> integer
+    if self.lockLetters or not self.tabletDevice() then
+      return 0
+    end
+    return System.digits
+  end
+
+  -- The last digit of a code is typed: tried at once, once the pad is
+  -- there. Never one too short.
+  fn tryCode() -> nil
+    local length = self.codeLength()
+    if length == 0 or self.lockPage != "passcode" or String.len(self.password) < length then
+      return
+    end
+    self.submit(String.sub(self.password, 1, length))
   end
 
   fn eraseDigit() -> nil
@@ -3841,6 +4732,10 @@ export class Session
   end
 
   fn lock() -> nil
+    -- Nothing is recorded behind it.
+    if self.recording or self.recordsIn() > 0 then
+      self.stopRecording()
+    end
     -- What came before is not news on the lock screen.
     self.lockSeen = 0
     if #self.lockNotices > 0 then
@@ -3855,15 +4750,34 @@ export class Session
     self.lockOpen = false
     self.lockPage = "cover"
     self.lockLetters = false
+    self.lockAway = 0.0
     self.switcherOpen = false
     self.menuOpen = false
     self.appMenuOpen = false
     self.about = nil
     self.panel = ""
     self.launching = false
+    self.copies.open = false
     self.appsOpen = false
     self.resizing = false
+    -- A question asked before (Shut Down?) stands over the lock screen, for
+    -- anybody to answer; files carried over it, to be let go on.
+    if self.confirming != "" then
+      self.cancelConfirm()
+    end
+    self.drag.cancel()
+    -- What was being typed in, chosen or looked over is not gone on with
+    -- behind it, nor there after.
+    self.searching = false
+    self.searchHeld = false
+    self.searchText = ""
+    self.replying = 0
+    self.replyText = ""
+    self.switching = false
+    self.shooting = ""
+    self.missionControl = false
     self.locked = true
+    self.lockAsks = false
     self.password = ""
     self.checking = false
     self.wrong = false
@@ -3931,6 +4845,10 @@ export class Session
   end
 
   local fn letIn() -> nil
+    if self.tabletDevice() and self.locked and self.lockPage == "passcode" and not self.screenOff then
+      self.lockAway = 1.0
+      self.lockTyped = String.len(self.password)
+    end
     self.locked = false
     self.signedIn = true
     self.password = ""
@@ -3963,56 +4881,6 @@ export class Session
     end
     System.setMuted(not System.muted)
     self.flash("volume")
-  end
-
-  -- The computer has been left alone for `idle` seconds, without a key
-  -- or the pointer: dim the screen once that is long enough, and lock it
-  -- once it is longer; lift the dimming when somebody is back. Dimming
-  -- is the backlight turned down, where there is one, and what is on the
-  -- screen blurred a little; it comes and goes over a moment (`dimStep`). True when
-  -- something changed. Only where this is the computer's own screen: in a
-  -- window on another desktop, that desktop does its own.
-  fn leftAlone(left: float) -> boolean
-    if Keymap.host != "saule" then
-      return false
-    end
-    -- Kept awake (`caffeinate`, `stayAwake`): as if somebody were there.
-    local idle = left
-    if Os.clock() < self.awakeUntil then
-      idle = 0.0
-    end
-    -- `SAULE_WM_IDLE=5,10` dims after 5 seconds and locks after 10,
-    -- whatever Settings says: for working on this without the wait.
-    local asked = String.split(Os.getenv("SAULE_WM_IDLE") ?? "", ",")
-    if #asked == 2 then
-      self.dimAfter = (asked[1] as integer?) ?? self.dimAfter
-      self.lockAfter = (asked[2] as integer?) ?? self.lockAfter
-    end
-    local changed = false
-    local dim = self.dimAfter > 0 and idle >= (self.dimAfter as float)
-    if dim != self.dimmed then
-      self.dimmed = dim
-      if dim then
-        Session.log.debug("screen dimmed")
-      end
-      changed = true
-    end
-    -- Locking is for a screen there is a password to unlock, and not for
-    -- one somebody has yet to set up.
-    local lock = self.lockAfter > 0 and idle >= (self.lockAfter as float)
-    -- A tablet left alone goes off and locks, as an iPad's Auto-Lock does,
-    -- password or not.
-    if lock and self.tabletDevice() and not self.screenOff and not self.settingUp then
-      Session.log.info("left alone", {seconds: self.lockAfter})
-      self.pressPower()
-      return true
-    end
-    if lock and not self.locked and not self.settingUp and Machine.hasPassword() then
-      Session.log.info("left alone", {seconds: self.lockAfter})
-      self.lock()
-      changed = true
-    end
-    return changed
   end
 
   -- Move the dimming on by `dt` seconds toward where it is going, the
@@ -4092,8 +4960,11 @@ export class Session
 
   -- Caps Lock or Num Lock (`which`, "caps" or "num") pressed: whether it
   -- is now on or off, for a moment, as a Mac shows Caps Lock.
+  -- The lock screen has a mark for Caps Lock in the password's field.
   fn showLock(which: string) -> nil
-    self.flash(which)
+    if not (self.locked and which == "caps") then
+      self.flash(which)
+    end
   end
 
   -- Each frame: what a key changed has been on the screen long enough.
@@ -4103,11 +4974,40 @@ export class Session
     end
   end
 
+  -- Writes down the windows open, for the next login: the service layer's
+  -- (`Reopened`), called as the session ends.
+  static keepWindows: (fn() -> nil)? = nil
+
   -- End the window manager with `code`, asking every app to close first.
   fn leave(code: integer) -> nil
     Session.log.info("session ending", {code: code, windows: #self.clients})
+    -- A recording is whole once its end is written.
+    self.film.finish(3.0)
+    self.recording = false
+    self.reopen.wanted = self.reopen.ticked
+    local keep = Session.keepWindows
+    if keep != nil then
+      local kept: fn() -> nil = keep!
+      -- Whatever becomes of it, the session ends: with the disk full, an
+      -- error here ended it as a crash does, and it was started again.
+      try
+        kept()
+      catch e: Error
+        Session.log.error("the windows open were not kept", {reason: e.message})
+      end
+    end
+    -- An app that keeps what is not saved does that, and is ended with the
+    -- session; the others are asked to close.
+    local told: table<integer, boolean> = {}
     for client in self.clients do
-      Compositor.requestClose(client.id)
+      if not self.showing.kept(client.pid) then
+        Compositor.requestClose(client.id)
+      elseif told[client.pid] != true then
+        told[client.pid] = true
+        self.tell(client.pid, fn(events: WmAppEvents)
+          events.ending()
+        end)
+      end
     end
     self.exitCode = code
   end
@@ -4167,11 +5067,16 @@ export class Session
 
   -- Every app the launcher can start, and the apps installed from the
   -- App Store or from a file (`System.installedApps`), opened by the Linux apps
-  -- bridge: one list, by name, as they are on a Mac.
+  -- bridge: one list, by name, as they are on a Mac. On a tablet, whose
+  -- home screen has every app there is, those installed with pkg as well
+  -- (`LinuxApps`); a computer finds them by search.
   fn programs() -> table<Program>
     if self.programsKept == nil or not self.programsLooked then
       self.programsLooked = true
       local said = String.join("\n", Launcher.installed())
+      if self.tablet() then
+        said ..= "\n" .. LinuxApps.stamp()
+      end
       if self.programsKept == nil or said != self.programsFor or self.programsApps != System.installedApps then
         self.programsKept = self.programsListed()
         self.programsFor = said
@@ -4225,17 +5130,27 @@ export class Session
 
   fn programsListed() -> table<Program>
     local all = Launcher.programs(self.given)
-    if #System.installedApps == 0 then
+    local linux: table<Program> = {}
+    for app in System.installedApps do
+      Table.insert(linux, Program.linux(app.entry, app.name))
+    end
+    if self.tablet() then
+      for app in LinuxApps.installed() do
+        Table.insert(linux, app)
+      end
+    end
+    if #linux == 0 then
       return all
     end
     local named: table<string, boolean> = {}
     for program in all do
       named[String.lower(program.name)] = true
     end
-    for app in System.installedApps do
-      if named[String.lower(app.name)] != true then
+    for app in linux do
+      if named[String.lower(app.name)] != true and named[app.path] != true then
         named[String.lower(app.name)] = true
-        Table.insert(all, Program.linux(app.entry, app.name))
+        named[app.path] = true
+        Table.insert(all, app)
       end
     end
     Table.sort(all, fn(a: Program, b: Program) -> boolean
@@ -4261,8 +5176,9 @@ export class Session
 
   -- The home screen's pages, `perPage` apps on each at most: as they
   -- were arranged (`homePages`), apps gone or taken off (`homeHidden`)
-  -- left out, and the apps not placed yet after the rest, on new pages
-  -- where the last is full.
+  -- left out, what a page has no room for on one of its own after it
+  -- (arranged on a larger screen, or the other way up), and the apps not
+  -- placed yet after the rest, on new pages where the last is full.
   fn homeLayout(perPage: integer) -> table<table<Program>>
     local byName: table<string, Program> = {}
     local order: table<string> = {}
@@ -4279,7 +5195,11 @@ export class Session
       local page: table<Program> = {}
       for name in names do
         local program: Program? = byName[name]
-        if program != nil and placed[name] == nil and #page < perPage then
+        if program != nil and placed[name] == nil then
+          if #page >= perPage then
+            Table.insert(pages, page)
+            page = {}
+          end
           Table.insert(page, program!)
           placed[name] = true
         end
@@ -4394,6 +5314,8 @@ export class Session
   -- each frame towards shown or not (`missionReveal`).
   missionControl: boolean = false
   missionReveal: float = 0.0
+  -- Fingers on the touchpad have it (the ui's `SpaceFingers`).
+  missionHeld: boolean = false
 
   fn toggleMission() -> nil
     if self.missionControl then
@@ -4406,6 +5328,7 @@ export class Session
   fn openMission() -> nil
     self.missionControl = true
     self.launching = false
+    self.copies.open = false
     self.appsOpen = false
     self.menuOpen = false
     self.appMenuOpen = false
@@ -4443,6 +5366,8 @@ export class Session
   -- when each was asked for (`Os.clock`). Their Dock icons bounce, as a
   -- Mac's do, until a window comes (`DockApp`).
   starting: table<string, float> = {}
+  -- And where each was asked for, which is where it opens (`OpensOn`).
+  opensOn: OpensOn = OpensOn()
 
   -- Apps asked from the Dock for another window (`openAnother`), by
   -- lower-case name: when. Their next window grows out of the icon.
@@ -4463,6 +5388,7 @@ export class Session
       return
     end
     self.anotherAsked[String.lower(program.name)] = Os.clock()
+    self.opensOn.asked(program.name, self.current)
     self.remember(program)
     -- Started without the icon bouncing until it comes: the app is
     -- running already, and the click's hop says it was heard.
@@ -4484,8 +5410,17 @@ export class Session
       if self.startedAt(program.name) != nil then
         return
       end
+      -- Opened by its icon and not its card: with what it had open, too.
+      local card = self.asleep.named(program.name)
+      if #arguments == 0 and card != nil then
+        arguments = self.asleep.app(card!.id)!.arguments
+      end
+    end
+    if #arguments == 0 and self.reopen.hasten(program.name) then
+      return
     end
     self.starting[String.lower(program.name)] = Os.clock()
+    self.opensOn.asked(program.name, self.current)
     Launcher.start(program, arguments)
   end
 
@@ -4519,6 +5454,10 @@ export class Session
     if #arguments == 1 then
       local app = Launcher.opener(name, arguments[1])
       if app != nil then
+        if WindowsPrograms.has(arguments[1]) and not WindowsPrograms.agreed(arguments[1]) then
+          self.askWindowsProgram(app!, name, arguments[1])
+          return true
+        end
         self.openLink(app!, name, arguments[1])
         return true
       end
@@ -4532,6 +5471,30 @@ export class Session
     return Launcher.startNamed(name, arguments)
   end
 
+  -- A Windows program opened for the first time (`WindowsPrograms`), and
+  -- what opens it once that is agreed to.
+  windows: WindowsPrograms = WindowsPrograms()
+  local windowsApp: Program? = nil
+  local windowsEntry: string = ""
+
+  local fn askWindowsProgram(app: Program, entry: string, path: string) -> nil
+    -- One question at a time: nothing takes the place of the one there.
+    if self.confirming != "" then
+      return
+    end
+    self.windowsApp = app
+    self.windowsEntry = entry
+    self.windows.path = path
+    self.confirm("openWindows")
+  end
+
+  local fn openWindowsProgram() -> nil
+    if self.windowsApp != nil and self.windows.path != "" then
+      WindowsPrograms.agree(self.windows.path)
+      self.openLink(self.windowsApp!, self.windowsEntry, self.windows.path)
+    end
+  end
+
   -- A Linux app's own link (Claude's sign-in, from Web) opened in it, by
   -- its desktop entry: its window comes to the front, where it has one,
   -- as the app itself cannot ask for that.
@@ -4542,6 +5505,7 @@ export class Session
       self.bringBack(windows[1])
     else
       self.starting[String.lower(app.name)] = Os.clock()
+      self.opensOn.asked(app.name, self.current)
     end
   end
 
@@ -4592,6 +5556,7 @@ export class Session
           self.startNamed(hit.file!.app, {hit.file!.path})
         end
       case "linux" then
+        self.opensOn.asked(hit.title, self.current)
         Launcher.openLinux(hit.value)
       case _ then nil
     end
@@ -4622,6 +5587,12 @@ export class Session
   -- take it on at once, or leaves that to itself.
   static fills: (fn(Client, boolean) -> boolean)? = nil
 
+  -- Whether a window is seen to grow to fill the screen (the ui's
+  -- `WindowMotion.sizes`).
+  static grows: fn() -> boolean = fn() -> boolean
+    return false
+  end
+
   -- The app asks for `client` to fill the screen (`on`), or no longer to;
   -- false where that is what it asked for last. On its way to the one it
   -- is asked for the other: `fullscreen` is what is on the screen by
@@ -4646,9 +5617,92 @@ export class Session
       now = fill(client, on)
     end
     if now then
-      client.fullscreen = on
+      self.fill(client, on, self.floats() and Session.grows())
     end
     return true
+  end
+
+  -- `client`'s app says it fills the screen now, or no longer does. A Linux
+  -- app is told when it is made to, and its word is the last; one of Saule's
+  -- asks for a part of it that fills the window (a video in Web), and a
+  -- window made to fill the screen by hand goes on doing so after that.
+  fn appFills(client: Client, on: boolean) -> boolean
+    client.filledByApp = on
+    if Session.linuxApp(client) != nil then
+      if not on then
+        client.filledByHand = false
+      end
+    elseif not on and client.filledByHand and client.fullscreen then
+      return true
+    end
+    return self.askedToFill(client, on)
+  end
+
+  -- The window in front to fill the screen, or back to being a window.
+  fn toggleFull() -> nil
+    local client = self.fullscreenClient()
+    if client == nil or not client!.fullscreen then
+      client = self.focused
+    end
+    if self.tablet() or client == nil or not (client!.fullscreen or client!.canFill()) then
+      return
+    end
+    self.appMenuOpen = false
+    self.setFull(client!, not client!.fills)
+  end
+
+  -- `client` fills the screen from now on, or no longer does: a desktop of
+  -- its own made or gone with it (`FullSpaces`). `grows` where it is seen to
+  -- grow or shrink from the one to the other.
+  fn fill(client: Client, on: boolean, grows: boolean = false) -> nil
+    if not self.tablet() then
+      client.rehousedAt = Os.clock()
+    end
+    client.fullscreen = on
+    if on then
+      self.full.fill(client, grows)
+      if grows then
+        client.reshapedAt = Os.clock()
+      end
+    end
+    self.sync()
+  end
+
+  -- `client` is to fill the screen, or no longer to, by what is done here
+  -- and not in its app, which is told.
+  fn setFull(client: Client, on: boolean) -> nil
+    if on and client.pip then
+      self.togglePip(client)
+    end
+    client.filledByHand = on
+    if not on then
+      client.filledByApp = false
+    end
+    if self.askedToFill(client, on) then
+      self.tell(client.pid, fn(events: WmAppEvents)
+        events.fullScreen(client.id, on)
+      end)
+    end
+  end
+
+  -- The rest of `FullHost`.
+  fn windowsAll() -> table<Client>
+    return self.clients
+  end
+
+  fn rowChanges(change: fn() -> nil) -> nil
+    local off = self.spaceAt - (self.placeShown() as float)
+    change()
+    self.spaceAt = (self.placeShown() as float) + off
+  end
+
+  fn standAt(display: string, number: integer) -> nil
+    if display == self.activeDisplay then
+      self.current = number
+      self.settle()
+    else
+      self.shownThere[display] = number
+    end
   end
 
   -- What a double-click on a window's title bar does, as Settings has it
@@ -4657,33 +5711,186 @@ export class Session
   static titleAction: (fn(Client) -> nil)? = nil
 
   -- A computer's workspaces slide, as a Mac's Spaces do: where the row
-  -- of them stands, 1 with the first on screen, and how fast it moves
-  -- (workspaces a second). The ui's `SpaceSlide` takes it to `current`.
+  -- of them stands, by their places in it (1 with the first on screen, 1.5
+  -- halfway to the second), and how fast it moves (workspaces a second).
+  -- The ui's `SpaceSlide` takes it to `current`, but while fingers have it
+  -- (`spaceHeld`, see the ui's `SpaceFingers`).
   spaceAt: float = 1.0
   spaceSpeed: float = 0.0
+  spaceHeld: boolean = false
+
+  -- Where in the row the workspace on screen is.
+  fn placeShown() -> integer
+    return Math.max(self.spaces.place(self.current), 1)
+  end
+
+  -- The row stands at the workspace on screen, at once.
+  fn settle() -> nil
+    self.spaceAt = self.placeShown() as float
+    self.spaceSpeed = 0.0
+  end
 
   -- Put workspace `number` on screen.
   fn show(number: integer) -> nil
-    if number >= 1 and number <= Session.count then
-      -- A window in picture in picture goes along: it is on every one.
-      for client in self.clients do
-        if client.pip and client.workspace != number and not client.minimised then
-          self.workspaces[client.workspace].remove(client)
-          client.workspace = number
-          self.workspaces[number].add(client, self.split)
-        end
+    local wanted = self.workspaceOf(number)
+    if wanted == nil then
+      return
+    end
+    -- Of another display: that is the active one, and this changes there.
+    self.changeActive(wanted!.display)
+    -- A window in picture in picture goes along: it is on every one of its
+    -- display.
+    -- And takes the keyboard from nothing there.
+    local had = wanted!.focused
+    for client in self.clients do
+      if client.pip and client.workspace == self.current and client.workspace != number and not client.minimised then
+        self.put(client, number)
       end
-      self.current = number
-      Session.log.debug("workspace shown", {number: number})
+    end
+    wanted!.focused = had ?? wanted!.focused
+    self.current = number
+    Session.log.debug("workspace shown", {number: number})
+    self.sync()
+  end
+
+  -- The workspace `step` places on in the row, or back; false at its end.
+  fn showBeside(step: integer) -> boolean
+    local next = self.spaceIn(self.placeShown() + step)
+    if next == nil then
+      return false
+    end
+    self.show(next!.number)
+    return true
+  end
+
+  -- Make another desktop, at the end of the row of `display` (the active
+  -- one, where none is given).
+  fn addSpace(display: string? = nil) -> Workspace?
+    local made = self.spaces.add(display ?? self.activeDisplay)
+    if made != nil then
+      Session.log.info("desktop made", {number: made!.number, desktops: #self.row()})
       self.sync()
     end
+    return made
+  end
+
+  -- Take workspace `number` away; its windows go to the one beside it.
+  -- The only one stays.
+  fn removeSpace(number: integer) -> nil
+    local gone = self.workspaceOf(number)
+    local beside = self.spaces.beside(number)
+    if gone == nil or beside == nil or gone!.filled != 0 then
+      return
+    end
+    local off = self.spaceAt - (self.placeShown() as float)
+    local shown = self.current == number
+    local focused = beside!.focused
+    if shown then
+      focused = gone!.focused ?? focused
+    end
+    for client in gone!.clients() do
+      self.put(client, beside!.number)
+    end
+    for space in self.workspaces do
+      if space.origin == number then
+        space.origin = beside!.number
+      end
+    end
+    -- And those in the Dock, or on their way to it.
+    for client in self.clients do
+      if client.workspace == number then
+        client.workspace = beside!.number
+      end
+      if client.sending == number then
+        client.sending = beside!.number
+      end
+    end
+    beside!.focused = focused
+    if focused != nil and focused!.floating then
+      beside!.raise(focused!)
+    end
+    self.spaces.drop(number)
+    if shown then
+      self.current = beside!.number
+      self.settle()
+    else
+      self.spaceAt = (self.placeShown() as float) + off
+    end
+    Session.log.info("desktop removed", {number: number, desktops: #self.row()})
+    self.sync()
+  end
+
+  -- Workspace `number` to the place `to` of its row; what is on the screen
+  -- stays on it.
+  fn moveSpace(number: integer, to: integer) -> nil
+    local off = self.spaceAt - (self.placeShown() as float)
+    if self.spaces.move(number, to) then
+      self.spaceAt = (self.placeShown() as float) + off
+      self.sync()
+    end
+  end
+
+  -- `client` onto workspace `number`, as it is, and nothing said.
+  fn put(client: Client, number: integer) -> nil
+    self.workspaceWith(client).remove(client)
+    client.workspace = number
+    self.workspaceWith(client).add(client, self.split)
+  end
+
+  -- `client` and what belongs to it put on workspace `number`, whichever is
+  -- on the screen: dropped on its picture in Mission Control.
+  fn moveTo(client: Client, number: integer) -> nil
+    local onto = self.workspaceOf(number)
+    if onto == nil or client.workspace == number or onto!.filled != 0 or self.workspaceWith(client).filled == client.id then
+      return
+    end
+    for one in self.family(client) do
+      if one.minimised then
+        one.workspace = number
+      else
+        self.put(one, number)
+      end
+    end
+    Session.log.debug("window moved", {id: client.id, workspace: number})
+    self.sync()
+  end
+
+  -- The next workspace `step` that way that windows can go to; nil at the
+  -- row's end.
+  fn openBeside(step: integer) -> Workspace?
+    local place = self.placeShown() + step
+    while self.spaceIn(place) != nil and self.spaceIn(place)!.filled != 0 do
+      place += step
+    end
+    return self.spaceIn(place)
+  end
+
+  -- `client` (the focused window where none is given) and the screen with
+  -- it to the next workspace that way that no app fills: the window stays where it is on
+  -- the screen, and the desktops slide under it (`Client.along`). False at
+  -- the row's end.
+  fn carryBeside(step: integer, client: Client? = nil) -> boolean
+    local window = client ?? self.focused
+    local next = self.openBeside(step)
+    if window == nil or next == nil or window!.workspace != self.current or window!.minimised or window!.fullscreen then
+      return false
+    end
+    for one in self.family(window!) do
+      if one.workspace == self.current and not one.minimised then
+        self.put(one, next!.number)
+        one.along = true
+      end
+    end
+    self.workspaceWith(window!).focused = self.answering(window!)
+    self.show(next!.number)
+    return true
   end
 
   -- Send the focused window to workspace `number`; this one stays on
   -- screen.
   fn sendTo(number: integer) -> nil
     local client = self.focused
-    if client == nil or number < 1 or number > Session.count then
+    if client == nil or self.workspaceOf(number) == nil or self.workspaceWith(client!).filled != 0 then
       return
     end
     if number == self.current then
@@ -4692,22 +5899,25 @@ export class Session
 
     -- On the screen, it is seen to go that way: one more frame here for
     -- the picture of it that does (`leavingDue`).
-    if self.goes(client!) and client!.sending == 0 and not self.tablet() then
-      client!.sending = number
-      client!.leftAt = Os.clock()
-      return
+    local seen = self.goes(client!) and client!.sending == 0 and not self.tablet()
+    for one in self.family(client!) do
+      if one.workspace == self.current and not one.minimised then
+        one.sending = number
+        one.leftAt = Os.clock()
+        if not seen then
+          self.sent(one)
+        end
+      end
     end
-    client!.sending = number
-    self.sent(client!)
   end
 
   -- `client` on the workspace it was sent to.
   local fn sent(client: Client) -> nil
     local number = client.sending
     client.sending = 0
-    self.workspaces[client.workspace].remove(client)
-    self.workspaces[number].add(client, self.split)
-    client.workspace = number
+    if self.workspaceOf(number) != nil then
+      self.put(client, number)
+    end
     client.drawnW = 0.0
     Session.log.debug("window sent", {id: client.id, workspace: number})
     self.sync()
@@ -4791,6 +6001,127 @@ export class Session
     return not self.tablet() or self.switcherOpen or self.switching or self.dockMenu != ""
   end
 
+  -- `client`'s new `title`, or what the bridge says of it in one
+  -- (`WindowSaid`): whether the screen is built anew for it.
+  local fn named(client: Client, title: string) -> boolean
+    local said = WindowSaid.of(title)
+    if said == nil then
+      Session.log.debug("window renamed", {id: client.id, title: title})
+      return self.retitled(client, title)
+    end
+    if said!.kind == "cover" then
+      local changed = client.cover != said!.across or client.coverRight != said!.right
+      client.cover = said!.across
+      client.coverRight = said!.right
+      return changed and client.ownFrame
+    end
+    if said!.kind == "hold" then
+      client.holdsPointer = said!.held
+      return false
+    end
+    if said!.kind == "least" then
+      return client.leastSaid(said!.wide, said!.high)
+    end
+    local changed = self.retitled(client, said!.title)
+    if said!.kind == "app" then
+      changed = changed or client.said != said!.app
+      client.said = said!.app
+    end
+    self.dialogSaid(client, said!)
+    return changed
+  end
+
+  -- `client` said to be a dialog of another window: over it, wherever that
+  -- is, and never among the tiles.
+  local fn dialogSaid(client: Client, said: WindowSaid) -> nil
+    if said.kind != "over" or said.parent == client.id then
+      return
+    end
+    client.dialogOf = said.parent
+    client.modal = said.modal
+    -- Of its window's app, until it says of another.
+    local over = self.dialogParent(client)
+    if client.said == "" and over != nil then
+      client.said = over!.said
+    end
+    if #self.workspaces > 0 and not self.workspaceWith(client).has(client) then
+      client.floating = true
+    end
+  end
+
+  -- The window `client` is a dialog of, where that is open.
+  fn dialogParent(client: Client) -> Client?
+    if client.dialogOf == 0 then
+      return nil
+    end
+    return self.find(client.dialogOf)
+  end
+
+  -- `client` with the window it is a dialog of, and with their other
+  -- dialogs: what is minimised, brought back and sent to another workspace
+  -- together, the window under them all first.
+  fn family(client: Client) -> table<Client>
+    local root = client
+    for _ = 1, 8 do
+      root = self.dialogParent(root) ?? root
+    end
+    local all = {root}
+    local at = 1
+    while at <= #all do
+      for other in self.clients do
+        if other.dialogOf == all[at].id and not other.leaving and not Table.contains(all, other) then
+          Table.insert(all, other)
+        end
+      end
+      at += 1
+    end
+    if not Table.contains(all, client) then
+      Table.insert(all, client)
+    end
+    return all
+  end
+
+  -- The dialogs shown over `front` on a tablet, the one on top last.
+  fn sheets(front: Client) -> table<Client>
+    local over: table<Client> = {}
+    if self.tablet() then
+      for client in self.family(front) do
+        if client != front and not client.minimised and not client.leaving and client.workspace == front.workspace then
+          Table.insert(over, client)
+        end
+      end
+    end
+    return over
+  end
+
+  -- What has the keyboard where `client` is given it: a dialog of it that
+  -- it waits for, if one is open.
+  fn answering(client: Client) -> Client
+    local at = client
+    for _ = 1, 8 do
+      for other in self.clients do
+        if other.modal and other.dialogOf == at.id and other != at and not other.leaving then
+          at = other
+        end
+      end
+    end
+    return at
+  end
+
+  -- Whether two windows are of one app: of one process, and, where that
+  -- is the bridge, which has every Linux app's, of one app of those.
+  fn sameApp(one: Client, other: Client) -> boolean
+    if one.pid == 0 or one.pid != other.pid then
+      return false
+    end
+    local first = Session.linuxApp(one)
+    local second = Session.linuxApp(other)
+    if first == nil or second == nil then
+      return true
+    end
+    return first!.path == second!.path
+  end
+
   fn takeFramed() -> table<integer>
     local framed = self.framed
     self.framed = {}
@@ -4799,6 +6130,8 @@ export class Session
 
   fn poll() -> Changed
     self.openLoginApps()
+    self.reopen.step()
+    self.lookAtCopies(false)
     local changed = Changed.Nothing
     if self.changed then
       self.changed = false
@@ -4816,6 +6149,10 @@ export class Session
       end
     end
     for name in Launcher.takeFailed() do
+      self.opensOn.forget(name)
+      if self.reopen.failed(name) then
+        continue
+      end
       self.notify(
         name .. " Quit Unexpectedly",
         "Press " .. Session.keysSaid(Keymap.report) .. " to save a system report to a USB drive."
@@ -4839,9 +6176,16 @@ export class Session
       end
     end
     self.tellScale()
+    self.statusMenuGone()
     for chore in self.chores do
-      chore()
+      try
+        chore()
+      catch e: Error
+        Session.log.error("a chore failed", {reason: e.message})
+      end
     end
+    self.desk.step(self)
+    self.look.step(self)
 
     -- What the apps want of the keyboard, to build the screen anew only
     -- where that changed: a field tapped while it has the keys says
@@ -4849,13 +6193,24 @@ export class Session
     local textBefore = self.textShape()
     local textSaid = false
     for ev in Compositor.poll() do
+      if self.popups.take(ev.kind, ev.id, ev.title) or self.desk.take(self, ev) or self.look.take(self, ev) then
+        if changed == Changed.Nothing then
+          changed = Changed.Pixels
+        end
+        continue
+      end
       match ev.kind
         case WindowEventKind.Opened then
           local width = ev.width as float
           local height = ev.height as float
+          local said = WindowSaid.of(ev.title)
+          local title = ev.title
+          if said != nil then
+            title = said!.title
+          end
           local client = Client(
             ev.id,
-            ev.title,
+            title,
             self.current,
             width,
             height,
@@ -4864,9 +6219,13 @@ export class Session
           local pid = Compositor.pid(ev.id) ?? 0
           client.pid = pid
           client.wantedBy(pid)
-          client.first = true
+          if said != nil then
+            client.said = said!.app
+            self.dialogSaid(client, said!)
+          end
+          client.first = client.dialogOf == 0
           for other in self.clients do
-            if pid != 0 and (Compositor.pid(other.id) ?? -1) == pid then
+            if self.sameApp(other, client) then
               client.first = false
             end
           end
@@ -4874,7 +6233,7 @@ export class Session
             "window opened",
             {
               id: ev.id,
-              title: ev.title,
+              title: title,
               size: ev.width .. "x" .. ev.height,
               floating: client.floating,
             }
@@ -4888,6 +6247,8 @@ export class Session
           Compositor.sendInputTiming(ev.id, Pointer.repeatDelay, Pointer.repeatInterval, Pointer.doubleClick)
           Table.insert(self.clients, client)
           local named = String.lower(self.appName(client))
+          self.asleep.drop(named)
+          client.asked = self.starting[named] != nil or self.anotherAsked[named] != nil
           Table.removeKey(self.starting, named)
           -- Asked for from the Dock as another window: out of its icon.
           local asked: float? = self.anotherAsked[named]
@@ -4898,7 +6259,9 @@ export class Session
               client.dockApp = named
             end
           end
-          self.workspace().add(client, self.split)
+          if not self.putBack(client) then
+            self.opened(client, named)
+          end
           self.paired(client)
           self.zoomArrived(client)
           self.sync()
@@ -4908,12 +6271,13 @@ export class Session
           local client = self.find(ev.id)
           if client != nil then
             Session.log.info("window closed", {id: ev.id, title: client!.title})
+            self.reopen.gone(client!)
             if self.goes(client!) then
               -- Seen to go: see `leavingDue`.
               client!.leaving = true
               client!.leftAt = Os.clock()
             else
-              self.workspaces[client!.workspace].remove(client!)
+              self.workspaceWith(client!).remove(client!)
               self.remove(ev.id)
               self.sync()
             end
@@ -4923,28 +6287,20 @@ export class Session
         case WindowEventKind.Title then
           local client = self.find(ev.id)
           if client != nil then
-            Session.log.debug("window renamed", {id: ev.id, title: ev.title})
-            if self.retitled(client!, ev.title) then
+            if self.named(client!, ev.title) then
               changed = self.windows("title")
             end
           end
 
         case WindowEventKind.TextInput then
           local client = self.find(ev.id)
-          if client != nil and client!.wantsText != ev.textInput then
-            client!.wantsText = ev.textInput
-            -- Asked for just after a touch: a field tapped, and the
-            -- keyboard (put away before or not) comes up.
-            client!.textTouched = ev.textInput and Os.clock() - client!.touchedAt < Session.textTouch
-            if client!.textTouched then
-              self.keyboardAway = false
-            end
+          if client != nil and self.textAsked(client!, ev.textInput) then
             textSaid = true
           end
 
         case WindowEventKind.Fullscreen then
           local client = self.find(ev.id)
-          if client != nil and self.askedToFill(client!, ev.fullscreen) then
+          if client != nil and self.appFills(client!, ev.fullscreen) then
             changed = self.windows("fullscreen")
           end
 
@@ -5018,8 +6374,9 @@ export class Session
 
         case WindowEventKind.Frame then
           local client = self.find(ev.id)
-          local shown = client != nil and client!.workspace == self.current
+          local shown = client != nil and self.isShown(client!)
           if shown then
+            self.rest.awake.frame(ev.id)
             if changed == Changed.Nothing then
               changed = Changed.Pixels
             end
@@ -5036,6 +6393,31 @@ export class Session
     end
 
     return changed
+  end
+
+  -- `client`, just opened, a window of the app `named`, onto its desktop:
+  -- where its window is, for a dialog; where its app was asked for, wherever
+  -- the view has gone since; or the one shown. One that cannot open on that,
+  -- as an app fills it, opens on the one before, which comes to the view for
+  -- a window of that app, or one that was asked for.
+  fn opened(client: Client, named: string) -> nil
+    local here = self.workspace()
+    if self.tablet() then
+      here.add(client, self.split)
+      return
+    end
+    local asked = self.opensOn.of(named)
+    -- A window more of the app in use opens where that is.
+    if self.focused != nil and self.sameApp(client, self.focused!) then
+      asked = 0
+    end
+    local to = self.full.place(client, self.dialogParent(client), asked, here)
+    client.workspace = to.number
+    to.add(client, self.split)
+    local filler = self.full.of(here)
+    if filler != nil and to != here and self.spaces.under(here) == to and (asked == here.number or self.sameApp(client, filler!)) then
+      self.show(to.number)
+    end
   end
 
   -- Which windows want text, and whether just after a touch, in a line;
@@ -5056,24 +6438,84 @@ export class Session
         return client
       end
     end
+    if self.desk.client != nil and self.desk.client!.id == id then
+      return self.desk.client
+    end
     return nil
   end
+
+  -- What the keyboard is in: the window that has it, or the desktop
+  -- where its files show. The bar has its app's menus.
+  fn inUse() -> Client?
+    if self.focused == nil and self.hasDeskFiles() then
+      return self.desk.client
+    end
+    return self.focused
+  end
+
+  -- The rest of `WindowHost`.
+  fn hasDesktop() -> boolean
+    return not self.tablet() and not self.settingUp
+  end
+
+  fn hasDeskFiles() -> boolean
+    return self.windowed and self.hasDesktop()
+  end
+
+  fn isLocked() -> boolean
+    return self.locked
+  end
+
+  fn isLeaving() -> boolean
+    return self.tablet() and (self.home or self.zooming() or self.switcherShown())
+  end
+
+  fn carries() -> boolean
+    return self.drag.on()
+  end
+
+  fn listens(pid: integer) -> boolean
+    return self.appEvents[pid] != nil
+  end
+
+  fn takesOpens(pid: integer) -> boolean
+    return self.opensIn[pid] == true
+  end
+
+  -- The window `id` has a new picture (`takeFramed`).
+  fn framedNow(id: integer) -> nil
+    if not Table.contains(self.framed, id) then
+      Table.insert(self.framed, id)
+    end
+  end
+
+  -- `client`'s app told that it has the keyboard, or has it no more; and how
+  -- often any was.
+  static fn tellFocus(client: Client, on: boolean) -> nil
+    client.keyed = on
+    Session.focusTold += 1
+    Compositor.sendFocus(client.id, on)
+  end
+
+  static focusTold: integer = 0
 
   -- After a change: who has the keyboard now, and redraw. Resize mode
   -- ends with no window left to resize.
   local fn sync(shown: boolean = true) -> nil
     local was = self.focused
+    self.full.settle()
     self.focused = self.workspace().focused
     self.putAsideFull(was)
     -- The window that had the keyboard and hasn't now is told, whatever
     -- took it away (minimised, another workspace shown): a window never
     -- told keeps thinking the keys held at that moment are held still.
     local now = 0
-    if self.focused != nil then
-      now = self.focused!.id
+    -- The files on the desktop too, which have it where no window does.
+    if self.inUse() != nil then
+      now = self.inUse()!.id
     end
     if self.keyboardAt != 0 and self.keyboardAt != now and self.find(self.keyboardAt) != nil then
-      Compositor.sendFocus(self.keyboardAt, false)
+      Session.tellFocus(self.find(self.keyboardAt)!, false)
     end
     -- The on-screen keyboard is the app's that asked for it: another
     -- window given the keys, it goes down, and comes back for a field
@@ -5082,9 +6524,11 @@ export class Session
       local left = self.find(self.keyboardAt)
       if left != nil then
         left!.textTouched = false
+        left!.tapped = false
       end
       if self.focused != nil then
         self.focused!.textTouched = false
+        self.focused!.tapped = false
       end
       self.keyboardAsked = false
       self.keyboardAway = false
@@ -5120,21 +6564,30 @@ export class Session
     if not was!.fullscreen or was!.minimised or was!.minimising or was!.leaving then
       return
     end
-    if was!.workspace != self.current or now!.workspace != self.current then
+    if was!.workspace != self.current or now!.workspace != self.current or self.workspace().filled != 0 then
       return
     end
-    if was!.pid != 0 and was!.pid == now!.pid then
+    if self.sameApp(was!, now!) or now!.dialogOf == was!.id then
       return
     end
     self.minimise(was!)
   end
 
   local fn remove(id: integer) -> nil
+    local pid = 0
     for i = #self.clients, 1, -1 do
       if self.clients[i].id == id then
+        pid = self.clients[i].pid
         Table.remove(self.clients, i)
       end
     end
+    -- Its last window gone, so is what it had open.
+    for client in self.clients do
+      if client.pid == pid then
+        return
+      end
+    end
+    self.showing.forget(pid)
   end
 end
 

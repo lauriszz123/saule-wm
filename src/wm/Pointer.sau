@@ -50,6 +50,11 @@ export class Pointer
   static tapAndDrag: boolean = false
   static inertia: boolean = true
 
+  -- Three fingers across go between desktops, and up open Mission Control
+  -- (the ui's `SpaceFingers`); off, they are the app's in front.
+  static padDesktops: boolean = true
+  static padMission: boolean = true
+
   static fn configureTrackpad(
     speed: float,
     scrollSpeed: float,

@@ -1,0 +1,269 @@
+import shine
+from uikit import *
+from wm import Client, Screens, Session, System
+from ui.MissionSpaces import MissionSpaces
+from ui.Palette import Palette
+from support.Computer import Computer
+
+-- The desktops along the top of Mission Control: made, taken away, moved,
+-- and windows let go of on them.
+
+local middle = fn(place: integer) -> float
+  local screen = Screens.box("")
+  local session = Computer.session!
+  local each = MissionSpaces.size(session)
+  local count = (#session.row()) as float
+  local all = count * (each.width + MissionSpaces.gap) + MissionSpaces.plus
+  local left = (screen.width - all) / 2.0
+  return left + ((place - 1) as float) * (each.width + MissionSpaces.gap) + each.width / 2.0
+end
+
+local plus = fn() -> float
+  local screen = Screens.box("")
+  local each = MissionSpaces.size(Computer.session!)
+  return middle(#Computer.session!.row()) + each.width / 2.0 + MissionSpaces.gap + MissionSpaces.plus / 2.0
+end
+
+local click = fn(x: float, y: float) -> nil
+  Headless.moveMouse(x, y)
+  Computer.frames(2)
+  Headless.pressMouse(1)
+  Computer.frames(1)
+  Headless.releaseMouse(1)
+  Computer.frames(2)
+end
+
+local drag = fn(x: float, y: float, toX: float, toY: float) -> nil
+  Headless.moveMouse(x, y)
+  Computer.frames(2)
+  Headless.pressMouse(1)
+  Computer.frames(1)
+  Computer.at = {x, y}
+  Computer.carry(toX, toY, 8)
+end
+
+describe "Mission Control's desktops" do
+  before do
+    Computer.fresh()
+  end
+
+  after do
+    Computer.done()
+  end
+
+  test "one at first; + makes another, the cross takes it away with nothing lost" do
+    local session = Computer.session!
+    expect(#session.row()).toBe(1)
+    local client = Computer.window(1, "Notes")
+    session.openMission()
+    Computer.wait(1.0)
+    click(plus(), 60.0)
+    Computer.wait(1.0)
+    expect(#session.row()).toBe(2)
+    expect(session.missionControl).toBeTrue()
+    -- The first is taken away, its window goes to the other.
+    local other = session.row()[2].number
+    local screen = Screens.box("")
+    local each = MissionSpaces.size(session)
+    Headless.moveMouse(middle(1), 60.0)
+    Computer.frames(3)
+    click(middle(1) - each.width / 2.0 - 0.5, 16.0)
+    expect(#session.row()).toBe(1)
+    expect(client.workspace).toBe(other)
+    expect(session.current).toBe(other)
+    expect(session.spaceAt).toBe(1.0)
+    expect(session.workspace().has(client)).toBeTrue()
+    expect(session.missionControl).toBeTrue()
+  end
+
+  test "an app that fills the screen has its name and a way out there, and nothing is let go of on it" do
+    local session = Computer.session!
+    local notes = Computer.window(1, "Notes")
+    local video = Computer.window(2, "Video")
+    session.askedToFill(video, true)
+    Computer.wait(1.0)
+    session.show(1)
+    Computer.wait(1.0)
+    session.openMission()
+    Computer.wait(1.0)
+    local shots = Os.getenv("SHOTS")
+    if shots != nil then
+      Graphics.captureScreenshot(shots! .. "/mission-full.png")
+    end
+    local t = Computer.t!
+    expect(t.has("Desktop 1")).toBeTrue()
+    expect(t.has("Desktop 2")).toBeFalse()
+    expect(t.has(session.appName(video))).toBeTrue()
+    drag(640.0, 420.0, middle(2), 60.0)
+    Computer.letGo()
+    expect(notes.workspace).toBe(1)
+    -- The one way to take it away is the app's own: it is a window again.
+    local each = MissionSpaces.size(session)
+    Headless.moveMouse(200.0, 600.0)
+    Computer.wait(1.0)
+    Headless.moveMouse(middle(2), 60.0)
+    Computer.frames(3)
+    if shots != nil then
+      Graphics.captureScreenshot(shots! .. "/mission-full-way-out.png")
+    end
+    click(middle(2) - each.width / 2.0 - 0.5, 16.0)
+    Computer.wait(0.5)
+    expect(video.fullscreen).toBeFalse()
+    expect(video.workspace).toBe(1)
+    expect(#session.row()).toBe(1)
+  end
+
+  test "a window dragged onto another goes there, the screen staying" do
+    local session = Computer.session!
+    local client = Computer.window(1, "Notes")
+    Computer.desktops(2)
+    session.openMission()
+    Computer.wait(1.0)
+    drag(640.0, 420.0, middle(2), 60.0)
+    expect(client.workspace).toBe(1)
+    Computer.letGo()
+    expect(client.workspace).toBe(session.row()[2].number)
+    expect(session.placeShown()).toBe(1)
+    expect(session.missionControl).toBeTrue()
+  end
+
+  test "dragged onto the + it has a desktop of its own" do
+    local session = Computer.session!
+    local client = Computer.window(1, "Notes")
+    session.openMission()
+    Computer.wait(1.0)
+    drag(640.0, 420.0, plus(), 60.0)
+    Computer.letGo()
+    expect(#session.row()).toBe(2)
+    expect(client.workspace).toBe(session.row()[2].number)
+  end
+
+  test "let go of anywhere else it goes back" do
+    local session = Computer.session!
+    local client = Computer.window(1, "Notes")
+    Computer.desktops(2)
+    session.openMission()
+    Computer.wait(1.0)
+    drag(640.0, 420.0, 300.0, 600.0)
+    Computer.letGo()
+    Computer.wait(1.0)
+    expect(client.workspace).toBe(1)
+    expect(session.missionControl).toBeTrue()
+    -- Only pressed, it is gone to.
+    click(640.0, 420.0)
+    expect(session.missionControl).toBeFalse()
+  end
+
+  test "dragged along the row, a desktop goes to another place in it" do
+    local session = Computer.session!
+    Computer.desktops(3)
+    session.openMission()
+    Computer.wait(1.0)
+    drag(middle(1), 60.0, middle(3) + 10.0, 60.0)
+    Computer.letGo()
+    Computer.wait(0.5)
+    local numbers: table<integer> = {}
+    for space in session.row() do
+      Table.insert(numbers, space.number)
+    end
+    expect(numbers).toEqual({2, 3, 1})
+    -- The one on the screen stays on it.
+    expect(session.current).toBe(1)
+    expect(session.spaceAt).toBe(3.0)
+  end
+
+  test "what is written there can be read in light too" do
+    local session = Computer.session!
+    local accent = Palette.accent
+    Palette.useTheme("modern", false, accent)
+    session.openMission()
+    Computer.wait(1.0)
+    local each = MissionSpaces.size(session)
+    local most = 0
+    for dx = -8, 8 do
+      most = Math.max(most, Computer.light(plus() + (dx as float), MissionSpaces.top + 2.5 + Math.max(each.height, 44.0) / 2.0 + 1.0))
+    end
+    Palette.useTheme("modern", true, accent)
+    -- White, on a shade that is dark whatever the theme.
+    expect(most > 650).toBeTrue()
+  end
+
+  test "on a tablet with a mouse the crosses are there without one, for a finger" do
+    local session = Computer.session!
+    local was = System.device
+    System.device = "tablet"
+    Computer.desktops(3)
+    session.openMission()
+    Computer.wait(1.0)
+    local each = MissionSpaces.size(session)
+    click(middle(2) - each.width / 2.0 - 13.5 + 38.0, 5.0 + 38.0)
+    System.device = was
+    expect(#session.row()).toBe(2)
+  end
+
+  test "sixteen at most, all of them on the screen" do
+    local session = Computer.session!
+    for i = 1, 20 do
+      session.addSpace()
+    end
+    expect(#session.row()).toBe(16)
+    session.openMission()
+    Computer.wait(1.0)
+    expect(MissionSpaces.more(session)).toBeFalse()
+    local screen = Screens.box("")
+    local each = MissionSpaces.size(session)
+    expect(16.0 * (each.width + MissionSpaces.gap) < screen.width).toBeTrue()
+  end
+end
+
+describe "A window at the screen's edge" do
+  before do
+    Computer.fresh()
+    Computer.desktops(3)
+  end
+
+  after do
+    Computer.done()
+  end
+
+  test "held there goes to the next desktop, still in the hand" do
+    local session = Computer.session!
+    local client = Computer.window(1, "Notes")
+    Computer.take(client, 1279.0, 300.0)
+    Computer.wait(0.4)
+    expect(client.workspace).toBe(1)
+    Computer.wait(1.0)
+    expect(client.workspace).toBe(session.row()[2].number)
+    expect(session.placeShown()).toBe(2)
+    expect(client.held).toBeTrue()
+    local x = client.x
+    Computer.carry(900.0, 320.0)
+    expect(Math.abs(client.x - (x - 379.0)) < 6.0).toBeTrue()
+    Computer.letGo()
+    expect(client.held).toBeFalse()
+    expect(client.snapped).toBe("")
+    Computer.wait(2.0)
+    expect(session.placeShown()).toBe(2)
+  end
+
+  test "let go of there at once, after it went, it is not left in the hand" do
+    local session = Computer.session!
+    local client = Computer.window(1, "Notes")
+    Computer.take(client, 1279.0, 300.0)
+    Computer.wait(1.0)
+    expect(session.placeShown()).toBe(2)
+    Computer.letGo()
+    expect(client.held).toBeFalse()
+  end
+
+  test "let go of before that, it is snapped" do
+    local session = Computer.session!
+    local client = Computer.window(1, "Notes")
+    Computer.take(client, 0.0, 300.0)
+    Computer.wait(0.2)
+    Computer.letGo()
+    expect(client.snapped).toBe("left")
+    Computer.wait(1.5)
+    expect(session.placeShown()).toBe(1)
+  end
+end

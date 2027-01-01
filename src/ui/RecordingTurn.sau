@@ -1,0 +1,113 @@
+-- The recording of the screen moved on, each time round: the window it is
+-- of followed, the frames taken, and what became of it said. Costs a look
+-- at one word while nothing is recorded.
+
+import shine
+from uikit import AppLoop, Rect
+from wm import AppInfo, Client, Machine, Notice, Screens, ScreenRecording, Session
+
+export class RecordingTurn
+  -- How long the program waited when it had nothing to do, before a
+  -- recording had it go round as often as it takes frames (the pointer
+  -- moving is one, and draws nothing).
+  static local rested: float = -1.0
+  static local second: integer = 0
+
+  static fn due(session: Session) -> nil
+    local film = session.film
+    -- The seconds counted down in the bar.
+    local left = session.recordsIn()
+    if left != RecordingTurn.second then
+      RecordingTurn.second = left
+      session.refresh()
+    end
+    if film.stands == "" then
+      RecordingTurn.mend(session)
+      if RecordingTurn.rested >= 0.0 then
+        AppLoop.idleWait = RecordingTurn.rested
+        RecordingTurn.rested = -1.0
+      end
+      return
+    end
+    if RecordingTurn.rested < 0.0 then
+      RecordingTurn.rested = AppLoop.idleWait
+      AppLoop.idleWait = 1.0 / (ScreenRecording.frames() as float)
+    end
+    local part, there = RecordingTurn.part(session)
+    if not there and film.on() then
+      session.stopRecording()
+    end
+    local said = film.step(part)
+    session.recording = film.on()
+    if film.without != "" then
+      session.notify("Screen Recording", film.without .. " could not be recorded.")
+      film.without = ""
+    end
+    if said == "done" then
+      RecordingTurn.kept(session)
+    elseif said == "failed" then
+      session.notify("Screen Recording Failed", "The recording could not be saved.")
+    end
+    if said != "" then
+      session.refresh()
+    end
+  end
+
+  -- What an earlier session left of one (`ScreenRecording.mend`), looked
+  -- for once, when the desktop has long been there.
+  static local started: float = -1.0
+  static local mended: boolean = false
+  static local fn mend(session: Session) -> nil
+    if RecordingTurn.mended or session.locked then
+      return
+    end
+    if RecordingTurn.started < 0.0 then
+      RecordingTurn.started = Os.clock()
+    end
+    if Os.clock() - RecordingTurn.started > 20.0 then
+      -- After one there may be another.
+      RecordingTurn.mended = not session.film.mend()
+    end
+  end
+
+  -- What is recorded now, in the screen's pixels, and whether it is still
+  -- there: a window closed ends its recording. Nothing of the screen
+  -- while the window is out of sight.
+  static local fn part(session: Session) -> (table<integer>, boolean)
+    local s = Window.getScale()
+    local wide, high = Window.getSize()
+    local film = session.film
+    if film.window != 0 then
+      for client in session.clients do
+        if client.id == film.window then
+          if client.minimised or not session.isShown(client) or client.drawnW <= 0.0 then
+            return {0, 0, 0, 0}, true
+          end
+          return ScreenRecording.within(client.drawnX * s, client.drawnY * s, client.drawnW * s, client.drawnH * s, wide, high), true
+        end
+      end
+      return {0, 0, 0, 0}, false
+    end
+    local box = Rect(session.shotX, session.shotY, session.shotW, session.shotH)
+    if film.whole then
+      box = Screens.box(film.display)
+    end
+    return ScreenRecording.within(box.x * s, box.y * s, box.width * s, box.height * s, wide, high), true
+  end
+
+  -- Kept: shown in the corner, as a picture is; on a tablet and a phone
+  -- said, as on an iPad.
+  static local fn kept(session: Session) -> nil
+    local film = session.film
+    local parts = String.split(film.path, "/")
+    if session.tablet() or film.mended then
+      session.notify("Screen Recording", "The recording was saved to Movies.").file = film.path
+      return
+    end
+    session.lastFilm = film.path
+    session.lastShot = film.picture
+    session.lastShotAt = Os.clock()
+    local said = (parts[#parts] ?? "") .. " was saved to Movies."
+    Table.insert(session.history, Notice("Screen Recording", said, Os.clock(), "", Machine.now()), 1)
+  end
+end

@@ -1,0 +1,148 @@
+import shine
+from uikit import *
+from wm import Client, Session, System, TouchInput
+from support.Tablet import Pad, app
+
+-- An app in front as its window has just opened, before the display server
+-- was told which app it is: `said` is what its first title says.
+fn opened(title: string, said: string) -> Client
+  local session = Pad.session!
+  session.settingUp = false
+  session.locked = false
+  session.home = false
+  local client = app(session, 7, title)
+  client.said = said
+  session.focus(client)
+  session.note("opened")
+  -- As its window has come up.
+  Pad.t!.wait(1.0)
+  return client
+end
+
+-- A finger on the home bar's right end, where the button is.
+fn tapButton() -> nil
+  local w, h = Window.getSize()
+  local scale = Window.getScale()
+  Pad.t!.tapAt((w as float) / scale - 28.0, (h as float) / scale - 24.0 - 12.0)
+  Pad.t!.pump(3)
+end
+
+-- A finger on the app itself, `dy` further down as it is let go of.
+fn touchApp(dy: float = 0.0) -> nil
+  if dy == 0.0 then
+    Pad.t!.tapAt(120.0, 300.0)
+  else
+    Pad.t!.dragAt(120.0, 300.0, 0.0, dy, steps: 4)
+  end
+  Pad.t!.wait(0.6)
+end
+
+fn offered() -> boolean
+  return TouchInput.offersKeyboard(Pad.session!)
+end
+
+-- The home bar's keyboard button, the same on a tablet and a phone.
+export fn keyboardButton(form: string, phone: integer) -> nil
+  describe "The keyboard button on a ${form}" do
+    before do
+      Pad.phone = phone
+      Pad.fresh()
+      System.touch = true
+    end
+
+    after do
+      Pad.done()
+    end
+
+    test "is there for an X11 app, which never says it wants text" do
+      local client = opened("~", "debian-xterm\tXTerm")
+      expect(client.wantsText).toBeFalse()
+      touchApp()
+      tapButton()
+      expect(Pad.session!.keyboardAsked).toBeTrue()
+      expect(TouchInput.showsKeyboard(Pad.session!)).toBeTrue()
+    end
+
+    test "is there for a Wayland app with no field touched" do
+      opened("Home", "org.gnome.Nautilus\tFiles (Linux)")
+      touchApp()
+      tapButton()
+      expect(TouchInput.showsKeyboard(Pad.session!)).toBeTrue()
+    end
+
+    test "is not there until the app is tapped" do
+      opened("~", "debian-xterm\tXTerm")
+      expect(offered()).toBeFalse()
+      tapButton()
+      expect(Pad.session!.keyboardAsked).toBeFalse()
+      touchApp(-80.0)
+      expect(offered()).toBeFalse()
+      touchApp()
+      expect(offered()).toBeTrue()
+    end
+
+    test "goes with the keyboard put away, until the app is tapped again" do
+      opened("~", "debian-xterm\tXTerm")
+      touchApp()
+      tapButton()
+      TouchInput.hideKeyboard(Pad.session!)
+      Pad.t!.wait(1.0)
+      expect(offered()).toBeFalse()
+      touchApp()
+      expect(offered()).toBeTrue()
+    end
+
+    test "goes as another app comes in front, and is not back with the first" do
+      local first = opened("~", "debian-xterm\tXTerm")
+      touchApp()
+      expect(offered()).toBeTrue()
+      local second = app(Pad.session!, 8, "Calculator")
+      second.said = "org.gnome.Calculator\tCalculator (Linux)"
+      Pad.session!.focus(second)
+      expect(offered()).toBeFalse()
+      Pad.session!.focus(first)
+      expect(offered()).toBeFalse()
+    end
+
+    test "goes with the home screen" do
+      opened("~", "debian-xterm\tXTerm")
+      touchApp()
+      Pad.session!.goHome()
+      Pad.t!.wait(0.5)
+      Pad.session!.home = false
+      expect(offered()).toBeFalse()
+    end
+
+    test "stays while a field is typed in, and goes as it is left" do
+      local client = opened("Home", "org.gnome.TextEditor\tText Editor (Linux)")
+      touchApp()
+      Pad.session!.textAsked(client, true)
+      expect(client.tapped).toBeTrue()
+      Pad.session!.textAsked(client, false)
+      expect(offered()).toBeFalse()
+    end
+
+    test "is not there for a Saule app, until a field of its has the keyboard" do
+      local client = opened("Settings", "")
+      tapButton()
+      expect(Pad.session!.keyboardAsked).toBeFalse()
+      expect(TouchInput.offersKeyboard(Pad.session!)).toBeFalse()
+      client.wantsText = true
+      expect(TouchInput.offersKeyboard(Pad.session!)).toBeTrue()
+    end
+
+    test "has a game's pad for a game, as its window opens" do
+      local home = Os.getenv("HOME") ?? ""
+      local folder = Os.tmpname() .. ".d"
+      Os.mkdir(folder .. "/.local/share/applications", true)
+      local entry = Io.open(folder .. "/.local/share/applications/org.test.Chess.desktop", IoMode.Write)!
+      entry.write("[Desktop Entry]\nName=Chess\nCategories=Game;\n")
+      entry.close()
+      Os.setenv("HOME", folder)
+      opened("Chess", "org.test.Chess\tChess")
+      local pad = TouchInput.touchLayout(Pad.session!).pad()
+      Os.setenv("HOME", home)
+      expect(pad).toBeTrue()
+    end
+  end
+end

@@ -1,0 +1,229 @@
+-- The apps that fill the screen, each a page as large as the screen in the
+-- row of desktops (`FullSpaces`): the page slides with the desktops
+-- (`SpaceSlide`), over the bar, the windows and the Dock, which go with the
+-- desktop beside it. What is over the app on its page: its dialogs, and a
+-- window in picture in picture.
+--
+-- At rest on a page, nothing under it is drawn or ticks. While the window is
+-- still on its way to fill the screen (`Client.growing`), the desktop it
+-- comes from is seen behind it.
+
+import shine
+from uikit import BuildContext, Element, Motion, MotionPrefs, Positioned, Repaint, View, ZStack
+from wm import Client, Session, Workspace
+from ClientWindow import ClientWindow
+from FloatingLayer import FloatingLayer
+from FullReveal import FullReveal
+from GhostLayer import GhostLayer
+from SpaceSlide import SpaceSlide
+from WindowMotion import WindowMotion
+
+export class FullPages extends View
+  session: Session
+  -- The display it is on ("" the main one).
+  display: string
+
+  fn init(session: Session, display: string = "", key: string? = nil)
+    self.super(key)
+    self.session = session
+    self.display = display
+  end
+
+  -- `chrome` (a display's bar, windows and Dock) with the pages over it.
+  static fn over(session: Session, chrome: View, display: string = "") -> View
+    local along = fn() -> float
+      return FullPages.chromeAlong(session, display)
+    end
+    local seen = fn() -> float
+      return FullPages.chromeSeen(session, display)
+    end
+    return ZStack(mirrored: false, children: {
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Motion(child: chrome, dx: along, opacity: seen, still: true), key: "chrome"),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: FullPages(session, display), key: "pages"),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: FullReveal(session, display, fn() -> boolean
+        return FullPages.covers(session, display)
+      end), key: "reveal"),
+    })
+  end
+
+  -- Whether there is a page at the place `place` of that row.
+  static fn pageAt(session: Session, display: string, place: integer) -> boolean
+    local row = session.row(display)
+    return place >= 1 and place <= #row and session.fillerOn(row[place]!) != nil
+  end
+
+  -- The places of `display`'s row there is any of to see.
+  static local fn passing(session: Session, display: string) -> (integer, integer)
+    if display == session.activeDisplay then
+      return SpaceSlide.passing(session)
+    end
+    local place = Math.max(session.spaces.place(session.shownOn(display)), 1)
+    return place, place
+  end
+
+  -- The window growing on the page shown; nil for none.
+  static fn growing(session: Session, display: string) -> Client?
+    local workspace = session.workspaceOf(session.shownOn(display))
+    if workspace == nil or workspace!.filled == 0 then
+      return nil
+    end
+    local filler = session.full.of(workspace!)
+    if filler != nil and filler!.growing then
+      return filler
+    end
+    return nil
+  end
+
+  -- Whether a page covers `display`, the screen at rest on it.
+  static fn covers(session: Session, display: string) -> boolean
+    if session.tablet() then
+      return false
+    end
+    if display == session.activeDisplay and (session.spaceHeld or session.spaceAt != (session.placeShown() as float)) then
+      return false
+    end
+    local workspace = session.workspaceOf(session.shownOn(display))
+    return workspace != nil and session.fillerOn(workspace!) != nil and FullPages.growing(session, display) == nil
+  end
+
+  -- The place of the desktop the bar and the Dock go with, while there is a
+  -- page beside it; 0 while there is none, and they stay where they are.
+  static local fn beside(session: Session, display: string) -> integer
+    if display != session.activeDisplay or FullPages.growing(session, display) != nil then
+      return 0
+    end
+    local at = session.spaceAt
+    local low = Math.floor(at)
+    local high = Math.ceil(at)
+    local first = FullPages.pageAt(session, display, low)
+    local second = FullPages.pageAt(session, display, high)
+    if not first and not second then
+      return 0
+    end
+    if first and not second then
+      return high
+    end
+    if second and not first then
+      return low
+    end
+    -- Between two pages: wholly off the screen.
+    return -1
+  end
+
+  static fn chromeAlong(session: Session, display: string) -> float
+    local beside = FullPages.beside(session, display)
+    if beside <= 0 then
+      return 0.0
+    end
+    return SpaceSlide.along(session, beside)
+  end
+
+  static fn chromeSeen(session: Session, display: string) -> float
+    if FullPages.covers(session, display) then
+      return 0.0
+    end
+    local beside = FullPages.beside(session, display)
+    if beside < 0 then
+      return 0.0
+    end
+    if beside > 0 then
+      return SpaceSlide.seen(session, beside)
+    end
+    return 1.0
+  end
+
+  -- Each frame: a window that has come to fill the screen has the page to
+  -- itself.
+  static fn step(session: Session) -> nil
+    for client in session.clients do
+      if client.growing and Os.clock() - client.grownAt > 0.1 and not client.glide.going then
+        client.growing = false
+        Repaint.request("FullPages")
+      end
+    end
+  end
+
+  fn mirrors() -> boolean
+    return false
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if self.shape() != el.data.scratch.shape then
+      el.markNeedsBuild()
+    end
+  end
+
+  -- Which pages there are to see, by number: one line, built from again
+  -- once it is another.
+  local fn shape() -> string
+    local low, high = FullPages.passing(self.session, self.display)
+    local said = ""
+    local row = self.session.row(self.display)
+    for place = low, Math.min(high, #row) do
+      local filler = self.session.fillerOn(row[place]!)
+      if filler != nil then
+        said = said .. tostring(row[place]!.number) .. ":" .. tostring(filler!.id) .. " "
+      end
+    end
+    return said
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    context.data().scratch.shape = self.shape()
+    local low, high = FullPages.passing(session, self.display)
+    local active = self.display == session.activeDisplay
+    local row = session.row(self.display)
+    local pages: table<View> = {}
+    for place = low, Math.min(high, #row) do
+      local workspace = row[place]!
+      local filler = session.fillerOn(workspace)
+      if filler != nil then
+        local along = fn() -> float
+          if not active then
+            return 0.0
+          end
+          return SpaceSlide.along(session, place)
+        end
+        local seen = fn() -> float
+          if session.missionReveal > 0.0 and not MotionPrefs.reduced then
+            return 0.0
+          end
+          if not active then
+            return 1.0
+          end
+          return SpaceSlide.seen(session, place)
+        end
+        Table.insert(pages, Positioned(
+          left: 0.0, top: 0.0, right: 0.0, bottom: 0.0,
+          child: Motion(child: FullPages.page(session, workspace, filler!, self.display), dx: along, opacity: seen),
+          key: "page" .. tostring(workspace.number)
+        ))
+      end
+    end
+    return ZStack(mirrored: false, children: pages)
+  end
+
+  static local fn page(session: Session, workspace: Workspace, filler: Client, display: string) -> View
+    local window = WindowMotion(filler, false, fn() -> View
+      -- Down with its own title strip while the menu bar is out over it.
+      return Motion(child: ClientWindow(filler, session), dy: fn() -> float
+        return FullReveal.down(filler, session, display)
+      end)
+    end, key: "fullscreen " .. tostring(filler.id))
+    local layers: table<View> = {
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: window, key: "window"),
+    }
+    if workspace.filled != 0 then
+      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: FloatingLayer(session, workspace.number), key: "floating"))
+    end
+    if workspace.number == session.current then
+      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: GhostLayer(session, page: true), key: "ghosts"))
+    end
+    return ZStack(mirrored: false, children: layers)
+  end
+end

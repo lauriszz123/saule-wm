@@ -4,11 +4,14 @@
 
 import shine
 from uikit import *
-from wm import Client, System
+from wm import Client, System, TouchInput
 from Palette import Palette
 from Chrome import Chrome
+from AppFit import AppFit
+from BarCover import BarCover
+from PictureCursor import PictureCursor
 from Shadow import Shadow
-from Frost import Frost
+from WindowGlass import WindowGlass
 
 export class ClientView extends View
   client: Client
@@ -51,7 +54,7 @@ export class ClientView extends View
   -- How round a window's corners are: square when it fills the screen,
   -- and a tablet's app, but for one in Slide Over.
   static fn cornerOf(client: Client) -> float
-    if client.fullscreen or (System.touchForm() and not client.overlaid) then
+    if client.fullscreen or (System.touchForm() and not client.panelled()) then
       return 0.0
     end
     return Palette.radius
@@ -83,8 +86,12 @@ export class ClientView extends View
   -- hidden app's frames used to draw the whole screen again, every time.
   static fn newFrame(id: integer) -> nil
     local el: Element? = ClientView.shown[id]
+    if el != nil and el!.isMounted() and ClientView.iconsMoved(el!) then
+      return
+    end
     if el != nil and el!.isMounted() then
       el!.markNeedsPaint()
+      ClientView.widened(id, el!)
     end
     local seen: table<Element>? = ClientView.pictures[id]
     if seen == nil then
@@ -98,6 +105,87 @@ export class ClientView extends View
       end
     end
     ClientView.pictures[id] = kept
+  end
+
+  -- The files on the desktop have a new picture (`Client.under`): only
+  -- where there are icons, or were, is drawn again. False for any other
+  -- window.
+  static local fn iconsMoved(el: Element) -> boolean
+    local view: View = el.view
+    local client: Client? = nil
+    if view is ClientView then
+      client = view.client
+    end
+    if client == nil or not client!.under then
+      return false
+    end
+    local scratch = el.data.scratch
+    local now = ClientView.iconsBox(client!)
+    local was = scratch.icons as Rect?
+    scratch.icons = now
+    for box in {was, now} do
+      if box != nil then
+        el.markMovedWithin(box!.x, box!.y, box!.x + box!.width, box!.y + box!.height, false)
+      end
+    end
+    return true
+  end
+
+  -- The box round all there is on the desktop, in its window's points: the
+  -- parts its app says it draws in (`Client.glass`); nil for none.
+  static fn iconsBox(client: Client) -> Rect?
+    local s = Display.scale()
+    local found: Rect? = nil
+    for part in client.glass do
+      local x = (part[1]! as float) / s
+      local y = (part[2]! as float) / s
+      local right = x + (part[3]! as float) / s
+      local foot = y + (part[4]! as float) / s
+      if found != nil then
+        x = Math.min(x, found!.x)
+        y = Math.min(y, found!.y)
+        right = Math.max(right, found!.x + found!.width)
+        foot = Math.max(foot, found!.y + found!.height)
+      end
+      found = Rect(x, y, right - x, foot - y)
+    end
+    return found
+  end
+
+  -- The files on the desktop, over the wallpaper: its pixels as they are,
+  -- and only where it has any.
+  static local fn paintIcons(client: Client, image: Image, x: float, y: float) -> nil
+    local box = ClientView.iconsBox(client)
+    if box == nil then
+      return
+    end
+    Graphics.push("all")
+    Graphics.setBlendMode("premultiplied")
+    Graphics.intersectScissor(x + box!.x, y + box!.y, box!.width, box!.height)
+    Graphics.setColor(1.0, 1.0, 1.0)
+    local s = Display.scale()
+    Graphics.translate(x, y)
+    Graphics.scale(1.0 / s, 1.0 / s)
+    Graphics.draw(image, 0.0, 0.0)
+    Graphics.pop()
+  end
+
+  -- Its app's new picture wider than it was told to be: told again, to be
+  -- drawn smaller (`AppFit`).
+  static local fn widened(id: integer, el: Element) -> nil
+    local scratch = el.data.scratch
+    local client = scratch.client as Client?
+    local image = Compositor.image(id)
+    if client == nil or image == nil then
+      return
+    end
+    local asked = (scratch.askedW as integer?) ?? 0
+    local before = (scratch.before as integer?) ?? 0
+    local since = Os.clock() - ((scratch.askedAt as float?) ?? 0.0)
+    if AppFit.answered(client!, image!.getWidth(), asked, before, since) then
+      scratch.w = nil
+      el.markNeedsLayout()
+    end
   end
 
   -- What is in it stands where the screen says, in every language: not
@@ -158,7 +246,16 @@ export class ClientView extends View
       el.data.scratch.w = w
       el.data.scratch.h = h
       if w > 0 and h > 0 then
-        Compositor.configure(self.client.id, w, h)
+        local askedW, askedH = AppFit.asked(self.client, w, h)
+        local last = Compositor.image(self.client.id)
+        scratch.client = self.client
+        scratch.askedW = askedW
+        scratch.askedAt = Os.clock()
+        scratch.before = 0
+        if last != nil then
+          scratch.before = last!.getWidth()
+        end
+        Compositor.configure(self.client.id, askedW, askedH)
       end
     end
 
@@ -174,11 +271,17 @@ export class ClientView extends View
       w = self.client.boxW
       h = Math.max(self.client.boxH - y + self.client.drawnY, 1.0)
     end
+    if not ClientView.picturing then
+      self.client.viewX = x
+      self.client.viewY = y
+      self.client.viewW = w
+      self.client.viewH = h
+    end
     local r = Palette.radius
     -- Filling the screen, it is square, with nothing round it.
-    -- So is a tablet's app, but for one in Slide Over, a panel with its
-    -- corners round.
-    local plain = self.client.fullscreen or (System.touchForm() and not self.client.overlaid)
+    -- So is a tablet's app, but for one in Slide Over and a dialog, panels
+    -- with their corners round.
+    local plain = self.client.fullscreen or (System.touchForm() and not self.client.panelled())
     if plain then
       r = 0.0
     end
@@ -189,6 +292,13 @@ export class ClientView extends View
       self.client.picture = image
     else
       image = self.client.picture
+    end
+
+    if self.client.under then
+      if image != nil then
+        ClientView.paintIcons(self.client, image!, x, y)
+      end
+      return
     end
 
     -- In a picture of a window with glass, its shadow is left out: it is
@@ -221,7 +331,7 @@ export class ClientView extends View
       kx, ky = ClientView.stretch(self.client, image!, w, h)
     end
     if glassy and not ClientView.picturing then
-      ClientView.behind(self.client.glass, x, y, w, h, r, kx, ky)
+      WindowGlass.behind(self.client.glass, x, y, w, h, r, kx, ky)
     end
 
     if image != nil then
@@ -250,6 +360,7 @@ export class ClientView extends View
         ClientView.squareTop(image!, 0.0, 0.0, pw, ph, pr)
       else
         Graphics.drawRounded(image!, 0.0, 0.0, pr, pw, ph)
+        BarCover.draw(self.client, image!)
       end
       Graphics.pop()
       Graphics.pop()
@@ -265,8 +376,9 @@ export class ClientView extends View
       return
     end
 
-    -- The outline, on the pixels just inside the edge.
-    if self.focused then
+    -- The outline, on the pixels just inside the edge. A dialog on a tablet
+    -- is the only thing to answer: it needs no mark that it has the keys.
+    if self.focused and not self.client.sheet then
       Palette.focusOutline.apply()
     else
       Palette.outline.apply()
@@ -290,7 +402,7 @@ export class ClientView extends View
       local stale = client.staleUntil > 0.0 and iw == client.staleW and ih == client.staleH
       if not stale then
         client.staleUntil = -10.0
-        return 1.0, 1.0
+        return client.fit, client.fit
       end
     end
     local s = Display.scale()
@@ -305,69 +417,6 @@ export class ClientView extends View
       ky = 1.0
     end
     return kx, ky
-  end
-
-  -- What is behind a window's `glass` (its parts, in the window's own
-  -- pixels), the window at (`x`, `y`), `w` by `h`, its corners `r`
-  -- round: blurred as the desktop's glass is, or, where there is none
-  -- (`Palette.windowGlass`), the window's own dark. A part of it running
-  -- to the window's corner is rounded with the window; its other corners
-  -- are square, the blur going on past them out of sight. Drawn smaller
-  -- or larger than it is (`kx`, `ky`, as a window opening is), the parts
-  -- are too; `opacity` shows that much of it.
-  static fn behind(
-    glass: table<table<integer>>,
-    x: float,
-    y: float,
-    w: float,
-    h: float,
-    r: float,
-    kx: float = 1.0,
-    ky: float = 1.0,
-    opacity: float = 1.0
-  ) -> nil
-    local s = Display.scale()
-    local blurs = Palette.windowGlass()
-    for part in glass do
-      local gx = Math.max(x + (part[1] as float) / s * kx, x)
-      local gy = Math.max(y + (part[2] as float) / s * ky, y)
-      local gw = Math.min(x + ((part[1] + part[3]) as float) / s * kx, x + w) - gx
-      local gh = Math.min(y + ((part[2] + part[4]) as float) / s * ky, y + h) - gy
-      if gw > 0.0 and gh > 0.0 then
-        Graphics.push("all")
-        Graphics.intersectScissor(gx, gy, gw, gh)
-        if blurs then
-          local bx = gx
-          local by = gy
-          local bw = gw
-          local bh = gh
-          if gx > x + 0.5 then
-            bx -= r
-            bw += r
-          end
-          if gx + gw < x + w - 0.5 then
-            bw += r
-          end
-          if gy > y + 0.5 then
-            by -= r
-            bh += r
-          end
-          if gy + gh < y + h - 0.5 then
-            bh += r
-          end
-          Blur.draw(bx, by, bw, bh, Palette.glassBlur, r, opacity, 0.0, "", true, Palette.glassSaturation)
-          Frost.draw(bx, by, bw, bh, r, opacity)
-          -- The blur takes in all of the part: a change under any of it
-          -- (a window button lit) draws all of it again, not that patch
-          -- alone blurred from what was left on the screen around it.
-          Repaint.panel(bx, by, bx + bw, by + bh)
-        else
-          Palette.windowBlank.withAlpha(opacity).apply()
-          Graphics.rectangle("fill", x, y, w, h, r)
-        end
-        Graphics.pop()
-      end
-    end
   end
 
   -- The app's pixels with only the bottom corners round: the top half
@@ -438,7 +487,7 @@ export class ClientView extends View
 
   -- An app's window hides what is behind it.
   fn occludes(el: Element) -> boolean
-    return true
+    return not self.client.under
   end
 
   -- The mouse, in this window's own coordinates. A press keeps the window
@@ -452,27 +501,36 @@ export class ClientView extends View
   ) -> boolean
     local id = self.client.id
     local data = el.data
+    -- Shown somewhere else by now (it fills the screen, or no longer does):
+    -- what the pointer does is told from there.
+    local shown: Element? = ClientView.shown[id]
+    if shown != nil and shown != el and shown!.isMounted() then
+      data.pressed = false
+      data.hovered = false
+      return false
+    end
 
     match event.kind
       case PointerKind.Move then
         -- In the app's pixels, which are the screen's.
-        if inside or data.pressed then
-          local s = Display.scale()
+        local held = data.pressed or self.client.pressed != 0
+        if inside or held then
+          local s = Display.scale() / self.client.fit
           Compositor.sendPointer(id, x * s, y * s)
         end
         if inside then
-          Cursors.request(self.client.cursor)
+          PictureCursor.request(self.client.cursor)
           if self.follows and not self.focused then
             self.node.requestFocus()
           end
-        elseif data.hovered and not data.pressed then
+        elseif data.hovered and not held then
           ClientView.leaves = ClientView.leaves + 1
           Compositor.sendLeave(id)
         end
         -- Out of the window with the button held, it has not left: an app
         -- told so took the pointer to be at its top left corner. It leaves
         -- as the button is let go.
-        data.hovered = inside or data.pressed
+        data.hovered = inside or held
         return false
 
       case PointerKind.Down then
@@ -481,27 +539,30 @@ export class ClientView extends View
         end
         self.node.requestFocus()
         data.pressed = true
+        self.client.pressed = event.button
         -- A finger's, not a mouse's click: with a mouse plugged into a
         -- tablet a field clicked is typed into with keys.
         if Mouse.isTouch() then
-          self.client.touchedAt = Os.clock()
+          TouchInput.fingerDown(self.client, x, y)
         end
         -- Pressed where it went down: the frame's move, told first, is
         -- where the pointer is by now, and a finger already on its way
         -- would press further along (a drag losing its start, a tap off
         -- its mark).
-        local s = Display.scale()
+        local s = Display.scale() / self.client.fit
         Compositor.sendPointer(id, x * s, y * s)
         Compositor.sendButton(id, event.button, true)
         return true
 
       case PointerKind.Up then
-        if not data.pressed then
+        -- Pressed here, or where the window was shown till a moment ago.
+        if not data.pressed and self.client.pressed != event.button then
           return false
         end
         data.pressed = false
+        self.client.pressed = 0
         if Mouse.isTouch() then
-          self.client.touchedAt = Os.clock()
+          TouchInput.fingerUp(self.client, x, y)
         end
         Compositor.sendButton(id, event.button, false)
         -- Let go outside the window: now the pointer has left it (`Move`).
@@ -525,7 +586,7 @@ export class ClientView extends View
         if not inside then
           return false
         end
-        local s = Display.scale()
+        local s = Display.scale() / self.client.fit
         Compositor.sendZoom(id, event.scrollX, x * s, y * s)
         return true
     end

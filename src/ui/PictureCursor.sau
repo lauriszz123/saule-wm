@@ -1,0 +1,135 @@
+-- The pointer over a Linux app that draws its own (a game's, a paint
+-- program's brush): the app's cursor is then `picture:ID:X:Y`, the
+-- picture the window manager was given as window ID (`Popups`), and the
+-- pixel of it that points. The system's pointer is hidden, and the
+-- picture drawn where it is, over everything. With no picture (yet), it
+-- is the arrow. Under a finger there is none, as of the system's own.
+
+import shine
+from uikit import *
+from wm import Session
+
+export class PictureCursor extends View
+  session: Session
+
+  -- What the window under the pointer asked for as the pointer last moved
+  -- or was looked for; "" for no picture.
+  static local asked: string = ""
+  static local layer: Element? = nil
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn mirrors() -> boolean
+    return false
+  end
+
+  -- The pointer over a window whose app wants it `cursor`.
+  static fn request(cursor: string) -> nil
+    if not String.starts(cursor, "picture:") then
+      Cursors.request(cursor)
+      return
+    end
+    if Mouse.isTouch() then
+      Cursors.request("none")
+      return
+    end
+    if PictureCursor.pictureOf(cursor) == nil then
+      Cursors.request("arrow")
+      return
+    end
+    Cursors.request("none")
+    if Cursors.wanted() == "none" then
+      PictureCursor.asked = cursor
+      PictureCursor.mark()
+    end
+  end
+
+  static local fn number(cursor: string, at: integer) -> integer
+    return ((String.split(cursor, ":")[at] ?? "0") as integer?) ?? 0
+  end
+
+  static local fn pictureOf(cursor: string) -> Image?
+    return Compositor.image(PictureCursor.number(cursor, 2))
+  end
+
+  -- The app drew its pointer anew: drawn again, where it is that one.
+  static fn newFrame(id: integer) -> nil
+    if PictureCursor.asked != "" and PictureCursor.number(PictureCursor.asked, 2) == id then
+      PictureCursor.mark()
+    end
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    PictureCursor.layer = el
+    return constraints.biggest()
+  end
+
+  -- Where the picture is now, in points: left, top, right and bottom.
+  static local fn box(el: Element) -> table<float>
+    local image = PictureCursor.pictureOf(PictureCursor.asked)
+    if image == nil then
+      return {}
+    end
+    local s = Display.scale()
+    local x = (el.data.scratch.x as float?) ?? 0.0
+    local y = (el.data.scratch.y as float?) ?? 0.0
+    local left = (Math.floor(x * s) as float - (PictureCursor.number(PictureCursor.asked, 3) as float)) / s
+    local top = (Math.floor(y * s) as float - (PictureCursor.number(PictureCursor.asked, 4) as float)) / s
+    return {left, top, left + (image!.getWidth() as float) / s, top + (image!.getHeight() as float) / s}
+  end
+
+  static local fn mark() -> nil
+    local el = PictureCursor.layer
+    if el == nil or not el!.isMounted() then
+      return
+    end
+    local now = PictureCursor.box(el!)
+    if #now == 4 then
+      el!.markMovedWithin(now[1] - 1.0, now[2] - 1.0, now[3] + 1.0, now[4] + 1.0, true)
+    end
+  end
+
+  -- Heard before any window is asked, being over them all: what was
+  -- drawn goes, and is drawn again where one asks for it.
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    if event.kind == PointerKind.Move then
+      local drawn = (el.data.scratch.drawn as table<float>?) ?? {}
+      if #drawn == 4 then
+        el.markMovedWithin(drawn[1] - 1.0, drawn[2] - 1.0, drawn[3] + 1.0, drawn[4] + 1.0, true)
+      end
+      el.data.scratch.x = x
+      el.data.scratch.y = y
+      PictureCursor.asked = ""
+    end
+    return false
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    el.data.scratch.drawn = nil
+    if PictureCursor.asked == "" or Mouse.isTouch() then
+      return
+    end
+    local image = PictureCursor.pictureOf(PictureCursor.asked)
+    local box = PictureCursor.box(el)
+    if image == nil or #box != 4 then
+      return
+    end
+    el.data.scratch.drawn = box
+    PictureCursor.drawWhole(image!, x + box[1], y + box[2])
+  end
+
+  -- `image`, premultiplied as an app gives it, at (`x`, `y`) in points,
+  -- a pixel of it to one of the screen's, or `size` times that.
+  static fn drawWhole(image: Image, x: float, y: float, size: float = 1.0) -> nil
+    local s = Display.scale()
+    Graphics.push("all")
+    Graphics.setBlendMode("premultiplied")
+    Graphics.setColor(1.0, 1.0, 1.0)
+    Graphics.scale(1.0 / s, 1.0 / s)
+    Graphics.draw(image, Math.floor(x * s + 0.5) as float, Math.floor(y * s + 0.5) as float, 0.0, size, size)
+    Graphics.pop()
+  end
+end

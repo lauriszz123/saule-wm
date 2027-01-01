@@ -5,7 +5,7 @@
 
 import shine
 from uikit import *
-from wm import Changed, Client, Direction, Flight, HomeButton, Keymap, Media, Node, Power, Rotation, Session, SessionEnd, Split, System, TouchInput, OnScreen
+from wm import Changed, Client, DeskFiles, Direction, Flight, HomeButton, Keymap, Layouts, Media, Nap, Node, Power, Rotation, Screens, Session, SessionEnd, Split, System, TouchInput, OnScreen, Workspace
 from Palette import Palette
 from MenuKeys import MenuKeys
 from DockKeys import DockKeys
@@ -15,23 +15,36 @@ from ClientWindow import ClientWindow
 from FloatingWindow import FloatingWindow
 from Chrome import Chrome
 from MissionControl import MissionControl
+from SpaceEdge import SpaceEdge
+from SpaceFingers import SpaceFingers
+from SpaceKeys import SpaceKeys
 from ClientView import ClientView
+from AppIcon import AppIcon
+from PopupLayer import PopupLayer
+from DeskLayer import DeskGround, DeskLayer
+from DeskMenu import DeskMenu
+from LookPanel import LookPanel
+from PictureCursor import PictureCursor
 from SplitView import SplitView
 from FloatingLayer import FloatingLayer
 from WindowMotion import WindowMotion
 from GhostLayer import GhostLayer
 from Switcher import Switcher
+from ClipboardPanel import ClipboardPanel
 from LauncherView import LauncherView
 from LauncherView import AppsView
 from Transition import Transition
 from ConfirmDialog import ConfirmDialog
 from LockScreen import LockScreen
+from LockKeys import LockKeys
 from SetupAssistant import SetupAssistant
 from StatusPanel import StatusPanels
+from EmptyCard import EmptyCard
 from Hud import Hud
 from Dimmer import Dimmer
 from NightShift import NightShift
 from Dock import Dock
+from DisplayRegions import DisplayRegions, DisplayScout, WindowRoom
 from DockReveal import DockReveal, DockSlide
 from DockReach import DockReach
 from BarReveal import BarReveal
@@ -48,9 +61,11 @@ from TabletSlide import TabletSlide
 from SlideOver import SlideOver
 from TabletLock import TabletLock
 from ScreenOff import ScreenOff
+from StartScreen import StartScreen
 from GamePad import GamePad
 from Turning import Turning
 from Filling import Filling
+from FullPages import FullPages
 from LookFade import LookFade
 from AppZoom import AppZoom
 from SpaceSlide import SpaceSlide
@@ -64,6 +79,7 @@ from ShotOverlay import ShotOverlay
 from DragLayer import DragLayer
 from ShotTools import ShotTools
 from ShotThumbnail import ShotThumbnail
+from RecordingTurn import RecordingTurn
 from ShotCard import ShotCard
 from AppAbout import AppAbout
 from Keys import Keys
@@ -131,8 +147,11 @@ export class Desktop extends View
     FrameStep.begin(dt)
     -- Restart, Shut Down or Log Out was confirmed: end, and the session's
     -- exit code tells init which (see `SessionEnd`).
+    -- The screen goes black first, as it was before the start.
     if self.session.exitCode != 0 then
-      App.quit()
+      if StartScreen.gone(self.session) then
+        App.quit()
+      end
       return
     end
 
@@ -152,17 +171,8 @@ export class Desktop extends View
     end
 
     -- How the computer stands, a couple of times a second: the bar shows
-    -- it. And when it has been put to sleep, by the lid or by anything
-    -- else, what wakes is a locked screen.
-    local slept = System.sleeps
+    -- it.
     if System.refresh() then
-      if System.sleeps > slept and not self.session.locked then
-        self.session.lock()
-      end
-      -- Waking it is somebody being back, whatever woke it.
-      if System.sleeps > slept then
-        Activity.touch()
-      end
       -- The views that show what it says build themselves again (the
       -- bar's items, the panels: `System.generation`); the whole screen
       -- only for what it is built from.
@@ -173,6 +183,7 @@ export class Desktop extends View
         el.markNeedsBuild()
       end
     end
+    AppIcon.follow()
     -- The battery and the lid: the screen dimmed or not, the processor's
     -- speed, the lid locking the screen (see `Power`).
     Power.frame(self.session)
@@ -209,9 +220,10 @@ export class Desktop extends View
       el.markNeedsBuild()
     end
     Desktop.opening(self.session)
-    -- Left alone, the screen dims and then locks (uikit's `Activity`
-    -- says for how long nothing was pressed or moved).
-    if self.session.leftAlone(Activity.idle()) then
+    -- Left alone, the screen dims and goes off and the computer sleeps
+    -- (uikit's `Activity` says for how long nothing was pressed or
+    -- moved); and what sleep it is asked for goes that way too.
+    if Nap.frame(self.session, Activity.idle()) then
       self.session.because("leftAlone")
       el.markNeedsBuild()
     end
@@ -228,6 +240,11 @@ export class Desktop extends View
     self.session.powerDue()
     self.session.volumeDue()
     HomeButton.due(self.session)
+    SpaceFingers.follow(self.session)
+    SpaceSlide.advance(self.session, dt)
+    FullPages.step(self.session)
+    SpaceKeys.due(self.session)
+    SpaceEdge.follow(self.session)
     self.session.noticesDue()
     self.session.leavingDue()
     -- A picture of the screen waiting to be taken: drawn again until it
@@ -235,6 +252,7 @@ export class Desktop extends View
     if self.session.shotDue() then
       Repaint.request("Desktop")
     end
+    RecordingTurn.due(self.session)
     -- The window switcher is up while Mod is held: let go of, it goes to
     -- the window picked.
     if self.session.switching and not Keys.modDown() then
@@ -302,10 +320,15 @@ export class Desktop extends View
     if held and not self.session.holdsBuild() then
       el.markNeedsBuild()
     end
-    -- A window with a new picture has its own box drawn again.
-    for id in self.session.takeFramed() do
-      ClientView.newFrame(id)
+    -- A window with a new picture has its own box drawn again: not while
+    -- the screen is off, when it waits until somebody can see it.
+    if not self.session.screenOff or self.session.screenDark < 1.0 then
+      for id in self.session.takeFramed() do
+        ClientView.newFrame(id)
+        LookPanel.newFrame(self.session, id)
+      end
     end
+    PopupLayer.refresh()
   end
 
   -- What an app's window is told as it opens (`Compositor.setOpening`):
@@ -445,7 +468,7 @@ export class Desktop extends View
       end
       app = Covering(column, key: "covering")
       if not room then
-        appBar = HomeBar(session, guarded: full!.fullscreen, key: "homeBar")
+        appBar = HomeBar(session, guarded: full!.fullscreen, over: full, key: "homeBar")
       end
     end
     return ZStack(children: {
@@ -493,14 +516,7 @@ export class Desktop extends View
       if session.tabletDevice() and TouchInput.showsKeyboard(session) and session.keyboardUp then
         Spacer().frame(height: KeyboardSlide.height())
       elseif session.dock and not Dock.autohide and Dock.shown(session) then
-        -- Its strip empty while it slides up into it (`DockSlide`).
-        local kept = Memo(stamp: Dock.stamp(session), child: Dock(session), key: "dock")
-        Motion(child: kept, opacity: fn() -> float
-          if Dock.sliding() then
-            return 0.0
-          end
-          return 1.0
-        end).frame(height: Dock.height)
+        show(Desktop.strip(session))
       end
     end
     -- A window that asked for the whole screen has it: no bar, no Dock,
@@ -509,10 +525,16 @@ export class Desktop extends View
     -- On a tablet it is laid out as any app in front, for its home bar
     -- (guarded: `HomeBar`) and its keyboard.
     local full = session.fullscreenClient()
-    if full != nil and full!.fullscreen and not session.tablet() then
-      screen = ClientWindow(full!, session, key: "fullscreen " .. tostring(full!.id))
-    elseif session.tablet() then
+    if session.tablet() then
       screen = Desktop.tabletScreen(session, full)
+    elseif not Screens.several() then
+      screen = FullPages.over(session, screen)
+    end
+    -- Over several displays, each has its own bar and desktops.
+    if Screens.several() and not session.tablet() then
+      screen = DisplayRegions.all(session, fn(display: string) -> View
+        return Desktop.windowsOn(session, display)
+      end, Desktop.dockStrip(session), not barHides)
     end
     -- A tablet's screen hidden whole, under its lock screen, its app
     -- switcher or dark, is not drawn: each frame of the screen going dark and lighting again drew
@@ -529,46 +551,59 @@ export class Desktop extends View
     -- Over the windows: the launcher, the system menu, a question, and
     -- the lock screen over everything. Each comes and goes with a motion,
     -- so their layers are always there (see `Transition`).
-    local launcher = Desktop.cover(Desktop.launcher(session), "launcher")
-    local apps = Desktop.cover(Desktop.apps(session), "apps")
-    local menu = Desktop.cover(MenuLayer(session, key: "menus"), "menu")
-    local confirm = Desktop.cover(Desktop.question(session), "confirm")
-    local panel = Desktop.cover(Desktop.panel(session), "panel")
-    local dockMenu = Desktop.cover(Desktop.dockMenu(session), "dockMenu")
+    local launcher = Desktop.over(Desktop.launcher(session), "launcher")
+    local copies = Desktop.over(Desktop.copies(session), "copies")
+    local apps = Desktop.over(Desktop.apps(session), "apps")
+    local menu = Desktop.over(MenuLayer(session, key: "menus"), "menu")
+    local confirm = Desktop.over(Desktop.question(session), "confirm")
+    local panel = Desktop.over(Desktop.panel(session), "panel")
+    local dockMenu = Desktop.byDock(Desktop.dockMenu(session), "dockMenu")
     local shot = Desktop.cover(Desktop.shotChooser(session), "shot")
-    local shotTools = Desktop.cover(Desktop.shotTools(session), "shotTools")
-    local thumbnail = Desktop.cover(Desktop.thumbnail(session), "thumbnail")
-    local about = Desktop.cover(Desktop.about(session), "about")
-    local layers: table<View> = {screen}
+    local shotTools = Desktop.over(Desktop.shotTools(session), "shotTools")
+    local thumbnail = Desktop.over(Desktop.thumbnail(session), "thumbnail")
+    local about = Desktop.over(Desktop.about(session), "about")
+    local layers: table<View> = {}
+    -- Under the windows: the files on the desktop, and its menu.
+    if not session.tablet() then
+      Table.insert(layers, Desktop.cover(DeskGround(session, key: "deskGround"), "deskGround"))
+      if not session.desk.above then
+        Table.insert(layers, Desktop.byDock(DeskLayer(session, key: "deskFiles"), "deskFiles"))
+      end
+    end
+    Table.insert(layers, Desktop.cover(screen, "screen"))
+    if session.desk.above and not session.tablet() then
+      Table.insert(layers, Desktop.byDock(DeskLayer(session, key: "deskFiles"), "deskFiles"))
+    end
     if barHides and (full == nil or not full!.fullscreen) then
-      Table.insert(layers, Desktop.cover(BarReveal(session, key: "barReveal"), "barReveal"))
+      Table.insert(layers, Desktop.over(BarReveal(session, key: "barReveal"), "barReveal"))
     end
     -- A tablet used with a mouse: its touch keyboard, over the windows,
     -- for a field touched (`Session.showsKeyboard`).
     if session.tabletDevice() and not session.tablet() then
-      Table.insert(layers, Desktop.cover(KeyboardSlide(session, key: "keyboardSlide"), "keys"))
+      Table.insert(layers, Desktop.over(KeyboardSlide(session, key: "keyboardSlide"), "keys"))
     end
     -- A tablet's: a game's pad over the game, full screen or not
     -- (`Session.padShown`).
     if session.tabletDevice() then
-      Table.insert(layers, Desktop.cover(GamePad(session, key: "gamePad"), "pad"))
+      Table.insert(layers, Desktop.over(GamePad(session, key: "gamePad"), "pad"))
     end
-    -- The Dock that hides, over the windows; under its icons jumping.
-    if session.dock and Dock.autohide then
-      Table.insert(layers, Desktop.cover(DockReveal(session), "dock"))
+    -- The Dock that hides, over the windows, as it always does over an app
+    -- that fills the screen; under its icons jumping.
+    if session.dock and (Dock.autohide or not session.tablet()) then
+      Table.insert(layers, Desktop.byDock(DockReveal(session), "dock"))
     end
     -- And sliding as it is set to hide or to stay.
     if session.dock and not session.tablet() then
-      Table.insert(layers, Desktop.cover(DockSlide(session, key: "dockSlide"), "dockSlide"))
+      Table.insert(layers, Desktop.byDock(DockSlide(session, key: "dockSlide"), "dockSlide"))
     end
     -- A tablet's app zooming out of its icon, or back into it; a
     -- computer's Dock icons jumping (pressed, or while their apps
     -- start), over the Dock, so a jump is not drawn behind its glass.
     if session.tablet() then
-      Table.insert(layers, Desktop.cover(AppZoom(session, key: "appZoom"), "appZoom"))
+      Table.insert(layers, Desktop.over(AppZoom(session, key: "appZoom"), "appZoom"))
       -- An app opened from the home screen zooms open under its Dock.
       if Desktop.dockOverZoom(session) then
-        Table.insert(layers, Desktop.cover(Desktop.zoomDock(session), "dockOverZoom"))
+        Table.insert(layers, Desktop.over(Desktop.zoomDock(session), "dockOverZoom"))
       end
     else
       Table.insert(layers, Desktop.cover(DockReach(session, key: "dockReach"), "dockReach"))
@@ -576,28 +611,32 @@ export class Desktop extends View
     end
     -- A tablet's app in Slide Over, over the others.
     if session.tablet() and full != nil and not full!.fullscreen and session.slideOver != nil then
-      Table.insert(layers, Desktop.cover(SlideOver(session, key: "slideOver"), "slideOver"))
+      Table.insert(layers, Desktop.over(SlideOver(session, key: "slideOver"), "slideOver"))
     end
+    Table.insert(layers, Desktop.over(LookPanel(session, key: "look"), "look"))
+    -- Linux apps' menus, over the windows, the Dock and the bar.
+    Table.insert(layers, Desktop.cover(PopupLayer(session, key: "popups"), "popups"))
     -- Mission Control, over the windows and the Dock, under the bar's
     -- menus and banners.
     if not session.tablet() then
-      Table.insert(layers, Desktop.cover(MissionControl(session, key: "missionControl"), "mission"))
+      Table.insert(layers, Desktop.cover(DisplayRegions.missions(session), "mission"))
     end
     for layer in {
       apps,
-      Desktop.cover(Notices(session), "notices"),
+      Desktop.over(Notices(session), "notices"),
       launcher,
+      copies,
       menu,
       dockMenu,
       panel,
       about,
-      Desktop.cover(Desktop.switcher(session), "switcher"),
-      Desktop.cover(Desktop.appSwitcher(session), "appSwitcher"),
+      Desktop.over(Desktop.switcher(session), "switcher"),
+      Desktop.over(Desktop.appSwitcher(session), "appSwitcher"),
       -- A tablet's keyboard under the app in front: over the switcher,
       -- so it is seen going down as the app shrinks into its card. There
       -- with no app in front too, only to go down: an app closed or gone
       -- home from with it up takes it down with it.
-      Desktop.cover(Desktop.tabletKeys(session, full), "tabletKeys"),
+      Desktop.over(Desktop.tabletKeys(session, full), "tabletKeys"),
       thumbnail,
       shotTools,
       shot,
@@ -609,12 +648,16 @@ export class Desktop extends View
     -- tablet's power button held asks (as an iPad lets it be turned off
     -- from there).
     Table.insert(layers, confirm)
-    Table.insert(layers, Desktop.cover(Desktop.setup(session), "setup"))
+    Table.insert(layers, Desktop.over(Desktop.setup(session), "setup"))
     -- A tablet's keyboard over all that can have a field: the lock
     -- screen's and the first start's included.
-    Table.insert(layers, Desktop.cover(KeyboardLayer(session), "keyboard"))
+    Table.insert(layers, Desktop.over(KeyboardLayer(session), "keyboard"))
     -- Over everything, the lock screen too: the volume keys work there.
-    Table.insert(layers, Desktop.cover(Desktop.hud(session), "hud"))
+    Table.insert(layers, Desktop.over(Desktop.hud(session), "hud"))
+    -- A tablet about to be shut down, its battery empty: there too.
+    if session.tabletDevice() then
+      Table.insert(layers, Desktop.over(EmptyCard.layer(session), "emptyBattery"))
+    end
     -- Files dragged from one app to another, over everything they may
     -- be let go on.
     Table.insert(layers, Desktop.cover(DragLayer(session, key: "drag"), "dragLayer"))
@@ -622,22 +665,34 @@ export class Desktop extends View
     Table.insert(layers, Dimmer(session, key: "dimmer"))
     -- Night Shift's warmth over all of it.
     Table.insert(layers, NightShift(key: "nightShift"))
-    -- A tablet's screen turned off by its power button: black over all,
-    -- with a mouse plugged in as well.
-    if session.tabletDevice() then
-      Table.insert(layers, Desktop.cover(ScreenOff(session, key: "screenOff"), "screenOff"))
-    end
+    -- The screen off, by a tablet's power button or left alone, or about
+    -- to sleep: black over all.
+    Table.insert(layers, Desktop.cover(ScreenOff(session, key: "screenOff"), "screenOff"))
     -- Over all of it, the screen as it was before its look changed.
     Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: LookFade(key: "lookFade"), key: "lookFade"))
     -- And a window coming to fill the screen or leaving it.
+    Session.grows = WindowMotion.sizes
     Session.fills = fn(client: Client, on: boolean) -> boolean
-      return Filling.begin(client, on)
+      -- Where windows float, it is seen to grow into a desktop of its own
+      -- and back, and turns round on its way as any window does.
+      if session.floats() and WindowMotion.sizes() and not Filling.busy() then
+        return true
+      end
+      return Filling.begin(session, client, on)
     end
     Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Filling(session, key: "filling"), key: "filling"))
+    -- A Linux app's own pointer, over everything.
+    Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: PictureCursor(session, key: "pictureCursor"), key: "pictureCursor"))
+    -- In front of it all, what hears which display is pressed.
+    if Screens.several() then
+      Table.insert(layers, Desktop.cover(DisplayScout(session, key: "displayScout"), "displayScout"))
+    end
     if session.tablet() then
       -- Over all of it, the screen turning (`Turning`).
       Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Turning(session, key: "turning"), key: "turning"))
     end
+    -- And the start screen over that, until the desktop is there.
+    Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: StartScreen(session, key: "startScreen"), key: "startScreen"))
 
     local shortcuts = fn(e: KeyEvent) -> boolean
       return Desktop.shortcut(session, e)
@@ -660,7 +715,11 @@ export class Desktop extends View
       end
       return false
     end
-    local desktop = KeyboardListener(onKeyDown: shortcuts, onKeyUp: released, child: all)
+    -- Told of every key nothing else took and, locked, of what is typed
+    -- before the password's field has the keyboard.
+    local desktop = Focus(child: all, global: true, tabStop: false, onKeyDown: shortcuts, onKeyUp: released, onText: fn(text: string) -> boolean
+      return LockKeys.text(session, text)
+    end)
     return Wallpaper(child: desktop, light: fn() -> float
       return AppSwitcher.light(session)
     end)
@@ -673,8 +732,10 @@ export class Desktop extends View
   --
   --   Mod + arrows              the keyboard to the window that way
   --   Mod + Shift + arrows      swap the window with the one that way
-  --   Mod + 1…4                 that workspace
-  --   Mod + Shift + 1…4         send the window to that workspace
+  --   Mod + 1…9                 that desktop
+  --   Mod + Shift + 1…9         send the window to that desktop
+  --   `Keymap.nextDesktop`      the next desktop, or the one before (see
+  --                             `SpaceKeys`)
   --   Mod + H / V               the next window goes beside / below
   --   Mod + Shift + Space       float the window, or tile it
   --   Mod + R                   resize mode (see `resizeKey`)
@@ -682,6 +743,7 @@ export class Desktop extends View
   --   Mod + Tab                 the window switcher (see `Switcher`)
   --   `Keymap.launcher`         the launcher (Super + Space)
   --   `Keymap.lock`             lock the screen (Ctrl + Super + Q)
+  --   `Keymap.quitApp`          quit the app in front (Super + Q)
   --   `Keymap.forceQuit`        force quit (Alt + Super + Escape)
   --   `Keymap.layout`           the next keyboard layout (Ctrl + Space)
   --   `Keymap.quit`             quit the window manager
@@ -712,18 +774,35 @@ export class Desktop extends View
       Flight.note("key", "mod+" .. held .. e.key)
     end
 
-    if Keys.pressed(e, Keymap.quit) then
-      App.quit()
-      return true
-    end
-
     -- A tablet's screen off: any button wakes it, at the lock screen, as
     -- an iPad's does, and does nothing else: the volume is not changed in
     -- the dark, and Enter would have unlocked one without a password,
     -- dark, in a bag (touches do nothing either, `ScreenOff`). The power
     -- button has its own: pressed it wakes, held it asks to turn off.
-    if session.tabletDevice() and session.screenOff and e.key != "power" then
-      session.wake("the key " .. e.key)
+    -- A computer's the same: what the key types is not the password's
+    -- first letter either (`LockKeys`).
+    if session.screenOff and (e.key != "power" or not session.tabletDevice()) then
+      LockKeys.wake(session, e.key)
+      return true
+    end
+
+    -- Locked, nothing goes further, and no shortcut works: quitting the
+    -- window manager and opening a search did. A question over it (a
+    -- tablet's power button held) has the keyboard first.
+    if session.locked then
+      local own = LockKeys.machine[e.key] == true or (#Layouts.chosen > 1 and Keys.pressed(e, Keymap.layout))
+      if own then
+        Desktop.machineKey(session, e)
+        return true
+      end
+      if session.confirming != "" then
+        return Desktop.overlayKey(session, e)
+      end
+      return LockKeys.key(session, e)
+    end
+
+    if Keys.pressed(e, Keymap.quit) then
+      App.quit()
       return true
     end
 
@@ -745,10 +824,16 @@ export class Desktop extends View
       return Desktop.setupKey(session, e)
     end
 
+    -- Files being carried (`DragLayer`): Escape puts them back.
+    if e.key == "escape" and session.drag.held() then
+      session.drag.cancel()
+      return true
+    end
+
     -- Choosing what to take a picture of: Escape puts it away, and Space
     -- goes between a part of the screen and a window. Before a menu's
     -- keys: a menu open stays open while it is chosen.
-    if session.shooting != "" and not session.locked and session.confirming == "" then
+    if session.shooting != "" and session.confirming == "" then
       if e.key == "escape" then
         session.cancelShot()
       elseif e.key == "space" and session.shooting == "area" then
@@ -759,11 +844,11 @@ export class Desktop extends View
       return true
     end
 
-    -- The lock screen, a question or the system menu has the keyboard.
+    -- A question or the system menu has the keyboard.
     -- A menu open: the arrows go through it and along the bar, Return
     -- picks (`MenuKeys`).
     local menuShown = session.menuOpen or session.appMenuOpen or session.dockMenu != ""
-    local menuKeys = menuShown and not session.locked and session.confirming == ""
+    local menuKeys = menuShown and session.confirming == ""
     if menuKeys and Desktop.shotKey(session, e) then
       return true
     end
@@ -772,10 +857,10 @@ export class Desktop extends View
     end
     -- The Dock with the keyboard (`DockKeys`): the arrows along it,
     -- Return opens.
-    if not menuShown and not session.locked and session.confirming == "" and DockKeys.key(session, e) then
+    if not menuShown and session.confirming == "" and DockKeys.key(session, e) then
       return true
     end
-    if session.locked or session.confirming != "" or session.menuOpen then
+    if session.confirming != "" or session.menuOpen then
       return Desktop.overlayKey(session, e)
     end
 
@@ -796,9 +881,15 @@ export class Desktop extends View
       end
     end
 
-    -- Mission Control: Escape, or its shortcut again, puts it away; the
-    -- rest of the keyboard waits.
+    -- Mission Control: Escape, or its shortcut again, puts it away, and
+    -- the desktops' keys go between them; the rest of the keyboard waits.
     if session.missionControl then
+      if SpaceKeys.key(session, e) then
+        return true
+      end
+      if Keys.modWith(e, false) and Desktop.workspaceKey(e.key) > 0 then
+        return Desktop.moveKey(session, e)
+      end
       if e.key == "escape" or Keys.pressed(e, Keymap.missionControl) then
         session.closeMission()
       end
@@ -882,6 +973,9 @@ export class Desktop extends View
   --   power                        "Shut down?", unless the screen is
   --                                locked or the setup is up
   static fn machineKey(session: Session, e: KeyEvent) -> boolean
+    if session.rest.heardLate(e.key) then
+      return true
+    end
     match e.key
       case "volumeup" then session.volumeBy(1)
       case "volumedown" then
@@ -899,18 +993,6 @@ export class Desktop extends View
       case "printscreen" then session.screenshot()
       -- A controller's middle button: home, or held the app switcher.
       case "controllerhome" then HomeButton.down(session)
-      -- Three fingers up a touchpad: Mission Control, as on a Mac (a
-      -- tablet's app switcher, as on an iPad); down again, back.
-      case "swipeup" then
-        if session.tablet() then
-          session.openSwitcher()
-        else
-          session.openMission()
-        end
-      case "swipedown" then
-        if session.missionControl then
-          session.closeMission()
-        end
       -- What plays (or played last), played, paused or skipped; still the
       -- app's own key when nothing is playing.
       -- The keyboard's search key (a magnifier): Spotlight, as on a Mac.
@@ -986,6 +1068,8 @@ export class Desktop extends View
       session.startShot("area")
     elseif Keys.pressed(e, Keymap.screenshotTools) then
       session.startShot("tools")
+    elseif Keys.pressed(e, Keymap.stopRecording) and (session.recording or session.recordsIn() > 0) then
+      session.stopRecording()
     elseif Keys.pressed(e, Keymap.screenshot) then
       session.screenshot()
     else
@@ -997,6 +1081,8 @@ export class Desktop extends View
   static fn command(session: Session, e: KeyEvent) -> boolean
     if Keys.pressed(e, Keymap.launcher) then
       session.toggleLauncher()
+    elseif Keys.pressed(e, Keymap.clipboard) then
+      session.toggleCopies()
     elseif Keys.pressed(e, Keymap.missionControl) and not session.tablet() then
       session.toggleMission()
     elseif Keys.pressed(e, Keymap.menuBar) and not session.tablet() then
@@ -1011,10 +1097,14 @@ export class Desktop extends View
       session.toggleResizing()
     elseif Keys.pressed(e, Keymap.lock) then
       session.lock()
+    elseif Keys.pressed(e, Keymap.quitApp) then
+      session.quitFront()
     elseif Keys.pressed(e, Keymap.forceQuit) then
       session.forceQuit()
     elseif Keys.pressed(e, Keymap.minimise) then
       session.minimise()
+    elseif Keys.pressed(e, Keymap.fullScreen) and not session.tablet() then
+      session.toggleFull()
     elseif Keys.pressed(e, Keymap.windowed) then
       session.toggleWindowed()
     elseif Desktop.shotKey(session, e) then
@@ -1028,7 +1118,7 @@ export class Desktop extends View
     elseif Keys.pressed(e, Keymap.below) then
       session.splitNext(Split.Vertical)
     else
-      return false
+      return SpaceKeys.key(session, e)
     end
     return true
   end
@@ -1058,12 +1148,13 @@ export class Desktop extends View
       return true
     end
 
-    local number = Desktop.workspaceKey(e.key)
-    if number > 0 then
-      if shift then
-        session.sendTo(number)
-      else
-        session.show(number)
+    local place = Desktop.workspaceKey(e.key)
+    if place > 0 then
+      local space = Desktop.spaceAsked(session, place)
+      if space != nil and shift then
+        session.sendTo(space!.number)
+      elseif space != nil then
+        session.show(space!.number)
       end
       return true
     end
@@ -1086,26 +1177,19 @@ export class Desktop extends View
     return true
   end
 
-  -- A key while the lock screen, a question or the system menu is up:
-  -- all of them are the window manager's, so none reaches an app.
+  -- A key while a question or the system menu is up: both are the window
+  -- manager's, so none reaches an app.
   --
-  --   locked        Enter unlocks; with a password, every key is left
-  --                 to the field it is typed in, Enter too
-  --   a question    Enter does it, Escape doesn't
+  --   a question    Enter does it, Escape doesn't; Space ticks its box
   --   the menu      Escape closes it
   static fn overlayKey(session: Session, e: KeyEvent) -> boolean
-    if session.locked then
-      if session.needsPassword() then
-        return false
-      end
-      if e.key == "return" then
-        session.unlock()
-      end
-    elseif session.confirming != "" then
+    if session.confirming != "" then
       if e.key == "return" then
         session.confirmed()
       elseif e.key == "escape" then
         session.cancelConfirm()
+      elseif e.key == "space" and session.offersReopen(session.confirming) then
+        session.tickReopen()
       end
     elseif e.key == "escape" then
       session.closeMenu()
@@ -1158,6 +1242,18 @@ export class Desktop extends View
     return Transition(shown, content, Durations.surface, 0.96, anchorY: bar)
   end
 
+  -- The clipboard history, as the launcher.
+  static fn copies(session: Session) -> View
+    local shown = fn() -> boolean
+      return session.copies.open
+    end
+    local content = fn() -> View
+      return ClipboardPanel(session)
+    end
+    local bar = Palette.launcherTop + Palette.launcherRadius
+    return Transition(shown, content, Durations.surface, 0.96, anchorY: bar)
+  end
+
   -- Every app on glass (`AppsView`), fading in and settling from a
   -- little larger, as a Mac's Apps does.
   static fn apps(session: Session) -> View
@@ -1202,6 +1298,10 @@ export class Desktop extends View
 
   -- Choosing a part of the screen, or a window, to take a picture of.
   static fn shotChooser(session: Session) -> View
+    -- Chosen, it is gone at once: fading out, it was in the picture.
+    if session.shotWaiting then
+      return Spacer()
+    end
     local shown = fn() -> boolean
       return session.shooting == "area" or session.shooting == "window"
     end
@@ -1213,6 +1313,9 @@ export class Desktop extends View
 
   -- The screenshot toolbar.
   static fn shotTools(session: Session) -> View
+    if session.shotWaiting then
+      return Spacer()
+    end
     local shown = fn() -> boolean
       return session.shooting == "tools"
     end
@@ -1250,6 +1353,9 @@ export class Desktop extends View
     local content = fn() -> View
       if session.dockMenu != "" then
         Desktop.lastDockMenu = session.dockMenu
+      end
+      if Desktop.lastDockMenu == DeskFiles.menuName then
+        return DeskMenu(session)
       end
       return DockMenu(session, Desktop.lastDockMenu)
     end
@@ -1329,7 +1435,7 @@ export class Desktop extends View
     -- screen came back over the screen and faded.
     -- Built as the screen wakes, not while it is dark.
     if session.tabletDevice() then
-      if session.locked and not session.screenOff then
+      if (session.locked or session.lockAway > 0.0) and not session.screenOff then
         return Legible(strength: 1.0, child: TabletLock(session, key: "tabletLock"))
       end
       return Spacer()
@@ -1337,7 +1443,17 @@ export class Desktop extends View
     local content = fn() -> View
       return Legible(strength: 1.0, child: LockScreen(session))
     end
-    return Transition(shown, content, Durations.slow, 1.0, blur: Palette.lockBlur)
+    local locking = fn(made: fn() -> View) -> View
+      return Transition(shown, made, Durations.slow, 1.0, blur: Palette.lockBlur)
+    end
+    if Screens.several() then
+      return DisplayRegions.locks(session, locking(content), fn(other: View) -> View
+        return locking(fn() -> View
+          return Legible(strength: 1.0, child: other)
+        end)
+      end)
+    end
+    return locking(content)
   end
 
   -- Whether the Dock is drawn over an app zooming open from the home
@@ -1391,23 +1507,77 @@ export class Desktop extends View
     end
   end
 
-  -- The workspace a number key picks, or 0 for any other key.
+  -- The place in the row a number key picks, or 0 for any other key.
   static fn workspaceKey(key: string) -> integer
-    for number = 1, Session.count do
-      if key == tostring(number) then
-        return number
+    for place = 1, 9 do
+      if key == tostring(place) then
+        return place
       end
     end
     return 0
   end
 
+  -- The desktop at `place` as a key asks for it: tiled, it is made if it is
+  -- not there, and those before it, as there is one for every number then;
+  -- where windows float, only what has been made.
+  static fn spaceAsked(session: Session, place: integer) -> Workspace?
+    while not session.floats() and not session.tablet() and #session.spaces.desktops(session.activeDisplay) < place do
+      if session.addSpace() == nil then
+        return nil
+      end
+    end
+    return session.spaces.desktops(session.activeDisplay)[place]
+  end
+
   -- The workspace on screen's windows: the tiled ones laid out as its
   -- tree says, and the floating ones over them. Both layers are always
   -- there, so a window floating or settling back never rebuilds the rest.
-  static fn windows(session: Session) -> View
+  static fn windows(session: Session, display: string? = nil) -> View
     return SpaceSlide(session, fn(number: integer) -> View
       return Desktop.space(session, number)
-    end, key: "spaces")
+    end, display: display, key: "spaces")
+  end
+
+  -- `display`'s windows, over several of them.
+  static fn windowsOn(session: Session, display: string) -> View
+    return WindowRoom(display, Desktop.windows(session, display)).padding(Desktop.edgeGap(session))
+  end
+
+  -- The Dock in its strip along the foot, the strip empty while it slides
+  -- up into it (`DockSlide`).
+  static fn strip(session: Session) -> View
+    local kept = Memo(stamp: Dock.stamp(session), child: Dock(session), key: "dock")
+    return Motion(child: kept, opacity: fn() -> float
+      if Dock.sliding() then
+        return 0.0
+      end
+      return 1.0
+    end).frame(height: Dock.height)
+  end
+
+  -- That, where the Dock has a strip.
+  static fn dockStrip(session: Session) -> View?
+    if session.dock and not Dock.autohide and Dock.shown(session) then
+      return Desktop.strip(session)
+    end
+    return nil
+  end
+
+  -- `view` over the active display, as the layer called `name`: over the
+  -- whole screen, with one.
+  static fn over(view: View, name: string) -> View
+    if Screens.several() then
+      return DisplayRegions.over(Screens.active, view, name)
+    end
+    return Desktop.cover(view, name)
+  end
+
+  -- And over the display the Dock is on.
+  static fn byDock(view: View, name: string) -> View
+    if Screens.several() then
+      return DisplayRegions.over(Screens.dockOn(), view, name)
+    end
+    return Desktop.cover(view, name)
   end
 
   -- Workspace `number`'s windows, as `windows` has them.
@@ -1475,7 +1645,11 @@ export class Desktop extends View
   -- The tiled windows, or nothing. Only the view that is used is made: in
   -- a builder's block, a view made and left over would join it as a child.
   static fn tiled(session: Session, number: integer) -> View
-    local root = session.workspaces[number].root
+    local space = session.workspaceOf(number)
+    if space == nil then
+      return Spacer()
+    end
+    local root = space!.root
     if root == nil then
       return Spacer()
     end

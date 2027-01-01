@@ -1,0 +1,29 @@
+import shine
+from uikit import *
+from wm import KeptFile, Session, SessionEnd
+
+-- A disk with no room left: nothing is lost that was kept, and the session
+-- still ends as it was asked to. `/dev/full` is such a disk.
+
+describe "A full disk" do
+  test "leaves the file of before whole" do
+    local path = Os.tmpname()
+    expect(KeptFile.write(path, "before")).toBeTrue()
+    expect(KeptFile.put("/dev/full", path, String.rep("x", 100000))).toBeFalse()
+    local file = Io.open(path, IoMode.Read)!
+    expect(file.read("a")).toBe("before")
+    file.close()
+    Os.remove(path)
+  end
+
+  test "does not hold up Shut Down" do
+    local session = Session()
+    local was = Session.keepWindows
+    Session.keepWindows = fn()
+      throw Error("No space left on device")
+    end
+    session.leave(SessionEnd.powerOff)
+    Session.keepWindows = was
+    expect(session.exitCode).toBe(SessionEnd.powerOff)
+  end
+end

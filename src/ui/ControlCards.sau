@@ -24,6 +24,7 @@ import shine
 from uikit import *
 from wm import Session, System
 from Palette import Palette
+from RecordingCard import RecordingCard
 
 -- A rectangle in Control Centre's grid: from its top left corner.
 export class CardBox
@@ -182,6 +183,7 @@ export class ControlCards
           extra = 11.0 + (outputs as float) * 46.0
         end
         return 36.0 + 240.0 + 46.0 + 1.0 + 36.0 + 4.0 * 10.0 + 36.0 + 20.0 + extra
+      case "record" then return RecordingCard.height()
       case _ then return 440.0
     end
   end
@@ -199,6 +201,7 @@ export class ControlCards
     match name
       case "brightness" then return CardBox(tall + gap, 0.0, unit, tall)
       case "sound" then return CardBox(tall + gap * 2.0 + unit, 0.0, unit, tall)
+      case "record" then return CardBox(0.0, tall + unit + gap * 2.0, unit, unit)
       case _ then return CardBox(0.0, 0.0, tall, tall)
     end
   end

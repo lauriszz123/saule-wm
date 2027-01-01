@@ -10,15 +10,16 @@
 -- room for windows at all.
 
 import shine
-from uikit import Activity, Color, Date, Display, Element, MotionPrefs, Repaint
+from uikit import Activity, Color, Date, Display, Element, Locale, MotionPrefs, Repaint
 from "wmapi" import PackageUpdate, AppJob, InstalledApp, BarMenu, BarMenuItem, FoundFile, SearchAgent, WmAppEvents, BluetoothDevice, MachineInfo, Presets, SoundOutput, StorageReport, SystemInfo, SystemLook, Fonts, WifiNetwork, WmOptions, WmService, WmSettings
-from wm import Alerts, AppInfo, Client, Hardware, Keymap, Launcher, Layouts, Machine, Media, Pointer, Power, Program, Rotation, Session, Split, System, Zones
+from wm import Alerts, AppInfo, Client, Hardware, KeptFile, Keymap, Launcher, Layouts, Machine, Media, Pointer, Power, Program, Rotation, Screens, Session, Split, System, Zones
 from ui import Clock, Dock, DockLens, LookFade, Palette
 from log import Logger
 from GraphicsCard import GraphicsCard
 from GraphicsDriver import GraphicsDriver
 from HostInfo import HostInfo
 from Preferences import Preferences
+from ScreenRows import ScreenRows
 from Storage import Storage
 
 export class SettingsService implements WmSettings
@@ -76,6 +77,7 @@ export class SettingsService implements WmSettings
         session.dockChanged = false
         Preferences.saveSoon(service.current())
       end
+      SettingsService.tellButtons()
       Preferences.frame()
       Storage.collect()
       -- The graphics chips named once, before Settings first asks (its
@@ -171,10 +173,17 @@ export class SettingsService implements WmSettings
     options.tapToClick = Pointer.tapToClick
     options.tapAndDrag = Pointer.tapAndDrag
     options.trackpadInertia = Pointer.inertia
+    options.trackpadDesktops = Pointer.padDesktops
+    options.trackpadMission = Pointer.padMission
     options.controllerTouchpad = Pointer.controllerPad
     options.controllerTouchpadSpeed = Pointer.controllerPadSpeed
     options.dimAfter = self.session.dimAfter
     options.lockAfter = self.session.lockAfter
+    options.screenOffBattery = self.session.rest.offBattery
+    options.screenOffPower = self.session.rest.offCharger
+    options.sleepBattery = self.session.rest.sleepBattery
+    options.sleepPower = self.session.rest.sleepCharger
+    options.passwordAfter = self.session.rest.passwordAfter
     options.dimTo = self.session.dimTo
     options.dimBlur = self.session.dimBlur
     options.pointerAcceleration = Pointer.acceleration
@@ -341,7 +350,7 @@ export class SettingsService implements WmSettings
     end
     SystemLook.useMotion(options.reduceMotion, pace)
     SystemLook.useTextSize(SystemLook.textScaleOf(options.textSize))
-    SettingsService.tellLook(Palette.theme, Palette.dark, Palette.cornersChosen, accent.r, accent.g, accent.b)
+    SettingsService.tellPalette()
     Keymap.configure(options.modKey, options.shortcuts)
     Pointer.configure(
       options.pointerSpeed,
@@ -360,10 +369,17 @@ export class SettingsService implements WmSettings
       options.tapAndDrag,
       options.trackpadInertia
     )
+    Pointer.padDesktops = options.trackpadDesktops
+    Pointer.padMission = options.trackpadMission
     Pointer.configureController(options.controllerTouchpad, options.controllerTouchpadSpeed)
     Layouts.configure(options.keyboardLayouts)
     self.session.dimAfter = Math.max(options.dimAfter, 0)
     self.session.lockAfter = Math.max(options.lockAfter, 0)
+    self.session.rest.offBattery = Math.max(options.screenOffBattery, 0)
+    self.session.rest.offCharger = Math.max(options.screenOffPower, 0)
+    self.session.rest.sleepBattery = Math.max(options.sleepBattery, 0)
+    self.session.rest.sleepCharger = Math.max(options.sleepPower, 0)
+    self.session.rest.passwordAfter = Math.max(options.passwordAfter, -1)
     self.session.dimTo = Math.clamp(options.dimTo, 5, 100)
     self.session.dimBlur = options.dimBlur
     Power.configure(options.dimOnBattery, options.powerSaving, options.lidAction, options.powerButton)
@@ -461,6 +477,35 @@ export class SettingsService implements WmSettings
   -- last, so an unchanged look is not written again.
   static local toldLook: string = ""
 
+  -- Which end of a Linux app's own bar its window buttons are to be at,
+  -- where the window manager's go over them: where a title bar's are; or
+  -- at neither, where the app has a whole title bar over it (the themes
+  -- with one over every window) or no window has buttons (a tablet).
+  static fn buttonsAt(theme: string) -> string
+    if System.touchForm() or (theme != "modern" and theme != "aqua") then
+      return "none"
+    end
+    if Locale.rightToLeft() then
+      return "right"
+    end
+    return "left"
+  end
+
+  -- What of the look is told again as it changes by itself: a computer
+  -- turned tablet, and another language.
+  static local toldButtons: string = ""
+
+  static fn tellButtons() -> nil
+    if SettingsService.toldLook != "" and SettingsService.buttonsAt(Palette.theme) != SettingsService.toldButtons then
+      SettingsService.tellPalette()
+    end
+  end
+
+  static fn tellPalette() -> nil
+    local accent = Presets.accent(Palette.accentName).colours[1]
+    SettingsService.tellLook(Palette.theme, Palette.dark, Palette.cornersChosen, accent.r, accent.g, accent.b)
+  end
+
   static fn tellLook(theme: string, dark: boolean, corners: float, r: float, g: float, b: float) -> nil
     local mode = "light"
     if dark then
@@ -493,22 +538,19 @@ export class SettingsService implements WmSettings
     if SystemLook.font != "" then
       text = text .. "font " .. SystemLook.font .. "\n"
     end
+    text = text .. "buttons " .. SettingsService.buttonsAt(theme) .. "\n"
     if text == SettingsService.toldLook then
       return
     end
     SettingsService.toldLook = text
+    SettingsService.toldButtons = SettingsService.buttonsAt(theme)
     -- Where every account can read it: on Saule Linux the window manager
     -- runs as an account of its own, and its apps as the person's, whose
     -- home this one cannot be read from.
     local path = (Os.getenv("TMPDIR") ?? "/tmp") .. "/saule-look"
-    local file = Io.open(path .. ".part", IoMode.Write)
-    if file == nil then
-      return
+    if KeptFile.write(path, text) then
+      Os.setenv("SAULE_LOOK", path)
     end
-    file!.write(text)
-    file!.close()
-    Os.rename(path .. ".part", path)
-    Os.setenv("SAULE_LOOK", path)
   end
 
   fn keys() -> table<string, string>
@@ -536,8 +578,9 @@ export class SettingsService implements WmSettings
     -- What those files didn't say, from the system it runs on.
     HostInfo.fill(info)
     -- The screen's own pixels: its resolution, whatever size things are
-    -- drawn at on it.
-    local w, h = Window.getSize()
+    -- drawn at on it. Of several displays the active one: a Linux app about
+    -- to open fills that one.
+    local w, h = Screens.size()
     info.screenWidth = w
     info.screenHeight = h
     info.screenScale = Display.scale()
@@ -594,6 +637,7 @@ export class SettingsService implements WmSettings
 
     info.name = Machine.name()
     info.timeZone = Machine.zone()
+    info.region = Machine.region()
     info.kept = Machine.kept()
     info.person = System.person
     -- Whose machine it is: on Saule Linux not this process's own account,
@@ -617,6 +661,8 @@ export class SettingsService implements WmSettings
       Table.insert(outputs, output)
     end
     info.outputs = outputs
+    info.displays = ScreenRows.all()
+    info.displaysMirrored = Screens.mirrored
 
     info.bluetooth = System.bluetooth
     info.bluetoothScanning = System.bluetoothScanning
@@ -766,6 +812,14 @@ export class SettingsService implements WmSettings
     end
   end
 
+  fn setRegion(code: string)
+    if String.len(code) != 2 then
+      return
+    end
+    System.ask("region " .. code)
+    SettingsService.log.info("region asked for", {region: code})
+  end
+
   fn setPerson(name: string)
     System.setPerson(name)
   end
@@ -781,6 +835,21 @@ export class SettingsService implements WmSettings
 
   fn setInputMuted(muted: boolean)
     System.setInputMuted(muted)
+  end
+
+  -- The computer's own is as large as Settings has it with one display.
+  fn setDisplay(id: string, width: integer, height: integer, rate: float, scale: float)
+    if id == Screens.own() then
+      self.session.setScale(scale)
+      Preferences.saveSoon(self.current())
+      ScreenRows.set(id, width, height, rate, 0.0)
+    else
+      ScreenRows.set(id, width, height, rate, scale)
+    end
+  end
+
+  fn arrangeDisplays(main: string, places: table<string>, mirrored: boolean)
+    ScreenRows.arrange(main, places, mirrored)
   end
 
   fn setOutput(id: string)
@@ -911,6 +980,18 @@ export class SettingsService implements WmSettings
     Clipboard.set(text)
   end
 
+  fn copiedSecret(text: string)
+    self.session.copies.secret(text)
+  end
+
+  fn copied(kind: string, path: string, words: string, app: string)
+    self.session.copies.copied(kind, path, words, app, Machine.now())
+  end
+
+  fn copyChosen() -> string
+    return self.session.copies.chosenPicture()
+  end
+
   fn rotate(turns: integer) -> boolean
     local done = Rotation.ask(turns)
     self.session.refresh()
@@ -951,8 +1032,51 @@ export class SettingsService implements WmSettings
     end
   end
 
+  -- The screen kept on, by an app that does not say which: `keepAwake`
+  -- does.
   fn stayAwake(seconds: integer)
-    self.session.awakeUntil = Os.clock() + (Math.clamp(seconds, 0, 3600) as float)
+    self.session.rest.awake.keep("an app", "display", seconds)
+  end
+
+  fn keepAwake(who: string, what: string, seconds: integer)
+    self.session.rest.awake.keep(String.sub(String.trim(who), 1, 80), what, seconds)
+  end
+
+  fn windowPlace(id: integer) -> table<integer>
+    local client = self.session.find(id)
+    if client == nil or client!.viewW <= 0.0 then
+      return {}
+    end
+    local s = Display.scale()
+    local pixels = fn(points: float) -> integer
+      return Math.floor(points * s + 0.5)
+    end
+    -- All of the screen but the bar along its top, where one is there.
+    local top = Palette.barHeight
+    if client!.fullscreen or (Palette.menuBarAutohide and not self.session.tablet()) then
+      top = 0.0
+    end
+    -- That screen being the display it is on.
+    local box = Screens.box(self.session.workspaceWith(client!).display)
+    return {
+      pixels(client!.viewX), pixels(client!.viewY), pixels(box.x), pixels(box.y + top),
+      pixels(box.x + box.width), pixels(box.y + box.height),
+    }
+  end
+
+  -- Whether window `id` is the calling process's: nobody brings another
+  -- app's forward.
+  static local fn callersOwn(id: integer) -> boolean
+    local pid = Looper.callerPid()
+    return pid == nil or Compositor.pid(id) == pid
+  end
+
+  fn activateWindow(id: integer)
+    local client = self.session.find(id)
+    if client != nil and SettingsService.callersOwn(id) then
+      self.session.reveal(client!)
+      self.session.note("activated")
+    end
   end
 
   -- Whether Linux apps are on (`WmOptions.linuxApps`).
@@ -1030,17 +1154,24 @@ export class SettingsService implements WmSettings
     end
   end
 
+  fn setOpen(arguments: table<string>, keeps: boolean)
+    local pid, app = self.caller()
+    if pid != 0 then
+      self.session.showing.say(pid, arguments, keeps)
+    end
+  end
+
   fn takeDrops()
     local pid, app = self.caller()
     if pid != 0 then
-      self.session.dropsIn[pid] = true
+      self.session.drag.takers[pid] = "all"
     end
   end
 
   -- At most a few hundred files, each path cut to a sensible length.
   fn startDrag(paths: table<string>, label: string)
     local pid, app = self.caller()
-    if pid == 0 or #paths == 0 then
+    if pid == 0 or #paths == 0 or self.session.locked then
       return
     end
     local kept: table<string> = {}
@@ -1050,9 +1181,63 @@ export class SettingsService implements WmSettings
       end
     end
     -- Carried until the press that began it ends (`DragLayer`).
-    self.session.carried = kept
-    self.session.carriedLabel = String.sub(label, 1, 120)
-    self.session.carriedFrom = pid
+    self.session.drag.start(pid, kept, String.sub(label, 1, 120))
+  end
+
+  fn contextMenu(menu: BarMenu, x: float, y: float)
+    local pid, app = self.caller()
+    if pid != 0 and not self.session.locked then
+      self.session.desk.asked(self.session, pid, SettingsService.sensible(menu), x, y)
+    end
+  end
+
+  fn quickLook(path: string, place: table<float>)
+    local pid, app = self.caller()
+    if pid != 0 and String.len(path) <= 4096 then
+      self.session.look.show(self.session, pid, path, place)
+    end
+  end
+
+  fn lookSays(what: string, width: float, height: float)
+    local pid, app = self.caller()
+    if pid != 0 then
+      self.session.look.says(self.session, pid, what, width, height)
+    end
+  end
+
+  fn followDrags()
+    local pid, app = self.caller()
+    if pid != 0 then
+      self.session.drag.takers[pid] = "asks"
+    end
+  end
+
+  fn holdFiles(paths: table<string>)
+    local pid, app = self.caller()
+    if pid != 0 then
+      self.session.openFiles.hold(pid, paths)
+    end
+  end
+
+  fn filesMoved(moves: table<string>)
+    local session = self.session
+    session.openFiles.moved(moves, fn(pid: integer, say: fn(WmAppEvents) -> nil)
+      session.tell(pid, say)
+    end)
+  end
+
+  fn dragSays(how: string, marked: boolean)
+    local pid, app = self.caller()
+    if pid != 0 then
+      self.session.drag.says(pid, how, marked)
+    end
+  end
+
+  fn dragDone(how: string)
+    local pid, app = self.caller()
+    if pid != 0 then
+      self.session.drag.done(pid, how)
+    end
   end
 
   -- Menus from another process, kept to a sensible size: a dozen menus,
@@ -1114,22 +1299,34 @@ export class SettingsService implements WmSettings
     local kept: table<BarMenu> = {}
     for menu in menus do
       if #kept < 12 and String.trim(menu.title) != "" then
-        local items: table<BarMenuItem> = {}
-        for item in menu.items do
-          if #items < 40 then
-            Table.insert(items, BarMenuItem.of(
-              String.sub(item.id, 1, 80),
-              String.sub(item.title, 1, 60),
-              String.sub(item.keys, 1, 40),
-              item.enabled,
-              item.checked
-            ))
-          end
-        end
-        Table.insert(kept, BarMenu.of(String.sub(String.trim(menu.title), 1, 24), items))
+        Table.insert(kept, SettingsService.sensible(menu))
       end
     end
     self.session.setMenus(pid, kept)
+  end
+
+  static local fn sensible(menu: BarMenu) -> BarMenu
+    local items: table<BarMenuItem> = {}
+    for item in menu.items do
+      if #items < 40 then
+        local kept = BarMenuItem.of(
+          String.sub(item.id, 1, 80),
+          String.sub(item.title, 1, 60),
+          String.sub(item.keys, 1, 40),
+          item.enabled,
+          item.checked
+        )
+        kept.within = String.sub(item.within, 1, 60)
+        Table.insert(items, kept)
+      end
+    end
+    return BarMenu.of(String.sub(String.trim(menu.title), 1, 24), items)
+  end
+
+  fn statusMenu(id: integer, menu: BarMenu)
+    if SettingsService.callersOwn(id) then
+      self.session.openStatusMenu(id, SettingsService.sensible(menu))
+    end
   end
 
   fn ask(title: string, body: string, actions: table<string>, reply: string) -> integer
@@ -1138,14 +1335,35 @@ export class SettingsService implements WmSettings
     if heading == "" or pid == 0 then
       return 0
     end
+    return self.session.ask(heading, String.sub(String.trim(body), 1, 160), app, pid, SettingsService.words(actions, 2), String.sub(String.trim(reply), 1, 20))
+  end
+
+  -- An app's name has 60 characters at most, as a notification's title.
+  fn noticeOf(app: string, title: string, body: string, actions: table<string>, replaces: integer) -> integer
+    local parts = String.split(app, "\t")
+    local name = String.sub(String.trim(parts[2] ?? parts[1] ?? ""), 1, 60)
+    local heading = String.sub(String.trim(title), 1, 60)
+    if heading == "" then
+      heading = name
+    end
+    local pid = Looper.callerPid() ?? 0
+    return self.session.noticeOf(name, heading, String.sub(String.trim(body), 1, 160), SettingsService.words(actions, 3), replaces, pid)
+  end
+
+  fn closeNotice(id: integer)
+    self.session.closeNotice(id)
+  end
+
+  -- The words of a notification's buttons, `most` of them.
+  static local fn words(actions: table<string>, most: integer) -> table<string>
     local words: table<string> = {}
     for action in actions do
       local word = String.sub(String.trim(action), 1, 20)
-      if #words < 2 and word != "" and word != "reply" then
+      if #words < most and word != "" and word != "reply" then
         Table.insert(words, word)
       end
     end
-    return self.session.ask(heading, String.sub(String.trim(body), 1, 160), app, pid, words, String.sub(String.trim(reply), 1, 20))
+    return words
   end
 
   -- One app asking for another: a file browser for the editor, with the

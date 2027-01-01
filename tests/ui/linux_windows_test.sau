@@ -1,0 +1,237 @@
+import shine
+from uikit import *
+from "wmapi" import BarMenu, BarMenuItem
+from wm import Client, Search, Session, Program
+from support.Computer import Computer
+from ui.AppIcon import AppIcon
+from ui.Chrome import Chrome
+
+-- Linux apps' windows on the desktop: a dialog with the window it is of,
+-- each app told apart though the Wayland bridge has all their windows, and
+-- their items in the bar.
+
+describe "A dialog of a Linux app's window" do
+  local session: Session? = nil
+  local parent: Client? = nil
+  local dialog: Client? = nil
+  local other: Client? = nil
+
+  before do
+    session = Computer.fresh()
+    parent = Computer.window(1, "Letter", 100.0, 60.0, 700.0, 500.0)
+    other = Computer.window(2, "Other", 500.0, 200.0, 600.0, 400.0)
+    dialog = Client(3, "Save", session!.current, 300.0, 200.0, false)
+    dialog!.dialogOf = 1
+    dialog!.modal = true
+    Table.insert(session!.clients, dialog!)
+    session!.workspace().add(dialog!, session!.split)
+    session!.focus(dialog!)
+    session!.note("opened")
+    Computer.wait(1.0)
+  end
+
+  after do
+    Computer.done()
+  end
+
+  test "opens in the middle of it" do
+    local d = dialog!
+    local p = parent!
+    expect(d.x + d.width / 2.0).toBe(p.x + p.width / 2.0)
+    expect(d.y + (d.height + Chrome.bar(d)) / 2.0).toBe(p.y + (p.height + Chrome.bar(p)) / 2.0)
+  end
+
+  test "is over it, whichever comes to the front" do
+    local ids = fn() -> table<integer>
+      local out: table<integer> = {}
+      for client in session!.workspace().floating do
+        Table.insert(out, client.id)
+      end
+      return out
+    end
+    expect(ids()).toEqual({2, 1, 3})
+    session!.focus(other!)
+    expect(ids()).toEqual({1, 3, 2})
+    session!.focus(parent!)
+    expect(ids()).toEqual({2, 1, 3})
+  end
+
+  test "has the keyboard where its window is clicked, waiting for it" do
+    session!.focus(parent!)
+    expect(session!.focused!.id).toBe(3)
+    dialog!.modal = false
+    session!.focus(parent!)
+    expect(session!.focused!.id).toBe(1)
+  end
+
+  test "goes into the Dock with it, and comes back with it" do
+    session!.minimise(parent!)
+    Computer.wait(1.5)
+    expect(parent!.minimised).toBeTrue()
+    expect(dialog!.minimised).toBeTrue()
+    expect(other!.minimised).toBeFalse()
+    session!.reveal(parent!)
+    Computer.wait(1.5)
+    expect(parent!.minimised).toBeFalse()
+    expect(dialog!.minimised).toBeFalse()
+    expect(session!.focused!.id).toBe(3)
+  end
+
+  test "goes to another workspace with it, and is one with it in the switcher" do
+    Computer.desktops(2)
+    session!.sendTo(2)
+    Computer.wait(1.5)
+    expect({parent!.workspace, dialog!.workspace, other!.workspace}).toEqual({2, 2, 1})
+    local ids: table<integer> = {}
+    for client in session!.byUse() do
+      Table.insert(ids, client.id)
+    end
+    expect(Table.contains(ids, 3)).toBeFalse()
+    expect(#ids).toBe(2)
+  end
+
+  test "said of a window that is not there, it is a window as any" do
+    dialog!.dialogOf = 99
+    session!.focus(parent!)
+    expect(session!.focused!.id).toBe(1)
+    expect(#session!.byUse()).toBe(3)
+  end
+end
+
+describe "Linux apps" do
+  after do
+    Computer.done()
+  end
+
+  test "are told apart though they are all of the bridge's process" do
+    local session = Computer.fresh()
+    local one = Computer.window(1, "Manual.pdf")
+    local two = Computer.window(2, "qBittorrent v5")
+    local three = Computer.window(3, "Another.pdf")
+    for client in {one, two, three} do
+      client.pid = 500
+    end
+    -- Not said yet: of one process, one app.
+    expect(session.sameApp(one, two)).toBeTrue()
+    one.said = "org.kde.okular\tOkular"
+    two.said = "org.qbittorrent.qBittorrent\tqBittorrent"
+    three.said = "org.kde.okular\tOkular"
+    expect(session.sameApp(one, two)).toBeFalse()
+    expect(session.sameApp(one, three)).toBeTrue()
+    expect(session.appName(two)).toBe("qBittorrent")
+  end
+
+  test "called as an app here is, one is an app apart from it" do
+    Fake.clock(1765700000)
+    local list = Os.tmpname()
+    local folder = Os.tmpname()
+    local kept = Search.linuxList
+    local apps = Os.getenv("SAULE_APPS") ?? ""
+    Os.remove(folder)
+    Os.mkdir(folder, true)
+    Io.open(folder .. "/files", IoMode.Write)!.close()
+    local f = Io.open(list, IoMode.Write)!
+    f.write("org.gnome.Nautilus\tFiles\t/tmp/nautilus.png\nokular\tOkular\t/tmp/okular.png\n")
+    f.close()
+    Os.setenv("SAULE_APPS", folder)
+    Search.linuxList = list
+    Fake.advance(6)
+    expect(AppIcon.shippedIcon("Files") == nil).toBeTrue()
+    expect(AppIcon.shippedIcon("Okular")).toBe("/tmp/okular.png")
+    expect(AppIcon.shippedIcon("Files (Linux)")).toBe("/tmp/nautilus.png")
+    local session = Computer.fresh()
+    local nautilus = Computer.window(1, "Home")
+    nautilus.said = "org.gnome.Nautilus\tFiles"
+    expect(session.appName(nautilus)).toBe("Files (Linux)")
+    -- The Dock's Files does not bring it forward for its own.
+    expect(#session.windowsOf("Files")).toBe(0)
+    expect(#session.windowsOf("Files (Linux)")).toBe(1)
+    Program.own = {}
+    Search.linuxList = kept
+    Os.setenv("SAULE_APPS", apps)
+    Os.remove(folder .. "/files")
+    Os.remove(folder)
+    Os.remove(list)
+  end
+end
+
+describe "An app's item in the bar" do
+  after do
+    Computer.done()
+  end
+
+  test "is there by its name, opens the menu its app gives, and goes with it" do
+    local session = Computer.fresh()
+    session.popups.take(WindowEventKind.Opened, 40, "\tstatus\tsync\tSync")
+    Computer.wait(0.2)
+    local t = Computer.t!
+    expect(t.has("Sync")).toBeTrue()
+    session.openStatusMenu(40, BarMenu.of("", {
+      BarMenuItem.of("7", "Pause Syncing"),
+      BarMenuItem.separator(),
+      BarMenuItem.of("9", "Quit"),
+    }))
+    Computer.wait(0.5)
+    expect(t.has("Pause Syncing")).toBeTrue()
+    session.chooseStatus("7")
+    Computer.wait(0.5)
+    expect(t.has("Pause Syncing")).toBeFalse()
+    expect(session.statusMenuOf).toBe(0)
+    session.popups.take(WindowEventKind.Closed, 40, "")
+    Computer.wait(0.2)
+    expect(t.has("Sync")).toBeFalse()
+  end
+
+  test "gives no menu where its app opened one for an item that is gone" do
+    local session = Computer.fresh()
+    session.openStatusMenu(41, BarMenu.of("", {BarMenuItem.of("1", "Show")}))
+    expect(session.appMenuOpen).toBeFalse()
+  end
+end
+
+describe "A Linux app's notification" do
+  after do
+    Computer.done()
+  end
+
+  test "changes its words in place, and goes as its app takes it back" do
+    local session = Computer.fresh()
+    local first = session.noticeOf("Chat", "Ada", "Hello", {"Open"}, 0, 7)
+    expect(first > 0).toBeTrue()
+    expect(session.noticeOf("Chat", "Ada", "Hello again", {}, first, 7)).toBe(first)
+    expect(#session.notices).toBe(1)
+    expect(#session.history).toBe(1)
+    expect(session.notices[1]!.body).toBe("Hello again")
+    session.closeNotice(first)
+    expect(session.notices[1]!.leaving).toBeTrue()
+    expect(#session.history).toBe(0)
+  end
+
+  test "is awaited until it has gone, though it has no buttons" do
+    local session = Computer.fresh()
+    session.noticeOf("Chat", "Ada", "Hello", {}, 0, 7)
+    local notice = session.notices[1]!
+    expect(notice.awaited()).toBeTrue()
+    Computer.wait(Session.noticeTime + 1.0)
+    expect(notice.awaited()).toBeFalse()
+    expect(#session.history).toBe(1)
+  end
+
+  test "in place of one that has gone is a new one, that one kept no more" do
+    local session = Computer.fresh()
+    local first = session.noticeOf("Chat", "Ada", "Hello", {}, 0, 7)
+    Computer.wait(Session.noticeTime + 1.0)
+    local second = session.noticeOf("Chat", "Ada", "Are you there?", {}, first, 7)
+    expect(second != first).toBeTrue()
+    expect(#session.history).toBe(1)
+  end
+
+  test "held back by Do Not Disturb is still kept, under a number" do
+    local session = Computer.fresh()
+    Session.doNotDisturb = true
+    expect(session.noticeOf("Chat", "Ada", "Hello", {"Open"}, 0, 7) > 0).toBeTrue()
+    Session.doNotDisturb = false
+    expect(#session.notices).toBe(0)
+    expect(session.history[1]!.awaited()).toBeFalse()
+  end
+end

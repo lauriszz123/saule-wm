@@ -19,7 +19,7 @@
 
 import shine
 from uikit import *
-from wm import NearDevice, Notice, Power, Rotation, Session, System
+from wm import NearDevice, Notice, Power, Rotation, ScreenRecording, Screens, Session, System
 from Clock import Clock
 from Palette import Palette
 from StatusGlyph import StatusGlyph
@@ -29,6 +29,7 @@ from StatusPanel import StatusPanel
 from Pull import Pull
 from AppIcon import AppIcon
 from HeldModule import HeldModule
+from RecordingCard import RecordingCard
 from StatusBar import StatusBar
 from ControlCards import ControlCards
 from SwipeAway import SwipeAway
@@ -490,13 +491,23 @@ export class TabletPanel extends View
   -- each open out into a card of their own (`ControlCards`).
   static unit: float = 66.0
   static gap: float = 14.0
+
+  -- Between two of its tiles: closer on the narrowest phones, where four
+  -- in a row would reach the screen's edge.
+  static fn between() -> float
+    local w, h = Screens.size()
+    if (w as float) / Display.scale() < 340.0 then
+      return 8.0
+    end
+    return TabletPanel.gap
+  end
   static corner: float = 20.0
   static apps: table<string> = {"Calculator", "Clock", "Camera", "Settings"}
 
 
   static fn control(session: Session, picked: Binding) -> View
     local unit = TabletPanel.unit
-    local gap = TabletPanel.gap
+    local gap = TabletPanel.between()
     local tall = unit * 2.0 + gap
     local column: table<View> = {}
 
@@ -582,6 +593,16 @@ export class TabletPanel extends View
       have[String.lower(program.name)] = true
     end
     local third: table<View> = {}
+    if ScreenRecording.available() then
+      Table.insert(third, TabletPanel.square(RecordingCard.sign(session), fn()
+        if session.recording or session.recordsIn() > 0 then
+          session.stopRecording()
+        else
+          session.film.asked()
+          TabletPanel.openCard(session, "record")
+        end
+      end))
+    end
     for name in TabletPanel.apps do
       local there: boolean? = have[String.lower(name)]
       if there != nil and #third < 4 then
@@ -712,6 +733,10 @@ export class TabletPanel extends View
       case "wifi" then face = TabletPanel.wifiCard(session, picked)
       case "bluetooth" then face = TabletPanel.bluetoothCard(session)
       case "brightness" then face = TabletPanel.brightnessCard(session)
+      case "record" then
+        face = RecordingCard.card(session, fn(label: string, on: boolean, changed: fn(boolean) -> nil) -> View
+          return TabletPanel.switchRow(label, on, changed)
+        end)
       case _ then nil
     end
     return face.padding(18.0)
@@ -1123,7 +1148,7 @@ export class TabletPanel extends View
   ) -> View
     local high = tall
     if high <= 0.0 then
-      high = TabletPanel.unit * 2.0 + TabletPanel.gap
+      high = TabletPanel.unit * 2.0 + TabletPanel.between()
     end
     return LevelModule(kind, glyphLevel, percent, there, changed, high, held)
   end

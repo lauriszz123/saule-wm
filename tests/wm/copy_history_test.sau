@@ -1,0 +1,174 @@
+import shine
+from uikit import *
+from wm import AppKeys, Copied, CopyHistory
+
+-- What the clipboard history keeps, and what it leaves out.
+
+describe "The clipboard history" do
+  local on = ""
+  local read = CopyHistory.read
+  local write = CopyHistory.write
+  local kept = fn(history: CopyHistory) -> string
+    local out: table<string> = {}
+    for item in history.items do
+      Table.insert(out, item.kind .. ":" .. item.title())
+    end
+    return String.join(" | ", out)
+  end
+  local fresh = fn() -> CopyHistory
+    local history = CopyHistory()
+    history.take("there before", "", 0)
+    return history
+  end
+
+  before do
+    on = ""
+    CopyHistory.read = fn() -> string
+      return on
+    end
+    CopyHistory.write = fn(text: string)
+      on = text
+    end
+  end
+
+  after do
+    CopyHistory.read = read
+    CopyHistory.write = write
+  end
+
+  test "has the newest first, each thing once, and not what was there before" do
+    local history = fresh()
+    history.take("one", "Editor", 1)
+    history.take("two", "Editor", 2)
+    history.take("one", "Files", 3)
+    expect(kept(history)).toBe("text:one | text:two")
+    expect(history.items[1].app).toBe("Files")
+    -- Emptied, or nothing but spaces: nothing copied.
+    history.take("", "", 4)
+    history.take("  \n", "", 5)
+    expect(#history.items).toBe(2)
+  end
+
+  test "looks a few times a second, and takes a copy made in between" do
+    Fake.clock(1765700000)
+    local history = CopyHistory()
+    on = "before"
+    history.take(history.look()!, "", 0)
+    on = "after"
+    expect(history.look()).toBeNil()
+    expect(history.look(true)).toBe("after")
+    Fake.advance(0.3)
+    expect(history.look()).toBe("after")
+    history.take("after", "", 0)
+    Fake.advance(0.3)
+    expect(history.look()).toBeNil()
+  end
+
+  test "keeps the last fifty, and less of very long texts" do
+    local history = fresh()
+    for i = 1, 60 do
+      history.take("copy ${i}", "", i)
+    end
+    expect(#history.items).toBe(50)
+    expect(history.items[50].words).toBe("copy 11")
+    local long = String.rep("a", 7 * 1024 * 1024)
+    history.take(long .. "1", "", 61)
+    history.take(long .. "2", "", 62)
+    history.take(long .. "3", "", 63)
+    expect(#history.items).toBe(2)
+    -- One larger than all the room is kept all the same, alone.
+    history.take(long .. long .. long, "", 64)
+    expect(#history.items).toBe(1)
+  end
+
+  test "leaves out what its app marked as a password, said before or after" do
+    local history = fresh()
+    history.secret("hunter2")
+    history.take("hunter2", "", 1)
+    expect(#history.items).toBe(0)
+    history.take("swordfish", "", 2)
+    history.secret("swordfish")
+    expect(#history.items).toBe(0)
+    -- The next thing copied is kept.
+    history.take("a word", "", 3)
+    expect(kept(history)).toBe("text:a word")
+  end
+
+  test "tells files from text, and has pictures the bridge says of" do
+    local history = fresh()
+    local folder = Os.tmpname()
+    Os.remove(folder)
+    Os.mkdir(folder .. "/Pictures", true)
+    history.take(folder .. "\n" .. folder .. "/Pictures", "Files", 1)
+    expect(history.items[1].kind).toBe("files")
+    expect(String.contains(history.items[1].title(), " and 1 more")).toBeTrue()
+    history.take(folder .. "/none", "Terminal", 2)
+    expect(history.items[1].kind).toBe("text")
+    history.copied("picture", "/tmp/one.png", "", "Chrome", 3)
+    history.copied("files", "", folder .. "/Pictures", "Nautilus", 4)
+    expect(kept(history)).toBe("files:Pictures | picture:Picture | text:" .. folder .. "/none | files:" .. history.items[4].title())
+    -- Nonsense is not taken.
+    history.copied("picture", "", "", "Chrome", 5)
+    history.copied("other", "/x", "y", "Chrome", 5)
+    expect(#history.items).toBe(4)
+    Os.remove(folder .. "/Pictures")
+    Os.remove(folder)
+  end
+
+  test "puts what is chosen on the clipboard, all of it, and at the top" do
+    local history = fresh()
+    local long = "first line\n" .. String.rep("word ", 5000)
+    history.take(long, "", 1)
+    history.take("short", "", 2)
+    expect(history.items[2].title()).toBe("first line")
+    history.choose(history.items[2], 3)
+    expect(on).toBe(long)
+    expect(kept(history)).toBe("text:first line | text:short")
+    -- It is not a copy made anew.
+    expect(history.look(true)).toBeNil()
+  end
+
+  test "says which picture was chosen, until something else is copied" do
+    local history = fresh()
+    history.copied("picture", "/tmp/one.png", "", "Chrome", 1)
+    expect(history.chosenPicture()).toBe("")
+    history.choose(history.items[1], 2)
+    expect(history.chosenPicture()).toBe("/tmp/one.png")
+    expect(on).toBe("")
+    history.take("words", "", 3)
+    expect(history.chosenPicture()).toBe("")
+  end
+
+  test "finds by any part of the words, one can be removed, and all of it cleared" do
+    local history = fresh()
+    history.take("The Bridge at three", "Editor", 1)
+    history.take("milk, bread", "Notes", 2)
+    expect(#history.matching("bridge")).toBe(1)
+    expect(#history.matching("")).toBe(2)
+    expect(#history.matching("tractor")).toBe(0)
+    history.remove(history.items[1].id)
+    expect(kept(history)).toBe("text:The Bridge at three")
+    history.clear()
+    expect(#history.items).toBe(0)
+  end
+
+  test "is pasted only into the window it was chosen for" do
+    local history = fresh()
+    history.pasteInto(7)
+    expect(history.dueIn(7)).toBeTrue()
+    expect(history.dueIn(7)).toBeFalse()
+    history.pasteInto(7)
+    expect(history.dueIn(8)).toBeFalse()
+    expect(history.dueIn(7)).toBeFalse()
+    local down = false
+    for stroke in AppKeys.withCommand("v") do
+      if stroke.key == "lgui" then
+        down = stroke.down
+      else
+        expect(stroke.key).toBe("v")
+        expect(down).toBeTrue()
+      end
+    end
+    expect(down).toBeFalse()
+  end
+end

@@ -1,0 +1,358 @@
+-- The graphics chip's video encoder, for the recording of the screen
+-- (`ScreenRecording`): whether this computer has one that works, and how
+-- it is told. The processor encodes where there is none.
+--
+-- What a chip and its driver say they can do is not to be relied on, so
+-- it is tried: a few frames of two colours are encoded at the size of the
+-- recording, read back, and looked at. That is done once, as the first
+-- recording is started, and what came of it is kept in a file (`path`)
+-- for that chip with those drivers. The file says so while it is being
+-- tried: a computer that did not live through it does not try again.
+--
+-- Spoken to through VA-API, by `ffmpeg`. Its drivers are packages
+-- (saule-linux's config/packages.list): iHD and i965 for Intel's chips,
+-- radeonsi and r600, out of Mesa, for AMD's. NVIDIA's own driver comes
+-- without its encoder's part, and the open one has none.
+
+from log import Logger
+
+-- A way to have a chip encode.
+export class ChipWay
+  node: string
+  driver: string
+  -- The colours are converted on the chip too, or by the processor, which
+  -- is half of its work.
+  converts: boolean
+  -- By the part of Intel's newer chips that takes less power, the only
+  -- one some of them have.
+  low: boolean
+
+  fn init(node: string, driver: string, converts: boolean, low: boolean)
+    self.node = node
+    self.driver = driver
+    self.converts = converts
+    self.low = low
+  end
+
+  fn said() -> string
+    return self.driver .. "," .. tostring(self.converts) .. "," .. tostring(self.low)
+  end
+
+  -- For `ffmpeg`, before its input: which chip.
+  fn device() -> table<string>
+    return {"-init_hw_device", "vaapi=chip:" .. self.node .. ",driver=" .. self.driver, "-filter_hw_device", "chip"}
+  end
+
+  -- And after it: the frames taken to the chip, and encoded.
+  fn encoding() -> table<string>
+    local filter = "scale=out_color_matrix=bt709:out_range=tv,format=nv12,hwupload"
+    if self.converts then
+      filter = "format=bgr0,hwupload,scale_vaapi=format=nv12:out_color_matrix=bt709:out_range=tv"
+    end
+    local list = {"-vf", filter, "-c:v", "h264_vaapi", "-rc_mode", "CQP", "-qp", "24", "-bf", "0", "-async_depth", "1", "-g", "120"}
+    if self.low then
+      Table.insert(list, "-low_power")
+      Table.insert(list, "1")
+    end
+    return list
+  end
+end
+
+export class ChipEncoder
+  static local log: Logger = Logger("wm.encoder")
+
+  -- Where the chips, what is known of them, and their drivers are.
+  static nodes: string = "/dev/dri"
+  static about: string = "/sys/class/drm"
+  static drivers: string = "/usr/lib/x86_64-linux-gnu/dri"
+  static suffix: string = "_drv_video.so"
+  -- What came of trying; "" keeps it nowhere.
+  static path: string = ""
+
+  -- Each maker's drivers, by its number, the newer first.
+  static makers: table<string, table<string>> = {
+    ["0x8086"]: {"iHD", "i965"},
+    ["0x1002"]: {"radeonsi", "r600"},
+    ["0x1af4"]: {"virtio_gpu"},
+  }
+
+  -- One trial may take this long, in seconds: a chip that hangs.
+  static longest: float = 2.0
+  -- The sizes an encoder takes, each way.
+  static smallest: integer = 128
+  static largest: integer = 4096
+
+  -- The way that works, once it is known (`known`).
+  way: ChipWay? = nil
+  known: boolean = false
+
+  local chip: string = ""
+  local left: table<ChipWay> = {}
+  local trying: ChipWay? = nil
+  local running: Process? = nil
+  local reading: boolean = false
+  local since: integer = 0
+  local wide: integer = 0
+  local high: integer = 0
+
+  -- Whether a frame of `w` by `h` is one a chip takes.
+  static fn takes(w: integer, h: integer) -> boolean
+    return Math.min(w, h) >= ChipEncoder.smallest and Math.max(w, h) <= ChipEncoder.largest
+  end
+
+  static local fn words(path: string) -> string
+    local file = Io.open(path, IoMode.Read)
+    if file == nil then
+      return ""
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    return String.trim(text)
+  end
+
+  -- How long the file is that `path` leads to: Mesa's drivers are links to
+  -- the one library they are all in, and `Os.fsInfo` tells of the link.
+  static local fn size(path: string) -> integer
+    local file = Io.open(path, IoMode.Read)
+    if file == nil then
+      return 0
+    end
+    local long = file!.seek(IoSeek.End) ?? 0
+    file!.close()
+    return long
+  end
+
+  -- The ways there are here, the lightest first, and what the chips and
+  -- their drivers are called together.
+  static fn ways() -> (table<ChipWay>, string)
+    local ways: table<ChipWay> = {}
+    local called: table<string> = {}
+    if not Os.exists(ChipEncoder.nodes) then
+      return ways, ""
+    end
+    local nodes: table<string> = {}
+    for name in Os.list(ChipEncoder.nodes) do
+      if String.starts(name, "renderD") then
+        Table.insert(nodes, name)
+      end
+    end
+    Table.sort(nodes, fn(a: string, b: string) -> boolean
+      return a < b
+    end)
+    for name in nodes do
+      local about = ChipEncoder.about .. "/" .. name .. "/device/"
+      local maker = ChipEncoder.words(about .. "vendor")
+      for driver in ChipEncoder.makers[maker] ?? {} do
+        local file = ChipEncoder.drivers .. "/" .. driver .. ChipEncoder.suffix
+        if Os.exists(file) then
+          Table.insert(called, maker .. ":" .. ChipEncoder.words(about .. "device") .. ":" .. driver .. ":" .. tostring(ChipEncoder.size(file)))
+          for converts in {true, false} do
+            for low in {false, true} do
+              if not low or maker == "0x8086" then
+                Table.insert(ways, ChipWay(ChipEncoder.nodes .. "/" .. name, driver, converts, low))
+              end
+            end
+          end
+        end
+      end
+    end
+    return ways, String.join(" ", called)
+  end
+
+  -- A recording of `w` by `h` is to begin: what is known of the chip looked
+  -- up, and where nothing is, it is tried from now on (`step`).
+  fn begin(program: string, w: integer, h: integer) -> nil
+    if self.known or self.running != nil or not ChipEncoder.takes(w, h) then
+      return
+    end
+    local ways, chip = ChipEncoder.ways()
+    if #ways == 0 then
+      self.known = true
+      return
+    end
+    self.chip = chip
+    local kept = String.split(ChipEncoder.keptText(), "\t")
+    if kept[1] == chip and #kept >= 2 then
+      self.known = true
+      for way in ways do
+        if way.said() == kept[2] then
+          self.way = way
+        end
+      end
+      if kept[2] == "trying" then
+        ChipEncoder.log.warn("not tried again: the last time did not end")
+      end
+      return
+    end
+    self.left = ways
+    self.wide = w
+    self.high = h
+    self.keep("trying")
+    self.next(program)
+  end
+
+  static local fn keptText() -> string
+    if ChipEncoder.path == "" then
+      return ""
+    end
+    return ChipEncoder.words(ChipEncoder.path)
+  end
+
+  local fn keep(said: string) -> nil
+    if ChipEncoder.path == "" then
+      return
+    end
+    local file = Io.open(ChipEncoder.path, IoMode.Write)
+    if file != nil then
+      file!.write(self.chip .. "\t" .. said .. "\n")
+      file!.close()
+    end
+  end
+
+  static local fn film() -> string
+    return (Os.getenv("XDG_RUNTIME_DIR") ?? "/tmp") .. "/saule-encoder.mkv"
+  end
+
+  static local fn seen() -> string
+    return (Os.getenv("XDG_RUNTIME_DIR") ?? "/tmp") .. "/saule-encoder.rgb"
+  end
+
+  -- The two colours, left and right, as ffmpeg and as bytes say them.
+  static local colours: table<string> = {"0x2060E0", "0xE0A020"}
+  static local bytes: table<integer> = {32, 96, 224, 224, 160, 32}
+  static local frames: integer = 8
+
+  static fn trial(way: ChipWay, w: integer, h: integer, into: string) -> table<string>
+    local list = {"-hide_banner", "-loglevel", "error", "-nostdin", "-y"}
+    local add = fn(more: table<string>) -> nil
+      for word in more do
+        Table.insert(list, word)
+      end
+    end
+    add(way.device())
+    local picture = "color=c=" .. ChipEncoder.colours[1] .. ":size=" .. tostring(w) .. "x" .. tostring(h) .. ":rate=30,format=bgr0,drawbox=x=iw/2:y=0:w=iw/2:h=ih:t=fill:color=" .. ChipEncoder.colours[2]
+    add({"-f", "lavfi", "-i", picture, "-frames:v", tostring(ChipEncoder.frames)})
+    add(way.encoding())
+    add({"-f", "matroska", into})
+    return list
+  end
+
+  static local fn clear() -> nil
+    for file in {ChipEncoder.film(), ChipEncoder.seen()} do
+      if Os.exists(file) then
+        Os.remove(file)
+      end
+    end
+  end
+
+  -- The next way tried; with none left, there is none.
+  local fn next(program: string) -> nil
+    ChipEncoder.clear()
+    self.reading = false
+    self.running = nil
+    if #self.left == 0 then
+      self.settled(nil)
+      return
+    end
+    self.trying = Table.remove(self.left, 1)
+    self.since = Os.timeMillis()
+    self.running = Os.spawn(program, ChipEncoder.trial(self.trying!, self.wide, self.high, ChipEncoder.film()))
+    if self.running == nil then
+      self.settled(nil)
+    end
+  end
+
+  local fn settled(way: ChipWay?) -> nil
+    self.way = way
+    self.known = true
+    self.trying = nil
+    ChipEncoder.clear()
+    if way == nil then
+      self.keep("none")
+      ChipEncoder.log.info("the processor encodes: no graphics chip here can")
+    else
+      self.keep(way!.said())
+      ChipEncoder.log.info("the graphics chip encodes", {driver: way!.driver, converts: way!.converts, low: way!.low})
+    end
+  end
+
+  -- Each frame while it is not `known`.
+  fn step(program: string) -> nil
+    local running = self.running
+    if self.known or running == nil then
+      return
+    end
+    local code = running!.poll()
+    if code == nil then
+      if (Os.timeMillis() - self.since) as float > ChipEncoder.longest * 1000.0 then
+        ChipEncoder.log.info("took too long", {way: self.trying!.said()})
+        running!.kill()
+        self.next(program)
+      end
+      return
+    end
+    if code! != 0 then
+      ChipEncoder.log.info("does not", {way: self.trying!.said()})
+      self.next(program)
+      return
+    end
+    if not self.reading then
+      -- Read back by the processor, a pixel for each half.
+      self.reading = true
+      self.running = Os.spawn(program, {
+        "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", ChipEncoder.film(),
+        "-vf", "scale=2:1:flags=area:in_color_matrix=bt709:in_range=tv,format=rgb24", "-f", "rawvideo", ChipEncoder.seen(),
+      })
+      if self.running == nil then
+        self.next(program)
+      end
+      return
+    end
+    if ChipEncoder.right() then
+      self.running = nil
+      self.settled(self.trying)
+    else
+      ChipEncoder.log.info("encodes wrong pictures", {way: self.trying!.said()})
+      self.next(program)
+    end
+  end
+
+  -- Whether what was read back is every frame, the last with its colours.
+  static local fn right() -> boolean
+    local file = Io.open(ChipEncoder.seen(), IoMode.Read)
+    if file == nil then
+      return false
+    end
+    local data = file!.readBytes(4096) ?? Bytes.empty()
+    file!.close()
+    if #data != ChipEncoder.frames * 6 then
+      return false
+    end
+    for i = 1, 6 do
+      if Math.abs(((Bytes.byte(data, #data - 6 + i) ?? 0) as integer) - ChipEncoder.bytes[i]) > 20 then
+        return false
+      end
+    end
+    return true
+  end
+
+  -- Given up for now, unfinished: tried the next time.
+  fn stop() -> nil
+    if self.running != nil then
+      self.running!.kill()
+      self.running = nil
+      self.trying = nil
+      self.left = {}
+      ChipEncoder.clear()
+      if ChipEncoder.path != "" and Os.exists(ChipEncoder.path) then
+        Os.remove(ChipEncoder.path)
+      end
+    end
+  end
+
+  -- It did not record after all: the processor from now on.
+  fn failed() -> nil
+    ChipEncoder.log.warn("the graphics chip did not record")
+    self.settled(nil)
+  end
+end

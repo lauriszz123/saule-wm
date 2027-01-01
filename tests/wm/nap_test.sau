@@ -1,0 +1,524 @@
+import shine
+from uikit import *
+from wm import Client, Media, Nap, Session, System
+from support.Room import Room
+
+-- The computer left alone: its screen dims, goes off, and it sleeps, at
+-- the owner's times: on the battery 2, 5 and 10 minutes, on the charger
+-- 2, 10 and 30.
+
+describe "A computer left alone" do
+  after do
+    Room.close()
+  end
+
+  test "a sleep the system is still trying is waited for" do
+    local session = Room.open(false, false, false)
+    session.sleep()
+    Room.wait(2.0)
+    expect(Room.asked("sleep")).toBeTrue()
+    Room.says({sleeping: "1"})
+    Room.wait(70.0)
+    expect(session.screenOff).toBeTrue()
+    Room.says({sleeping: "0", failed: "1 freeze: busy"})
+    Room.wait(1.0)
+    expect(session.screenOff).toBeFalse()
+  end
+
+  test "on the battery dims at 2 minutes, is dark at 5 and sleeps at 10" do
+    local session = Room.open(true, true, false)
+    Room.wait(119.0)
+    expect(session.dimmed).toBeFalse()
+    Room.wait(2.0)
+    expect(session.dimmed).toBeTrue()
+    expect(session.screenOff).toBeFalse()
+    Room.wait(178.0)
+    expect(session.screenOff).toBeFalse()
+    Room.wait(2.0)
+    expect(session.screenOff).toBeTrue()
+    Room.wait(298.0)
+    expect(Room.asked("sleep idle")).toBeFalse()
+    Room.wait(3.0)
+    expect(Room.asked("sleep idle")).toBeTrue()
+    expect(Room.asked("sleep ready")).toBeTrue()
+  end
+
+  test "on the charger is dark at 10 minutes and sleeps at 30" do
+    local session = Room.open(true, true, true)
+    Room.wait(598.0)
+    expect(session.dimmed).toBeTrue()
+    expect(session.screenOff).toBeFalse()
+    Room.wait(4.0)
+    expect(session.screenOff).toBeTrue()
+    Room.wait(1190.0)
+    expect(Room.asked("sleep idle")).toBeFalse()
+    Room.wait(12.0)
+    expect(Room.asked("sleep idle")).toBeTrue()
+  end
+
+  test "without a battery has the charger's times" do
+    local session = Room.open(false, false, false)
+    Room.wait(598.0)
+    expect(session.screenOff).toBeFalse()
+    Room.wait(4.0)
+    expect(session.screenOff).toBeTrue()
+  end
+
+  test "never means never" do
+    local session = Room.open(true, true, false)
+    session.rest.offBattery = 0
+    session.rest.sleepBattery = 0
+    Room.wait(1300.0)
+    expect(session.screenOff).toBeFalse()
+    expect(Room.asked("sleep idle")).toBeFalse()
+  end
+
+  test "is not turned off while it is being set up" do
+    local session = Room.open(false, true, false)
+    session.settingUp = true
+    Room.wait(700.0)
+    expect(session.screenOff).toBeFalse()
+    expect(#Room.heard).toBe(0)
+  end
+
+  test "the pointer moved lights it and counts anew" do
+    local session = Room.open(false, true, false)
+    Room.wait(302.0)
+    expect(session.screenOff).toBeTrue()
+    Room.touch()
+    expect(session.screenOff).toBeFalse()
+    Room.wait(298.0)
+    expect(session.screenOff).toBeFalse()
+    expect(Room.asked("sleep idle")).toBeFalse()
+  end
+
+  test "the charger put in counts as somebody" do
+    local session = Room.open(false, true, false)
+    Room.wait(290.0)
+    Room.charge(80, true)
+    Room.wait(1.0)
+    expect(Room.alone < 2.0).toBeTrue()
+    Room.charge(80, false)
+    Room.wait(200.0)
+    expect(session.screenOff).toBeFalse()
+  end
+end
+
+describe "The password after the screen has been off" do
+  after do
+    Room.close()
+  end
+
+  test "is asked for at once, as it comes" do
+    local session = Room.open(true, true, false)
+    Room.wait(303.0)
+    expect(session.locked).toBeTrue()
+  end
+
+  test "not where there is none: straight back to the desktop" do
+    local session = Room.open(false, true, false)
+    Room.wait(303.0)
+    expect(session.locked).toBeFalse()
+    session.wake("the key a")
+    expect(session.screenOff).toBeFalse()
+    expect(session.locked).toBeFalse()
+  end
+
+  test "only after the time chosen" do
+    local session = Room.open(true, true, false)
+    session.rest.passwordAfter = 60
+    Room.wait(330.0)
+    expect(session.screenOff).toBeTrue()
+    expect(session.locked).toBeFalse()
+    Room.wait(40.0)
+    expect(session.locked).toBeTrue()
+  end
+
+  test "never, chosen so" do
+    local session = Room.open(true, true, false)
+    session.rest.passwordAfter = -1
+    Room.wait(500.0)
+    expect(session.screenOff).toBeTrue()
+    expect(session.locked).toBeFalse()
+  end
+
+  test "the time asleep counts for it, before anything is shown" do
+    local session = Room.open(true, true, false)
+    session.rest.passwordAfter = 900
+    Room.wait(602.0)
+    expect(session.rest.going).toBe("asked")
+    Room.slept(3600, "a key")
+    expect(session.screenOff).toBeFalse()
+    expect(session.locked).toBeTrue()
+  end
+
+  test "a key as it wakes does not light it before that is known" do
+    local session = Room.open(true, true, false)
+    session.rest.passwordAfter = 900
+    Room.wait(602.0)
+    Room.says({sleeping: "1"})
+    Room.wait(0.25)
+    session.wake("the key a")
+    expect(session.screenOff).toBeTrue()
+    Room.slept(3600, "a key")
+    expect(session.screenOff).toBeFalse()
+    expect(session.locked).toBeTrue()
+  end
+end
+
+describe "What keeps a computer awake" do
+  after do
+    Room.close()
+  end
+
+  test "a film's app that asks: until a minute after it stops asking" do
+    local session = Room.open(false, true, false)
+    for i = 1, 60 do
+      session.rest.awake.keep("Firefox", "display", 60)
+      Room.wait(30.0)
+    end
+    expect(session.dimmed).toBeFalse()
+    expect(session.screenOff).toBeFalse()
+    expect(Room.asked("sleep kept Firefox")).toBeTrue()
+    -- It ends without a word. Counted from there: dark 5 minutes later.
+    Room.wait(200.0)
+    expect(session.screenOff).toBeFalse()
+    Room.wait(170.0)
+    expect(session.screenOff).toBeTrue()
+  end
+
+  test "music does not keep the screen on, and the system says it is playing" do
+    local session = Room.open(false, true, false)
+    Room.wait(602.0)
+    expect(session.screenOff).toBeTrue()
+    expect(Room.asked("sleep idle")).toBeTrue()
+    Room.says({busy: "1 sound is playing"})
+    Room.wait(1.0)
+    expect(session.rest.going).toBe("")
+    expect(session.screenOff).toBeTrue()
+    -- Asked again a minute later.
+    Room.heard = {}
+    Room.wait(50.0)
+    expect(Room.asked("sleep idle")).toBeFalse()
+    Room.wait(12.0)
+    expect(Room.asked("sleep idle")).toBeTrue()
+  end
+
+  test "`system` lets the screen go off, and the computer not sleep" do
+    local session = Room.open(false, true, false)
+    session.rest.awake.keep("caffeinate", "system", 3600)
+    Room.wait(900.0)
+    expect(session.screenOff).toBeTrue()
+    expect(Room.asked("sleep idle")).toBeFalse()
+    expect(Room.asked("sleep kept caffeinate")).toBeTrue()
+    session.rest.awake.keep("caffeinate", "system", 0)
+    Room.wait(2.0)
+    expect(Room.asked("sleep idle")).toBeTrue()
+  end
+
+  test "an app's name is no request" do
+    local session = Room.open(false, true, false)
+    session.rest.awake.keep("Bad\npoweroff", "display", 3600)
+    Room.wait(302.0)
+    expect(Room.asked("sleep kept Bad")).toBeTrue()
+    expect(session.screenOff).toBeFalse()
+  end
+
+  test "one letting go does not let go for another" do
+    local session = Room.open(false, true, false)
+    session.rest.awake.keep("VLC", "display", 60)
+    session.rest.awake.keep("Firefox", "display", 60)
+    session.rest.awake.keep("VLC", "display", 0)
+    expect(session.rest.awake.by("display")).toBe("Firefox")
+  end
+
+  test "a screen recording" do
+    local session = Room.open(false, true, false)
+    session.recording = true
+    Room.wait(900.0)
+    expect(session.screenOff).toBeFalse()
+    expect(session.dimmed).toBeFalse()
+  end
+
+  test "Keep Awake in Control Centre" do
+    local session = Room.open(false, true, false)
+    session.awakeUntil = Os.clock() + 31536000.0
+    Room.wait(900.0)
+    expect(session.screenOff).toBeFalse()
+  end
+
+  -- A window's new pictures, `rate` a second, while the time passes.
+  local moving = fn(session: Session, id: integer, rate: integer, seconds: integer) -> nil
+    for i = 1, seconds * 4 do
+      for n = 1, rate / 4 do
+        session.rest.awake.frame(id)
+      end
+      Room.wait(0.25)
+    end
+  end
+
+  test "a game that fills the screen, and one that stands still does not" do
+    local session = Room.open(false, true, false)
+    local game = Client(7, "Game", session.current, 800.0, 600.0, true)
+    Table.insert(session.clients, game)
+    game.fullscreen = true
+    moving(session, 7, 40, 700)
+    expect(session.screenOff).toBeFalse()
+    Room.wait(310.0)
+    expect(session.screenOff).toBeTrue()
+  end
+
+  test "a film in a window, while its app says it plays; not paused" do
+    local session = Room.open(false, true, false)
+    local web = Client(8, "Film", session.current, 800.0, 600.0, true)
+    web.pid = 4242
+    Table.insert(session.clients, web)
+    Media.set(session, 4242, "Web", "Film", "", "playing", false, false)
+    moving(session, 8, 24, 700)
+    expect(session.screenOff).toBeFalse()
+    Media.set(session, 4242, "Web", "Film", "", "paused", false, false)
+    moving(session, 8, 24, 310)
+    expect(session.screenOff).toBeTrue()
+    Media.set(session, 4242, "Web", "", "", "stopped", false, false)
+  end
+
+  test "a window that moves and plays nothing does not" do
+    local session = Room.open(false, true, false)
+    local clock = Client(9, "Clock", session.current, 800.0, 600.0, true)
+    Table.insert(session.clients, clock)
+    moving(session, 9, 60, 310)
+    expect(session.screenOff).toBeTrue()
+  end
+end
+
+describe "Going to sleep" do
+  after do
+    Room.close()
+  end
+
+  test "asked for: dark and locked first, and lit as it wakes" do
+    local session = Room.open(true, true, false)
+    session.sleep()
+    Room.wait(0.25)
+    expect(session.screenOff).toBeTrue()
+    expect(Room.asked("sleep")).toBeFalse()
+    Room.wait(0.25)
+    expect(session.locked).toBeTrue()
+    expect(Room.asked("sleep")).toBeTrue()
+    expect(Room.asked("sleep ready")).toBeTrue()
+    Room.slept(500, "the power button")
+    expect(session.screenOff).toBeFalse()
+    expect(session.locked).toBeTrue()
+    expect(session.dimmed).toBeFalse()
+  end
+
+  test "many times in a row, each asked for once" do
+    local session = Room.open(false, true, false)
+    for i = 1, 5 do
+      Room.heard = {}
+      session.sleep()
+      Room.wait(1.0)
+      local many = 0
+      for one in Room.heard do
+        if one == "sleep" then
+          many += 1
+        end
+      end
+      expect(many).toBe(1)
+      Room.slept(20, "a key")
+      expect(session.screenOff).toBeFalse()
+      expect(session.rest.going).toBe("")
+    end
+  end
+
+  test "the lid, which the system sees to: dark and locked, and it is told so" do
+    local session = Room.open(true, true, false)
+    Room.says({lid: "closed", sleeping: "1"})
+    Room.wait(0.75)
+    expect(session.screenOff).toBeTrue()
+    expect(session.locked).toBeTrue()
+    expect(Room.asked("sleep ready")).toBeTrue()
+    expect(Room.asked("sleep lid")).toBeFalse()
+    Room.says({lid: "open"})
+    Room.slept(500, "the lid opened")
+    expect(session.screenOff).toBeFalse()
+  end
+
+  test "woken with the lid closed it stays dark, and sleeps again" do
+    local session = Room.open(true, true, false)
+    Room.says({lid: "closed"})
+    Room.slept(500, "a USB device (1-4)")
+    expect(session.screenOff).toBeTrue()
+    Room.heard = {}
+    Room.wait(20.0)
+    expect(Room.asked("sleep lid")).toBeFalse()
+    Room.wait(14.0)
+    expect(Room.asked("sleep lid")).toBeTrue()
+  end
+
+  test "the lid opened after it was known to be back lights it" do
+    local session = Room.open(true, true, false)
+    Room.says({lid: "closed"})
+    Room.slept(500, "the lid")
+    expect(session.screenOff).toBeTrue()
+    Room.says({lid: "open"})
+    Room.wait(0.75)
+    expect(session.screenOff).toBeFalse()
+    expect(session.locked).toBeTrue()
+  end
+
+  test "a lid that only locks turns the screen off too" do
+    local session = Room.open(true, true, false)
+    Room.says({lid: "closed", "lid-action": "lock"})
+    Room.wait(0.25)
+    session.lock()
+    Room.wait(1.0)
+    expect(session.screenOff).toBeTrue()
+    Room.wait(100.0)
+    expect(Room.asked("sleep lid")).toBeFalse()
+    Room.says({lid: "open"})
+    Room.wait(0.75)
+    expect(session.screenOff).toBeFalse()
+  end
+
+  test "somebody back before it has begun: it does not" do
+    local session = Room.open(false, true, false)
+    Room.wait(601.0)
+    expect(Room.asked("sleep idle")).toBeTrue()
+    session.wake("the key a")
+    Room.wait(0.25)
+    expect(Room.asked("sleep not")).toBeTrue()
+    expect(session.screenOff).toBeFalse()
+    expect(session.rest.going).toBe("")
+  end
+
+  test "asked for and refused: lit again, and said" do
+    local session = Room.open(false, true, false)
+    session.sleep()
+    Room.wait(1.0)
+    Room.says({failed: "1 1-4 refused (suspend: busy)"})
+    Room.wait(0.25)
+    expect(session.screenOff).toBeFalse()
+    expect(session.notices[#session.notices].title).toBe("Sleep Not Available")
+    expect(System.sleepFailure).toBe("1-4 refused (suspend: busy)")
+  end
+
+  test "refused while left alone: dark still, and tried three times, not for ever" do
+    local session = Room.open(false, true, false)
+    Room.wait(602.0)
+    local before = #session.notices
+    for i = 1, 60 do
+      if session.rest.going == "asked" then
+        Room.says({failed: tostring(i) .. " refused"})
+      end
+      Room.wait(20.0)
+    end
+    local tries = 0
+    for one in Room.heard do
+      if one == "sleep idle" then
+        tries += 1
+      end
+    end
+    expect(tries).toBe(3)
+    expect(session.screenOff).toBeTrue()
+    expect(#session.notices).toBe(before)
+    -- Somebody has been back: it may be tried again.
+    Room.touch()
+    Room.heard = {}
+    Room.wait(602.0)
+    expect(Room.asked("sleep idle")).toBeTrue()
+  end
+
+  test "woken within seconds by nobody: dark still, and asleep again later" do
+    local session = Room.open(false, true, false)
+    Room.wait(602.0)
+    Room.slept(1, "at-once the clock's alarm")
+    expect(session.screenOff).toBeTrue()
+    Room.heard = {}
+    Room.wait(50.0)
+    expect(Room.asked("sleep idle")).toBeFalse()
+    Room.wait(20.0)
+    expect(Room.asked("sleep idle")).toBeTrue()
+  end
+
+  test "a system that says nothing: lit again" do
+    local session = Room.open(false, true, false)
+    session.sleep()
+    Room.wait(50.0)
+    expect(session.screenOff).toBeFalse()
+    expect(session.rest.going).toBe("")
+  end
+end
+
+describe "The battery nearly empty" do
+  after do
+    Room.close()
+  end
+
+  test "is said once at 10 percent" do
+    local session = Room.open(false, true, false)
+    Room.charge(11, false)
+    Room.wait(1.0)
+    local before = #session.notices
+    Room.charge(10, false)
+    Room.wait(2.0)
+    expect(#session.notices).toBe(before + 1)
+    Room.charge(9, false)
+    Room.wait(5.0)
+    expect(#session.notices).toBe(before + 1)
+  end
+
+  test "sleeps at 2 percent, and not on the charger" do
+    Room.open(false, true, false)
+    Room.charge(2, true)
+    Room.wait(2.0)
+    expect(Room.asked("sleep battery")).toBeFalse()
+    Room.charge(2, false)
+    Room.wait(2.0)
+    expect(Room.asked("sleep battery")).toBeTrue()
+  end
+end
+
+describe "A tablet left alone" do
+  before do
+    System.askedForm = "tablet"
+  end
+
+  after do
+    System.askedForm = nil
+    Room.close()
+  end
+
+  test "goes off and locks at its Auto-Lock, and never sleeps by itself" do
+    local session = Room.open(false, true, false)
+    Room.wait(298.0)
+    expect(session.screenOff).toBeFalse()
+    Room.wait(4.0)
+    expect(session.screenOff).toBeTrue()
+    session.darkened()
+    expect(session.locked).toBeTrue()
+    Room.wait(1500.0)
+    expect(Room.asked("sleep idle")).toBeFalse()
+  end
+
+  test "stays on for a film" do
+    local session = Room.open(false, true, false)
+    for i = 1, 20 do
+      session.rest.awake.keep("VLC", "display", 60)
+      Room.wait(30.0)
+    end
+    expect(session.screenOff).toBeFalse()
+  end
+
+  test "says the battery is low at 20 and at 10 percent" do
+    local session = Room.open(false, true, false)
+    local before = #session.notices
+    Room.charge(20, false)
+    Room.wait(1.0)
+    expect(#session.notices).toBe(before + 1)
+    expect(session.notices[#session.notices].body).toBe("20% battery remaining.")
+    Room.charge(10, false)
+    Room.wait(1.0)
+    expect(#session.notices).toBe(before + 2)
+  end
+end

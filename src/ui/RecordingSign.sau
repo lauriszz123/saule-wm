@@ -1,0 +1,74 @@
+-- The sign in the bar while the screen is recorded: a red dot in a ring,
+-- as a Mac's stop button, which stops it when clicked. On a tablet and a
+-- phone a red pill with the dot, as an iPad's, where a tap asks first: a
+-- finger pulling down the bar's panels goes down on it too. While a
+-- recording is waited for, the seconds left.
+
+import shine
+from uikit import *
+from wm import Session
+from Palette import Palette
+
+export class RecordingSign extends View
+  session: Session
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local touch = session.tablet()
+    local left = session.recordsIn()
+    local ink = Palette.red
+    if touch then
+      ink = Palette.white()
+    end
+    local face: View = RecordingDot(ink).frame(width: 18.0, height: 18.0)
+    if left > 0 then
+      face = Text(tostring(left), style: TextStyle(ink, TextRole.Callout.size(), Palette.boldFace())).centered().frame(width: 18.0, height: 18.0)
+    end
+    local stop = fn()
+      if touch and session.recording then
+        session.confirm("stopRecording")
+      else
+        session.stopRecording()
+      end
+    end
+    local inset = EdgeInsets.symmetric(horizontal: 4.0, vertical: 2.0)
+    if touch then
+      local pill = face.padding(insets: EdgeInsets.symmetric(horizontal: 9.0, vertical: 1.0)).background(Palette.red, 10.0)
+      return Pressable(pill.padding(insets: EdgeInsets.symmetric(horizontal: 4.0)), onTap: stop, shrink: 0.94, radius: 10.0)
+        .accessibility(role: AccessRole.Button, label: "Stop Recording")
+    end
+    local area = Pressable.row(face.padding(insets: inset), onTap: stop, radius: 5.0)
+    return Tooltip(child: area, message: "Stop Recording", delay: 0.6)
+      .accessibility(role: AccessRole.Button, label: "Stop Recording")
+  end
+end
+
+-- A ring with a square in it: stop.
+class RecordingDot extends View
+  ink: Color
+
+  fn init(ink: Color, key: string? = nil)
+    self.super(key)
+    self.ink = ink
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local s = Math.min(el.size.width, el.size.height)
+    local cx = x + el.size.width / 2.0
+    local cy = y + el.size.height / 2.0
+    self.ink.apply()
+    Graphics.setLineWidth(1.5)
+    Graphics.circle("line", cx, cy, s * 0.42)
+    local half = s * 0.19
+    Graphics.rectangle("fill", cx - half, cy - half, half * 2.0, half * 2.0, 1.5)
+  end
+end

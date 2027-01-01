@@ -23,7 +23,7 @@
 
 from uikit import *
 -- `Program` too: the list holds them, and their fields need the type.
-from wm import Search, SearchHit, Session
+from wm import Screens, Search, SearchHit, Session
 from Palette import Palette
 from LauncherRow import LauncherRow
 from SearchGlyph import SearchGlyph
@@ -337,7 +337,7 @@ export class AppsView extends View
 
   -- The screen, in points.
   static fn screen() -> Size
-    local wide: integer, high: integer = Window.getSize()
+    local wide: integer, high: integer = Screens.size()
     local s = Display.scale()
     return Size((wide as float) / s, (high as float) / s)
   end

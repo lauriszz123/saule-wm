@@ -9,10 +9,17 @@ from BarMenu import BarMenu
 export interface WmLink
   fn listen(events: WmAppEvents)
   fn takeOpens()
+  fn setOpen(arguments: table<string>, keeps: boolean)
   fn takeDrops()
+  fn followDrags()
+  fn dragSays(how: string, marked: boolean)
+  fn dragDone(how: string)
   fn setMenus(menus: table<BarMenu>)
   fn setMinimumSize(width: float, height: float)
   fn startDrag(paths: table<string>, label: string)
+  fn contextMenu(menu: BarMenu, x: float, y: float)
+  fn quickLook(path: string, place: table<float>)
+  fn lookSays(what: string, width: float, height: float)
   fn launch(name: string, arguments: table<string>) -> boolean
   fn ask(title: string, body: string, actions: table<string>, reply: string) -> integer
   fn describeApp(name: string, version: string, about: string, settings: boolean)
@@ -22,6 +29,8 @@ export interface WmLink
   fn nowPlaying() -> table<string>
   fn pressMedia(source: string, button: string)
   fn notify(title: string, body: string)
+  fn holdFiles(paths: table<string>)
+  fn filesMoved(moves: table<string>)
 end
 
 -- The window manager itself, over its settings service (`WmSettings`).
@@ -40,8 +49,24 @@ export class RemoteWm implements WmLink
     self.wm.takeOpens()
   end
 
+  fn setOpen(arguments: table<string>, keeps: boolean)
+    self.wm.setOpen(arguments, keeps)
+  end
+
   fn takeDrops()
     self.wm.takeDrops()
+  end
+
+  fn followDrags()
+    self.wm.followDrags()
+  end
+
+  fn dragSays(how: string, marked: boolean)
+    self.wm.dragSays(how, marked)
+  end
+
+  fn dragDone(how: string)
+    self.wm.dragDone(how)
   end
 
   fn setMenus(menus: table<BarMenu>)
@@ -54,6 +79,18 @@ export class RemoteWm implements WmLink
 
   fn startDrag(paths: table<string>, label: string)
     self.wm.startDrag(paths, label)
+  end
+
+  fn contextMenu(menu: BarMenu, x: float, y: float)
+    self.wm.contextMenu(menu, x, y)
+  end
+
+  fn quickLook(path: string, place: table<float>)
+    self.wm.quickLook(path, place)
+  end
+
+  fn lookSays(what: string, width: float, height: float)
+    self.wm.lookSays(what, width, height)
   end
 
   fn launch(name: string, arguments: table<string>) -> boolean
@@ -90,5 +127,13 @@ export class RemoteWm implements WmLink
 
   fn notify(title: string, body: string)
     self.wm.notify(title, body)
+  end
+
+  fn holdFiles(paths: table<string>)
+    self.wm.holdFiles(paths)
+  end
+
+  fn filesMoved(moves: table<string>)
+    self.wm.filesMoved(moves)
   end
 end

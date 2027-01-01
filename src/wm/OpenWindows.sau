@@ -1,0 +1,335 @@
+-- The windows open, as the text they are kept in for the next login
+-- (`Reopen`): written from what is open, and read back, a line a window,
+-- and a line for each workspace's tiles.
+
+from Client import Client
+from Launcher import Launcher
+from Node import Node
+from Program import Program
+from Split import Split
+from Workspace import Workspace
+
+-- One window as it was.
+export class ReopenWindow
+  -- The app: its program's path (`Program.path`) and name.
+  path: string = ""
+  name: string = ""
+  workspace: integer = 1
+  x: float = 0.0
+  y: float = 0.0
+  width: float = 0.0
+  height: float = 0.0
+  -- "tiled", "own" (floating though the rest are tiled), "zoomed",
+  -- "left"…: see `OpenWindows.marks`.
+  marks: table<string> = {}
+  -- What its app was started with, and is still showing.
+  arguments: table<string> = {}
+  -- Its place in the order the windows stood, the lowest first.
+  rank: integer = 0
+
+  -- Its window is here, or its app was given up on.
+  done: boolean = false
+
+  fn has(mark: string) -> boolean
+    return Table.contains(self.marks, mark)
+  end
+
+  fn drop(mark: string) -> nil
+    for i = #self.marks, 1, -1 do
+      if self.marks[i] == mark then
+        Table.remove(self.marks, i)
+      end
+    end
+  end
+end
+
+export class OpenWindows
+  -- The windows open now, as text, with the box of the question
+  -- (`wanted`): `workspaces` with the one numbered `shown` on the screen,
+  -- `clients` all there are, `front` the one with the keyboard, on a
+  -- screen of `width` by `height` points; `appOf` says which app a window
+  -- is, nil where that is not known. A tablet's, whose apps each fill the
+  -- screen, are in the order they were used (`byUse`, the last first).
+  static fn said(
+    wanted: boolean,
+    workspaces: table<Workspace>,
+    clients: table<Client>,
+    shown: integer,
+    front: Client?,
+    width: float,
+    height: float,
+    appOf: fn(Client) -> Program?,
+    byUse: table<Client>? = nil
+  ) -> string
+    local lines: table<string> = {
+      "# The windows open, for the next login. Written by the window manager.",
+      "reopen\t" .. OpenWindows.word(wanted),
+    }
+    if not wanted then
+      return String.join("\n", lines) .. "\n"
+    end
+    Table.insert(lines, "room\t" .. tostring(width) .. "\t" .. tostring(height))
+    Table.insert(lines, "shown\t" .. tostring(OpenWindows.home(workspaces, OpenWindows.desktop(workspaces, shown))))
+
+    -- The lowest first: the tiles, then the floating ones, then those in
+    -- the Dock.
+    local order: table<Client> = {}
+    for workspace in workspaces do
+      for client in workspace.clients() do
+        Table.insert(order, client)
+      end
+    end
+    for client in clients do
+      if client.minimised then
+        Table.insert(order, client)
+      end
+    end
+    if byUse != nil then
+      order = {}
+      for client in byUse! do
+        Table.insert(order, client, 1)
+      end
+    end
+    local numbers: table<integer, integer> = {}
+    local processes: table<integer, boolean> = {}
+    local count = 0
+    for client in order do
+      local app = appOf(client)
+      -- A dialog is its app's to open, and an app of no name (started in
+      -- a terminal) nobody's here.
+      if app != nil and client.dialogOf == 0 and not client.leaving and not client.quitAsked then
+        count += 1
+        numbers[client.id] = count
+        local marks = OpenWindows.marks(client)
+        -- One that has a desktop for itself is of the one that came from.
+        local on = OpenWindows.desktop(workspaces, client.workspace)
+        if front == client then
+          Table.insert(marks, "front")
+        elseif on.filled == 0 and on.focused == client then
+          Table.insert(marks, "keys")
+        end
+        -- A Saule app's windows are its process's, started once; a Linux
+        -- app's, all of the bridge's, say each whether it was asked for.
+        local linux = String.starts(app!.path, Program.linuxPrefix)
+        if (linux and (client.asked or client.id < 0)) or (not linux and (client.id < 0 or processes[client.pid] != true)) then
+          Table.insert(marks, "start")
+        end
+        -- It fills the screen again, but where that was its app's doing and
+        -- the app will not do it again: a video in Web.
+        if on.filled == client.id and (linux or client.filledByHand) then
+          Table.insert(marks, "full")
+        end
+        processes[client.pid] = true
+        local x, y, w, h = OpenWindows.place(client)
+        local parts: table<string> = {
+          "window", Launcher.written(app!.path), Launcher.written(app!.name), tostring(OpenWindows.home(workspaces, on)),
+          tostring(x), tostring(y), tostring(w), tostring(h), String.join(",", marks),
+        }
+        local shows = app!.arguments
+        if not app!.tells then
+          shows = OpenWindows.still(shows, client.title)
+        end
+        for argument in shows do
+          Table.insert(parts, Launcher.written(argument))
+        end
+        Table.insert(lines, String.join("\t", parts))
+      end
+    end
+    for workspace in workspaces do
+      if workspace.root != nil then
+        local tree = OpenWindows.written(workspace.root!, numbers)
+        if tree != "" then
+          Table.insert(lines, "tiles\t" .. tostring(workspace.number) .. "\t" .. tree)
+        end
+      end
+    end
+    return String.join("\n", lines) .. "\n"
+  end
+
+  static fn word(yes: boolean) -> string
+    if yes then
+      return "yes"
+    end
+    return "no"
+  end
+
+  static local fn marks(client: Client) -> table<string>
+    local marks: table<string> = {}
+    if not client.floating then
+      Table.insert(marks, "tiled")
+    elseif not client.byMode and client.resizable then
+      Table.insert(marks, "own")
+    end
+    if not client.resizable then
+      Table.insert(marks, "fixed")
+    end
+    if client.minimised or client.minimising then
+      Table.insert(marks, "minimised")
+    end
+    if client.zoomed then
+      Table.insert(marks, "zoomed")
+    end
+    if client.onTop and not client.pip then
+      Table.insert(marks, "top")
+    end
+    if client.snapped != "" then
+      Table.insert(marks, "snapped:" .. client.snapped)
+    end
+    return marks
+  end
+
+  -- Where `client` floats, or would: a small one in the corner (picture in
+  -- picture) where it was before that.
+  static local fn place(client: Client) -> (float, float, float, float)
+    if client.pip then
+      return client.pipX, client.pipY, client.pipW, client.pipH
+    end
+    local was = client.floated
+    if not client.floating and was != nil then
+      return was![1]!, was![2]!, was![3]!, was![4]!
+    end
+    if not client.floating or not client.placed then
+      return 0.0, 0.0, 0.0, 0.0
+    end
+    return client.x, client.y, client.width, client.height
+  end
+
+  -- What of `arguments` a window called `title` still shows: a file or a
+  -- folder it is named for. An app that has gone on to another has not said
+  -- to which, and is opened as from the Dock rather than at the wrong one.
+  static fn still(arguments: table<string>, title: string) -> table<string>
+    if #arguments != 1 or not String.starts(arguments[1]!, "/") then
+      return {}
+    end
+    local parts = String.split(arguments[1]!, "/")
+    local name = parts[#parts]!
+    if name == "" or not String.contains(title, name) then
+      return {}
+    end
+    return {arguments[1]!}
+  end
+
+  -- `node` in a line, its windows by their `numbers`: "w WEIGHT NUMBER",
+  -- or "h" or "v", its weight, how many places are in it, and each of
+  -- them. "" where none of its windows is among them.
+  static fn written(node: Node, numbers: table<integer, integer>) -> string
+    if node.client != nil then
+      local number: integer? = numbers[node.client!.id]
+      if number == nil then
+        return ""
+      end
+      return "w " .. tostring(node.weight) .. " " .. tostring(number!)
+    end
+    local inside: table<string> = {}
+    for child in node.children do
+      local text = OpenWindows.written(child, numbers)
+      if text != "" then
+        Table.insert(inside, text)
+      end
+    end
+    if #inside == 0 then
+      return ""
+    end
+    local way = "v"
+    if node.split == Split.Horizontal then
+      way = "h"
+    end
+    return way .. " " .. tostring(node.weight) .. " " .. tostring(#inside) .. " " .. String.join(" ", inside)
+  end
+
+  -- The tiles in `text`, as `written` has them, with the windows that are
+  -- here (`clients`, by number); nil where none is. A split with one place
+  -- left in it is that place.
+  static fn tree(text: string, clients: table<integer, Client>) -> Node?
+    local words = String.split(text, " ")
+    local node, _next = OpenWindows.grown(words, 1, clients, 0)
+    return node
+  end
+
+  static local fn grown(words: table<string>, at: integer, clients: table<integer, Client>, deep: integer) -> (Node?, integer)
+    local kind = words[at] ?? ""
+    local weight = Math.max((words[at + 1] as integer?) ?? Node.unit, Node.minimum)
+    local number = (words[at + 2] as integer?) ?? 0
+    if deep > 32 or (kind != "w" and kind != "h" and kind != "v") then
+      return nil, #words + 1
+    end
+    if kind == "w" then
+      local client: Client? = clients[number]
+      if client == nil then
+        return nil, at + 3
+      end
+      local leaf = Node.window(client!)
+      leaf.weight = weight
+      return leaf, at + 3
+    end
+    local way = Split.Vertical
+    if kind == "h" then
+      way = Split.Horizontal
+    end
+    local box = Node.container(way)
+    box.weight = weight
+    local next = at + 3
+    for _ = 1, number do
+      if next > #words then
+        break
+      end
+      local child, after_ = OpenWindows.grown(words, next, clients, deep + 1)
+      next = after_
+      if child != nil then
+        box.insert(child!)
+      end
+    end
+    if #box.children == 0 then
+      return nil, next
+    end
+    if #box.children == 1 then
+      local only = box.children[1]!
+      only.weight = weight
+      only.parent = nil
+      return only, next
+    end
+    return box, next
+  end
+
+  -- A window's line, its parts, `rank` in the order.
+  static fn read(parts: table<string>, rank: integer) -> ReopenWindow
+    local window = ReopenWindow()
+    window.rank = rank
+    window.path = Launcher.meant(parts[2]!)
+    window.name = Launcher.meant(parts[3]!)
+    window.workspace = (parts[4] as integer?) ?? 1
+    window.x = (parts[5] as float?) ?? 0.0
+    window.y = (parts[6] as float?) ?? 0.0
+    window.width = (parts[7] as float?) ?? 0.0
+    window.height = (parts[8] as float?) ?? 0.0
+    for mark in String.split(parts[9]!, ",") do
+      if mark != "" then
+        Table.insert(window.marks, mark)
+      end
+    end
+    for i = 10, #parts do
+      Table.insert(window.arguments, Launcher.meant(parts[i]!))
+    end
+    return window
+  end
+
+  -- The number of the desktop `workspace` is made again with: its own, or,
+  -- where an app fills it, that of the one it came from.
+  static local fn home(workspaces: table<Workspace>, workspace: Workspace) -> integer
+    if workspace.filled == 0 then
+      return workspace.number
+    end
+    return OpenWindows.desktop(workspaces, workspace.origin).number
+  end
+
+  -- The desktop of `workspaces` numbered `number`, a number it keeps
+  -- wherever it stands in the row: the first, where it is gone.
+  static fn desktop(workspaces: table<Workspace>, number: integer) -> Workspace
+    for workspace in workspaces do
+      if workspace.number == number then
+        return workspace
+      end
+    end
+    return workspaces[1]
+  end
+end

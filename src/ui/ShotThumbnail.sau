@@ -1,6 +1,8 @@
 -- The picture just taken, small, in the corner of the screen for a few
 -- seconds, as a Mac shows it: clicked, it opens in Preview; left alone,
--- it goes, and the picture stays in Pictures.
+-- it goes, and the picture stays in Pictures. Dragged, the picture goes
+-- where it is let go: to a folder, into an app (`FileDrag`). A recording
+-- just ended shows its first picture, and is what is opened or dragged.
 
 import shine
 from uikit import *
@@ -22,8 +24,30 @@ export class ShotThumbnail extends View
 
   fn body(context: BuildContext) -> View
     local session = self.session
+    -- Where the press began, and whether it was dragged from there.
+    local scratch = context.data().scratch
     local open = fn()
-      session.openShot()
+      if scratch.dragged != true then
+        session.openShot()
+      end
+    end
+    local pressed = fn()
+      scratch.dragged = false
+      scratch.fromX = nil
+    end
+    local dragged = fn(x: float, y: float)
+      if scratch.fromX == nil then
+        scratch.fromX = x
+        scratch.fromY = y
+      end
+      local dx = x - ((scratch.fromX as float?) ?? x)
+      local dy = y - ((scratch.fromY as float?) ?? y)
+      if scratch.dragged != true and dx * dx + dy * dy > 64.0 then
+        scratch.dragged = true
+        local file = session.shotFile()
+        local parts = String.split(file, "/")
+        session.drag.start(0, {file}, parts[#parts] ?? "")
+      end
     end
     local picture = ShotPicture(session.lastShot)
     local card = picture.frame(width: ShotThumbnail.width, height: ShotThumbnail.width * 0.62).background(
@@ -31,7 +55,7 @@ export class ShotThumbnail extends View
       Palette.round(8.0),
       border: Palette.launcherOutline
     )
-    local held = Pressable(card, onTap: open, radius: Palette.round(8.0))
+    local held = Pressable(card, onTap: open, onTapDown: pressed, onDragTo: dragged, radius: Palette.round(8.0))
     return VStack(alignment: StackAlignment.Trailing) do
       Spacer()
       held.padding(insets: EdgeInsets.only(right: 16.0))
@@ -41,7 +65,7 @@ export class ShotThumbnail extends View
 end
 
 -- The picture at `path`, fitted inside its box, read once.
-class ShotPicture extends View
+export class ShotPicture extends View
   path: string
 
   fn init(path: string, key: string? = nil)

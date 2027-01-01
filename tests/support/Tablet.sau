@@ -2,7 +2,7 @@ import shine
 from uikit import *
 from wm import Session, Client, System
 from ui.Desktop import Desktop
-from support.Display import startDisplay
+from support.Display import startDisplay, ownSettings
 
 -- A tablet's screen to test on: one window for all of a file's tests (the
 -- window manager's pictures are kept for the window they were made in),
@@ -13,14 +13,34 @@ export class Pad
   static round: integer = 0
   static ready: boolean = false
 
+  -- A phone in the tablet's place, `wide` points across: said before the
+  -- file's first `fresh`.
+  static phone: integer = 0
+  -- Another size than these, said as early: `phone` then only says what
+  -- it is used as.
+  static size: Size? = nil
+
   static fn fresh() -> nil
     Fake.clock(1765700000)
     AppLoop.partial = true
+    ownSettings()
     System.askedForm = "tablet"
+    if Pad.phone > 0 then
+      System.askedForm = "phone"
+    end
     Pad.session = Session()
     Pad.round += 1
     if Pad.t == nil then
-      Pad.t = Tester(Fresh(), device: Device.tabletUpright(), width: 800, height: 1280)
+      local size = Pad.size
+      if size != nil then
+        local wide = size!.width as integer
+        local high = size!.height as integer
+        Pad.t = Tester(Fresh(), device: Device("given", wide, high, touch: true, phone: Pad.phone > 0), width: wide, height: high)
+      elseif Pad.phone > 0 then
+        Pad.t = Tester(Fresh(), device: Device("phone upright", Pad.phone, Pad.phone * 2, touch: true, phone: true))
+      else
+        Pad.t = Tester(Fresh(), device: Device.tabletUpright(), width: 800, height: 1280)
+      end
       Pad.t!.moving = true
       startDisplay()
       Pad.ready = true

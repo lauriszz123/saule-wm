@@ -26,6 +26,8 @@ export class OnScreen
   static ctrl: boolean = false
   static alt: boolean = false
   static win: boolean = false
+  -- The clipboard history is shown in the keys' place (`CopyKeys`).
+  static copies: boolean = false
 
   -- When the layouts were last read, and how often they are looked at
   -- again (Settings may have changed them).
@@ -136,6 +138,15 @@ export class OnScreen
     end
     OnScreen.apps[app] = name
     TouchLayouts.saveAppLayouts(OnScreen.apps)
+  end
+
+  -- The window manager's own fields on the letters to begin with (the lock
+  -- screen's Letters), whatever the 🌐 key last left them on.
+  static fn startWithLetters() -> nil
+    OnScreen.load()
+    Table.removeKey(OnScreen.apps, "Saule")
+    OnScreen.pageOf = ""
+    OnScreen.page = ""
   end
 
   -- The page of `layout` shown: its first, unless another of its own was

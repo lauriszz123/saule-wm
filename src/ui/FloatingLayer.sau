@@ -34,6 +34,11 @@ export class FloatingLayer extends View
   preview: integer = 0
   session: Session
 
+  -- How far along the screen the desktop on its way in stands
+  -- (`SpaceSlide`). A window that goes along with the screen (`Client.along`)
+  -- is laid out as much the other way, and so stays where it is.
+  static slid: float = 0.0
+
   -- `number`: the workspace whose windows it has (0: the one on screen).
   -- What is in it stands where the screen says, in every language: not
   -- mirrored where the language is written right to left.
@@ -48,17 +53,24 @@ export class FloatingLayer extends View
     local windows: table<View> = {}
     local workspace = session.workspace()
     if number != 0 then
-      workspace = session.workspaces[number]
+      workspace = session.workspaceOf(number) ?? workspace
     end
     -- On the workspace on screen, only: one sliding away has none.
     local here = number == 0 or number == session.current
-    local last = #workspace.floating
-    for i = 1, #workspace.floating do
-      if workspace.floating[i] == session.focused then
+    -- But for the one that fills the screen there (`FullPages`).
+    local windowed: table<Client> = {}
+    for client in workspace.floating do
+      if workspace.filled == 0 or client.id != workspace.filled then
+        Table.insert(windowed, client)
+      end
+    end
+    local last = #windowed
+    for i = 1, #windowed do
+      if windowed[i] == session.focused then
         last = i
       end
     end
-    for client in workspace.floating do
+    for client in windowed do
       Table.insert(self.clients, client)
       if here and #self.clients == last then
         self.preview = last
@@ -75,6 +87,23 @@ export class FloatingLayer extends View
 
   fn childViews() -> table<View>
     return self.children
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if FloatingLayer.slid == ((el.data.scratch.slid as float?) ?? 0.0) then
+      return
+    end
+    el.data.scratch.slid = FloatingLayer.slid
+    for client in self.clients do
+      if client.along then
+        el.markNeedsLayout()
+        return
+      end
+    end
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
@@ -102,7 +131,11 @@ export class FloatingLayer extends View
         -- place and size are kept.
         if client.zoomed then
           child!.layout(Constraints.tight(size))
-          child!.offset = Offset(0.0, 0.0)
+          local x = 0.0
+          if client.along then
+            x -= FloatingLayer.slid
+          end
+          child!.offset = Offset(x, 0.0)
         elseif client.pip and not client.held then
           -- In its corner, clear of the edges.
           local frame = Size(client.width, client.height + Chrome.bar(client))
@@ -122,11 +155,19 @@ export class FloatingLayer extends View
         elseif client.snapped != "" then
           local shown = FloatingWindow.half(client.snapped, size)
           child!.layout(Constraints.tight(Size(shown.width, shown.height)))
-          child!.offset = Offset(shown.x, shown.y)
+          local x = shown.x
+          if client.along then
+            x -= FloatingLayer.slid
+          end
+          child!.offset = Offset(x, shown.y)
         else
           local frame = Size(client.width, client.height + Chrome.bar(client))
           child!.layout(Constraints.tight(frame))
-          child!.offset = Offset(client.x, client.y)
+          local x = client.x
+          if client.along then
+            x -= FloatingLayer.slid
+          end
+          child!.offset = Offset(x, client.y)
         end
       end
     end
@@ -209,6 +250,16 @@ export class FloatingLayer extends View
       end
       client.x = x
       client.y = y
+      -- A dialog, in the middle of the window it is of.
+      for other in others do
+        if other.id == client.dialogOf and other.placed and not other.minimised then
+          local box = FloatingWindow.shown(other)
+          x = box.x + (box.width - client.width) / 2.0
+          y = box.y + (box.height - client.height - bar) / 2.0
+          client.x = Math.clamp(x, 0.0, Math.max(room.width - client.width, 0.0))
+          client.y = Math.clamp(y, 0.0, Math.max(room.height - client.height - bar, 0.0))
+        end
+      end
     end
 
     -- All of it on the screen; or (Settings) partly off, but never so

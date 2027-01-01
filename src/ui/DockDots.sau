@@ -122,12 +122,14 @@ export class DockDots extends View
     local strong = (state.strong as table<float>?) ?? {}
     local middle = x + el.size.width / 2.0
     local cy = y + el.size.height / 2.0
+    -- Closer together under a small icon.
+    local near = Math.min(1.0, el.size.width / ((DockDots.most as float) * DockDots.apart))
     local colour = Palette.text
     for i = 1, DockDots.most do
       local seen = there[i] ?? 0.0
       if seen > 0.0 then
         Graphics.setColor(colour.r, colour.g, colour.b, colour.a * (strong[i] ?? 1.0) * seen)
-        Graphics.circle("fill", middle + (at[i] ?? 0.0), cy, DockDots.size / 2.0 * seen)
+        Graphics.circle("fill", middle + (at[i] ?? 0.0) * near, cy, DockDots.size / 2.0 * seen)
       end
     end
     Graphics.setColor(1.0, 1.0, 1.0, 1.0)

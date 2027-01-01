@@ -3,7 +3,7 @@
 -- (`Client.lift`, which `ClientView.floatShadow` draws).
 
 import shine
-from uikit import *
+from uikit import Durations, MotionPrefs
 from wm import Client
 from FrameStep import FrameStep
 

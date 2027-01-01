@@ -1,0 +1,35 @@
+-- What the session is to the windows it keeps apart from the others: the
+-- files on the desktop (`DeskFiles`) and Quick Look (`QuickLook`). The
+-- session has them, so they cannot name it.
+
+from Client import Client
+from "wmapi" import WmAppEvents
+
+export interface WindowHost
+  -- Say something to the app `pid`; whether it listens to what it is
+  -- told, and whether it opens what it is asked to while it runs.
+  fn tell(pid: integer, say: fn(WmAppEvents) -> nil) -> nil
+  fn listens(pid: integer) -> boolean
+  fn takesOpens(pid: integer) -> boolean
+
+  -- What the screen shows changed; the window `id` has a new picture.
+  fn note(reason: string) -> nil
+  fn framedNow(id: integer) -> nil
+
+  fn openDockMenu(name: string, x: float, y: float) -> nil
+  fn closeDockMenu() -> nil
+  fn openNamed(name: string, arguments: table<string>) -> boolean
+
+  -- Whether there is a desktop to right-click, and whether windows float
+  -- on it, so that it can have files.
+  fn hasDesktop() -> boolean
+  fn hasDeskFiles() -> boolean
+
+  -- What the keyboard is in, a window or the desktop's files.
+  fn inUse() -> Client?
+  fn isLocked() -> boolean
+  -- A tablet's home screen or its app switcher, or on the way there.
+  fn isLeaving() -> boolean
+  -- Files are being dragged.
+  fn carries() -> boolean
+end

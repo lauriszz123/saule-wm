@@ -1,0 +1,88 @@
+-- Windows programs (`.exe`, `.msi`), which Wine opens: one is asked about
+-- the first time, as a Mac asks about an app that came from the internet.
+-- Opened by a double click like a picture, it can do all its person can.
+-- What was agreed to is kept in a file of its own, a line each; a program
+-- changed since is asked about again.
+
+from KeptFile import KeptFile
+
+export class WindowsPrograms
+  -- As many as are remembered, the oldest forgotten first.
+  static most: integer = 200
+
+  -- The desktop entry they are opened by.
+  static entry: string = "wine"
+
+  -- The one being asked about, or "".
+  path: string = ""
+
+  -- Whether the file at `path` is one.
+  static fn has(path: string) -> boolean
+    local lower = String.lower(path)
+    return String.starts(path, "/") and (String.ends(lower, ".exe") or String.ends(lower, ".msi"))
+  end
+
+  static local fn folder() -> string
+    return (Os.getenv("XDG_CONFIG_HOME") ?? ((Os.getenv("HOME") ?? "") .. "/.config")) .. "/saule"
+  end
+
+  static fn file() -> string
+    return WindowsPrograms.folder() .. "/windows-programs"
+  end
+
+  -- The file's name as the question says it: a long one cut in the middle.
+  static fn named(path: string) -> string
+    local parts = String.split(path, "/")
+    local name = parts[#parts]
+    if String.len(name) > 40 then
+      name = String.sub(name, 1, 24) .. "…" .. String.sub(name, String.len(name) - 13)
+    end
+    return name
+  end
+
+  -- The program as it is now.
+  static local fn line(path: string) -> string
+    local info = Os.fsInfo(path)
+    local now = ""
+    if info != nil then
+      now = "${info!.size} ${info!.modifiedAt}"
+    end
+    return now .. " " .. String.replace(path, "\n", " ")
+  end
+
+  static local fn lines() -> table<string>
+    local file = Io.open(WindowsPrograms.file(), IoMode.Read)
+    if file == nil then
+      return {}
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    local out: table<string> = {}
+    for line in String.split(text, "\n") do
+      if line != "" then
+        Table.insert(out, line)
+      end
+    end
+    return out
+  end
+
+  static fn agreed(path: string) -> boolean
+    local now = WindowsPrograms.line(path)
+    for line in WindowsPrograms.lines() do
+      if line == now then
+        return true
+      end
+    end
+    return false
+  end
+
+  static fn agree(path: string) -> nil
+    local lines = WindowsPrograms.lines()
+    Table.insert(lines, WindowsPrograms.line(path))
+    while #lines > WindowsPrograms.most do
+      Table.remove(lines, 1)
+    end
+    Os.mkdir(WindowsPrograms.folder(), true)
+    KeptFile.write(WindowsPrograms.file(), String.join("\n", lines) .. "\n")
+  end
+end

@@ -23,7 +23,7 @@
 -- comes and when it goes, not as it moves.
 
 import shine
-from uikit import *
+from uikit import BuildContext, Element, GestureArea, Memo, Motion, Positioned, Repaint, Spacer, View, ZStack
 from wm import Session, TouchInput
 from Palette import Palette
 from Dock import Dock

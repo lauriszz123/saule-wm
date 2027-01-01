@@ -1,0 +1,92 @@
+import shine
+from wm.Client import Client
+from wm.Spaces import Spaces
+from wm.SpacesFollow import SpacesFollow
+from wm.Split import Split
+
+-- Which desktops are on which display, as displays come and go.
+
+class Rows
+  static fn of(spaces: Spaces, display: string) -> string
+    local out: table<string> = {}
+    for workspace in spaces.row(display) do
+      Table.insert(out, tostring(workspace.number))
+    end
+    return String.join(" ", out)
+  end
+
+  -- A window on number `number`.
+  static fn put(spaces: Spaces, number: integer) -> nil
+    local client = Client(number, "window", number, 100.0, 100.0, true)
+    client.floating = true
+    spaces.of(number)!.add(client, Split.Horizontal)
+  end
+end
+
+describe "The desktops of several displays" do
+  test "with one display are as they were" do
+    local spaces = Spaces()
+    spaces.add()
+    spaces.add()
+    expect(SpacesFollow.follow(spaces, "", {"own"})).toBeFalse()
+    expect(SpacesFollow.follow(spaces, "own", {"own"})).toBeFalse()
+    expect(Rows.of(spaces, "")).toBe("1 2")
+  end
+
+  test "a display plugged in has one made for it" do
+    local spaces = Spaces()
+    spaces.add()
+    expect(SpacesFollow.follow(spaces, "own", {"own", "tv"})).toBeTrue()
+    expect(Rows.of(spaces, "")).toBe("1")
+    expect(Rows.of(spaces, "tv")).toBe("2")
+  end
+
+  test "one pulled out leaves its desktops with the main one, and has them again" do
+    local spaces = Spaces()
+    spaces.add()
+    SpacesFollow.follow(spaces, "own", {"own", "tv"})
+    spaces.add("tv")
+    Rows.put(spaces, 2)
+    SpacesFollow.follow(spaces, "own", {"own"})
+    expect(Rows.of(spaces, "")).toBe("1 2 3")
+    -- The empty one goes; the one with a window waits.
+    SpacesFollow.tidy(spaces, 1)
+    expect(Rows.of(spaces, "")).toBe("1 2")
+    spaces.add()
+    expect(SpacesFollow.follow(spaces, "own", {"own", "tv"})).toBeTrue()
+    expect(Rows.of(spaces, "")).toBe("1 4")
+    expect(Rows.of(spaces, "tv")).toBe("2")
+  end
+
+  test "the main one pulled out, the other is the main one until it is back" do
+    local spaces = Spaces()
+    spaces.add()
+    SpacesFollow.follow(spaces, "tv", {"tv", "own"})
+    expect(Rows.of(spaces, "own")).toBe("2")
+    SpacesFollow.follow(spaces, "tv", {"own"})
+    expect(Rows.of(spaces, "")).toBe("2 1")
+    SpacesFollow.follow(spaces, "own", {"tv", "own"})
+    expect(Rows.of(spaces, "")).toBe("1")
+    expect(Rows.of(spaces, "own")).toBe("2")
+  end
+
+  test "another made the main one, windows stay on their display" do
+    local spaces = Spaces()
+    spaces.add()
+    SpacesFollow.follow(spaces, "own", {"own", "tv"})
+    SpacesFollow.follow(spaces, "own", {"tv", "own"})
+    expect(Rows.of(spaces, "")).toBe("2")
+    expect(Rows.of(spaces, "own")).toBe("1")
+    expect(spaces.of(1)!.home).toBe("")
+  end
+
+  test "with as many as there can be, one is given from another" do
+    local spaces = Spaces()
+    for i = 1, Spaces.most do
+      spaces.add()
+    end
+    SpacesFollow.follow(spaces, "own", {"own", "tv"})
+    expect(#spaces.row("tv")).toBe(1)
+    expect(#spaces.all).toBe(Spaces.most)
+  end
+end

@@ -114,12 +114,13 @@ export class Search
       Table.insert(out, SearchHit("app", program.name, "App", program))
     end
 
-    -- Linux apps (the Wayland bridge's list): by name, but not one called
-    -- as an app here is.
+    -- Linux apps (the Wayland bridge's list): by name, told apart from an
+    -- app here that is called the same, and but once where they are among
+    -- `programs` already (a tablet's).
     for line in String.split(System.read(Search.linuxList), "\n") do
       local parts = String.split(line, "\t")
       local id = parts[1] ?? ""
-      local name = parts[2] ?? ""
+      local name = Program.apart(parts[2] ?? "")
       if id != "" and name != "" and String.contains(String.lower(name), wanted) then
         local taken = false
         for program in programs do

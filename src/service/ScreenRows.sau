@@ -1,0 +1,143 @@
+-- The displays as Settings has them (`WmDisplay`), and what it says to do
+-- with them, kept to what they can: the values come from another process.
+
+import shine
+from "wmapi" import WmDisplay
+from wm import Monitor, ScreenLayout, Screens
+
+export class ScreenRows
+  -- Every display, the main one first, a dark one last.
+  static fn all() -> table<WmDisplay>
+    local lit: table<Monitor> = {}
+    local dark: table<Monitor> = {}
+    for screen in Screens.there do
+      if screen.builtIn and Screens.coversLid() then
+        Table.insert(dark, screen)
+      else
+        Table.insert(lit, screen)
+      end
+    end
+    local rows: table<WmDisplay> = {}
+    for screen in Screens.choices.arrange(lit) do
+      local row = ScreenRows.of(screen)
+      row.main = #rows == 0
+      Table.insert(rows, row)
+    end
+    for screen in dark do
+      local row = ScreenRows.of(screen)
+      row.dark = true
+      Table.insert(rows, row)
+    end
+    ScreenRows.number(rows)
+    return rows
+  end
+
+  -- Several of one name are told apart: "DELL U2415 (1)" and "(2)", in the
+  -- order they are plugged in, wherever they are put.
+  static local fn number(rows: table<WmDisplay>) -> nil
+    local counted: table<string, integer> = {}
+    for row in rows do
+      counted[row.name] = (counted[row.name] ?? 0) + 1
+    end
+    local given: table<string, integer> = {}
+    for screen in Screens.there do
+      for row in rows do
+        local name = row.name
+        if row.id == screen.id and (counted[name] ?? 0) > 1 then
+          local n = (given[name] ?? 0) + 1
+          given[name] = n
+          row.name = name .. " (" .. tostring(n) .. ")"
+        end
+      end
+    end
+  end
+
+  static local fn of(screen: Monitor) -> WmDisplay
+    local row = WmDisplay()
+    row.id = screen.id
+    row.name = screen.name
+    if screen.builtIn then
+      row.name = "Built-in Display"
+    elseif row.name == "" then
+      row.name = "Display"
+    end
+    row.builtIn = screen.builtIn
+    row.width = screen.pixelsW
+    row.height = screen.pixelsH
+    row.rate = screen.rate
+    row.modes = Displays.modes(screen.id)
+    row.scale = Screens.choices.display(screen.id).scale
+    if screen.id == Screens.own() then
+      row.scale = Screens.wanted
+    end
+    row.scaleNow = screen.scale
+    row.left = screen.left
+    row.top = screen.top
+    row.wide = screen.wide()
+    row.high = screen.high()
+    return row
+  end
+
+  static fn set(id: string, width: integer, height: integer, rate: float, scale: float) -> nil
+    local there = false
+    for screen in Screens.there do
+      there = there or screen.id == id
+    end
+    if not there then
+      return
+    end
+    local one = Screens.choices.display(id)
+    for mode in Displays.modes(id) do
+      local size, hertz = ScreenRows.mode(mode)
+      if size == tostring(width) .. "x" .. tostring(height) and Math.abs(hertz - rate) < 0.02 then
+        one.width = width
+        one.height = height
+        one.rate = hertz
+      end
+    end
+    one.scale = 0.0
+    if scale > 0.0 then
+      one.scale = Math.clamp(scale, 1.0, 2.5)
+    end
+    Screens.chosen()
+  end
+
+  -- "1920x1080 59.94": the size, and how many times a second.
+  static fn mode(said: string) -> (string, float)
+    local part = String.split(said, " ")
+    return part[1] ?? "", ((part[2] ?? "") as float?) ?? 0.0
+  end
+
+  static fn arrange(main: string, places: table<string>, mirrored: boolean) -> nil
+    local lit: table<Monitor> = {}
+    for screen in Screens.there do
+      if not (screen.builtIn and Screens.coversLid()) then
+        Table.insert(lit, screen)
+      end
+    end
+    if #lit < 2 then
+      return
+    end
+    local laid = Screens.choices.arrange(lit)
+    for place in places do
+      local part = String.split(place, "\t")
+      for screen in laid do
+        if screen.id == (part[1] ?? "") then
+          screen.left = ((part[2] ?? "") as float?) ?? screen.left
+          screen.top = ((part[3] ?? "") as float?) ?? screen.top
+        end
+      end
+    end
+    local ordered: table<Monitor> = {}
+    for screen in laid do
+      if screen.id == main then
+        Table.insert(ordered, screen, 1)
+      else
+        Table.insert(ordered, screen)
+      end
+    end
+    ScreenLayout.settle(ordered)
+    Screens.choices.keep(ordered, mirrored)
+    Screens.chosen()
+  end
+end

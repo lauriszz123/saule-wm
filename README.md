@@ -57,7 +57,8 @@ and apps are its children.
 
 The window manager's shortcuts are held with its key, "Mod". On Saule Linux
 that is Super, used as a Mac uses Command (Super+Space opens the launcher,
-Ctrl+Super+Q locks, Alt+Super+Esc force quits). Nested in another desktop,
+Super+Q quits the app in front, Ctrl+Super+Q locks, Alt+Super+Esc force
+quits). Nested in another desktop,
 which keeps Super for itself, it is:
 
 | Desktop | Mod | Launcher | Lock | Force quit |
@@ -67,8 +68,8 @@ which keeps Super for itself, it is:
 | Linux (GNOME, KDE) | Alt | Alt+D | Alt+L | Alt+Shift+K |
 
 Quitting the window manager is Ctrl+Alt+Q on Saule Linux, Mod+Shift+E nested.
-The rest are the same everywhere: Mod+arrows, Mod+Shift+arrows, Mod+1…4,
-Mod+Shift+1…4, Mod+H/V, Mod+R, Mod+Shift+Space (float), Mod+Shift+Q (close).
+The rest are the same everywhere: Mod+arrows, Mod+Shift+arrows, Mod+1…9,
+Mod+Shift+1…9, Mod+H/V, Mod+R, Mod+Shift+Space (float), Mod+Shift+Q (close).
 Ctrl+Space goes on to the next keyboard layout (Ctrl+Alt+K nested).
 The system menu shows the keys in use. `SAULE_WM_KEY=super`, `alt` or
 `ctrl+alt` overrides the guess, and `SAULE_LOG=wm.keys=trace` logs every key
@@ -144,9 +145,91 @@ wmapi's `WmApp.describe(name, version, about, settings: true)`; choosing
 connected, a screenshot saved). **Screenshots**: Print Screen or
 Mod+Shift+S saves the screen as a PNG in `~/Pictures`.
 
+**The screen is recorded** (`ScreenRecording`) from the screenshot
+toolbar (Mod+Shift+5), or a tablet's Control Centre: all of it, a window
+or a part, with the computer's sound and the microphone if they are
+chosen, into `~/Movies`. The red sign in the bar stops it. What encodes is
+`ffmpeg`, handed the frames that changed by Shine (`Compositor.record`):
+where it is not installed, as on a stick, recording is not offered. Sound
+has an encoder of its own (`RecordedSound`), and the two are put together
+at the end, or at the next login after a power cut.
+
+**Clipboard history** (`CopyHistory`, Mod+Shift+V, or the clipboard's key
+on the touch keyboard): the last 50 texts, pictures and files copied, in
+memory only and gone as the session ends. What a password manager marks
+as secret is left out.
+
+**Windows open again** after a restart or logging out (`Reopen`), unless
+the question that asks first is told not to. They are written down every
+few seconds in `~/.config/saule/windows`, for after a power cut. On a
+tablet the apps are cards in the switcher, started when one is tapped
+(`Asleep`).
+
 A window that loses the keyboard is always told (`Compositor.sendFocus`),
 and Shine then lets go of every key it held: a shortcut that takes the
 keyboard away would otherwise leave its Ctrl held in the app for good.
+
+## Desktops
+
+There is one desktop at first, and up to sixteen (`Spaces`), as a Mac's
+Spaces: + in Mission Control (Control and Up) makes one, the cross on its
+picture takes it away, its windows going to the one beside it, and they
+are dragged into another order there. They are kept in
+`~/.config/saule/desktops` (`service/Desktops.sau`).
+
+From one to the next, the screen slides (`SpaceSlide`):
+
+- three fingers across a touchpad, which the desktops follow
+  (`SpaceFingers`), and up for Mission Control, each with a switch in
+  Settings › Trackpad;
+- Control and Left or Right where windows float, Control, Mod and the
+  arrow where they are tiled, held to go on (`SpaceKeys`). Mod and a number goes to that one;
+- a window dragged to the screen's edge and held there (`SpaceEdge`), or
+  onto a desktop's picture or the + in Mission Control (`MissionDrag`).
+
+Where windows float, an app that fills the screen is a desktop of its own
+(`FullSpaces`), just right of the one it was on, and gone with it. The bar
+and its numbers do not count it, no window can be put on it but the app's
+dialogs, and Mission Control shows it by the app's name, with a way out in
+place of the cross. Its page (`FullPages`) lies over the bar, the windows
+and the Dock, which are not drawn under it at rest.
+
+There, by the green button (`GreenButton`; with Option held it makes the
+window large instead, its sign and name saying so), by Control, Mod and F or
+by the app's menu, and back the same way. A window of a fixed size has no full
+screen. With the pointer at the top edge the menu bar comes over the app, and
+its title bar with the buttons (`FullReveal`), and at the foot the Dock
+(`DockReveal`): not with a button held, nor while the app holds the pointer
+(`Client.holdsPointer`, a game's). The app is told of no other size for it.
+One made so by hand is so again after a restart; one that did it itself, a
+video, comes back as a window.
+
+An app opens on the desktop it was asked for on, however long it takes
+(`OpensOn`).
+
+A window says which desktop it is on by a number the desktop keeps for
+good; the number on the bar is its place in the row.
+
+## Files on the desktop
+
+On a computer with floating windows, what is in `~/Desktop` lies over the
+wallpaper. The icons are Files' (saule-linux-apps' `files`, started with
+`desktop:`), in a window of its own under all others that is clear between
+them (`DeskFiles`, `DeskLayer`). It is started only while the system says
+there is something there (`System.deskItems`), or something is asked of or
+dragged onto an empty desktop, and ended a minute after the last is gone.
+A right click opens `DeskMenu`, whose items are the app's
+(`WmApp.contextMenu`) or, on an empty desktop, `DeskMenuItems`. Tiled, and
+on a tablet or phone, there are no icons.
+
+## Quick Look
+
+An app that shows files asks for one to be looked at
+(`WmApp.quickLook`), says where its icon is, and keeps the keyboard. The
+file is drawn by Preview, started with `look:` and kept for half a minute
+(`QuickLook`), in a panel that grows out of the icon (`LookPanel`); what is
+pressed in it is told to the app. It closes as another window has the
+keyboard.
 
 ## Windows in motion, and the switcher
 

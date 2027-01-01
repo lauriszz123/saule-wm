@@ -1,0 +1,88 @@
+-- What the Wayland bridge says of a Linux app's window in its title,
+-- where that begins with a tab, which no title of an app's own does (the
+-- bridge sees to it): words with tabs between them, the kind first.
+--
+--   popup PARENT X Y              a menu, list or tooltip of window PARENT,
+--                                 its top left so far, in the screen's
+--                                 pixels, from that of the app's part
+--   cursor                        a picture for the pointer
+--   status KEY NAME               an app's item in the bar, its picture the
+--                                 window's; KEY is the item's own name for
+--                                 itself, NAME what it is called
+--   over PARENT modal|"" TITLE    a dialog of window PARENT
+--   app ENTRY NAME TITLE          whose window it is, as it opens
+--   cover ACROSS left|right       how much of the bar its app draws is the
+--                                 app's own window buttons, in points, to
+--                                 be drawn over, and at which end of it
+--   least WIDE HIGH               the smallest its app can be shown, in
+--                                 points; 0 where it does not say
+--   hold on|off                   its app has the pointer held in place, or
+--                                 no longer
+
+export class WindowSaid
+  kind: string
+  parent: integer = 0
+  x: integer = 0
+  y: integer = 0
+  modal: boolean = false
+  across: float = 0.0
+  right: boolean = false
+  wide: float = 0.0
+  high: float = 0.0
+  -- The app, as `Compositor.app` has it: its entry, a tab and its name.
+  app: string = ""
+  title: string = ""
+  held: boolean = false
+  -- An item of the bar's name for itself.
+  key: string = ""
+
+  fn init(kind: string)
+    self.kind = kind
+  end
+
+  -- What `title` says, or nil where it is only a title.
+  static fn of(title: string) -> WindowSaid?
+    if not String.starts(title, "\t") then
+      return nil
+    end
+    local words = String.split(title, "\t")
+    local said = WindowSaid(words[2] ?? "")
+    local number = fn(at: integer) -> integer
+      return ((words[at] ?? "0") as integer?) ?? 0
+    end
+    match said.kind
+      case "popup" then
+        said.parent = number(3)
+        said.x = number(4)
+        said.y = number(5)
+      case "over" then
+        said.parent = number(3)
+        said.modal = words[4] == "modal"
+        said.title = WindowSaid.rest(words, 5)
+      case "app" then
+        said.app = (words[3] ?? "") .. "\t" .. (words[4] ?? "")
+        said.title = WindowSaid.rest(words, 5)
+      case "status" then
+        said.key = words[3] ?? ""
+        said.title = WindowSaid.rest(words, 4)
+      case "cover" then
+        said.across = Math.max(number(3) as float, 0.0)
+        said.right = words[4] == "right"
+      case "hold" then
+        said.held = words[3] == "on"
+      case "least" then
+        said.wide = Math.max(number(3) as float, 0.0)
+        said.high = Math.max(number(4) as float, 0.0)
+      case _ then nil
+    end
+    return said
+  end
+
+  static local fn rest(words: table<string>, first: integer) -> string
+    local kept: table<string> = {}
+    for i = first, #words do
+      Table.insert(kept, words[i])
+    end
+    return String.join(" ", kept)
+  end
+end

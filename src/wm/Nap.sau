@@ -1,0 +1,568 @@
+-- The computer left alone, and its sleep, whoever asked for it. Every
+-- frame (`frame`), from how long nobody has touched it:
+--
+--   the screen dims, goes off (the ui's `ScreenOff`), and the computer
+--   sleeps, each at its time (`Rest`), unless something keeps it awake
+--   (`Awake`, and what saule-system sees for itself)
+--
+-- To sleep, the screen goes dark first, and locks where it is to be, so
+-- that nothing of what was on it is seen as it wakes; then saule-system
+-- is asked (`sleep …`, its `system/src/sleep.rs`) and told it is so
+-- (`sleep ready`). Its `power` status says how it went:
+--
+--   slept        lit again, unless the lid is closed or nobody woke it
+--   busy         something is under way: left dark, asked again later
+--   failed       lit, and said, where somebody had asked; left alone, it
+--                stays dark, and is tried a few times more at most
+--
+-- What wakes the screen does nothing else, whatever was touched: a key
+-- comes by `Session.wake`, the pointer and a controller are seen here.
+-- A tablet and a phone left alone have one time (Auto-Lock), and do not
+-- sleep by themselves: their screen goes off and they lock. Their battery
+-- empty, they are shut down (`EmptyBattery`).
+
+from log import Logger
+from uikit import Activity
+from Alerts import Alerts
+from Client import Client
+from Keymap import Keymap
+from Media import Media
+from Rest import Rest
+from Screens import Screens
+from Session import Session
+from SessionEnd import SessionEnd
+from System import System
+
+export class Nap
+  static local log: Logger = Logger("wm.sleep")
+
+  -- Windows' new pictures are counted from here on without a touch.
+  static watchFrom: float = 2.0
+  -- An answer of the system that has not come by then never will.
+  static patience: float = 45.0
+  -- And this long after it said that it is at it: the kernel alone may
+  -- wait 20 seconds for a driver before it gives up, and is asked again.
+  static trying: float = 150.0
+  -- A lid closed this long with the computer awake: whatever kept it is
+  -- over, or it woke in a bag.
+  static lidWait: float = 30.0
+  -- How low the battery is when that is said, and when the computer
+  -- sleeps rather than go out.
+  static lowComputer: table<integer> = {10}
+  static lowTablet: table<integer> = {20, 10}
+  static empty: integer = 2
+
+  -- True when something changed that the screen shows. Only where this is
+  -- the computer's own screen: in a window on another desktop, that
+  -- desktop does its own.
+  static fn frame(session: Session, left: float) -> boolean
+    if Keymap.host != "saule" then
+      return false
+    end
+    local rest = session.rest
+    Nap.hurried(session)
+    local tablet = session.tabletDevice()
+    local alone = left
+    if Nap.switchedCharger(rest) or Nap.lidOpened(rest) then
+      Activity.touch()
+      alone = 0.0
+    end
+    -- Somebody is there: what was given up on may be tried again.
+    if alone < 1.0 then
+      rest.tried = 0
+      rest.againAt = 0.0
+    end
+    Nap.batteryLow(session, tablet)
+    if tablet then
+      local said = Nap.tabletEmpty(session)
+      if said or rest.empty.counting() then
+        return said
+      end
+    end
+
+    local kept = Nap.holds(session, alone)
+    if kept != "" then
+      rest.heldAt = Os.clock()
+    end
+    local idle = Math.min(alone, Os.clock() - rest.heldAt)
+    local changed = Nap.dim(session, idle)
+    if Nap.asked(session, alone) then
+      return true
+    end
+    if tablet then
+      Nap.say(rest, kept, session.lockAfter, alone)
+      return Nap.tabletLeft(session, idle) or changed
+    end
+    local battery = System.battery and not System.charging
+    Nap.say(rest, kept, rest.offAfter(battery), alone)
+    return Nap.computerLeft(session, idle, battery) or changed
+  end
+
+  -- `SAULE_WM_IDLE=5,10` dims after 5 seconds and turns the screen off
+  -- after 10, whatever Settings says, and with a third number the
+  -- computer sleeps after that: for working on this without the wait.
+  static local fn hurried(session: Session) -> nil
+    local asked = String.split(Os.getenv("SAULE_WM_IDLE") ?? "", ",")
+    if #asked < 2 then
+      return
+    end
+    local rest = session.rest
+    session.dimAfter = (asked[1] as integer?) ?? session.dimAfter
+    session.lockAfter = (asked[2] as integer?) ?? session.lockAfter
+    rest.offBattery = session.lockAfter
+    rest.offCharger = session.lockAfter
+    if #asked > 2 then
+      rest.sleepBattery = (asked[3] as integer?) ?? rest.sleepBattery
+      rest.sleepCharger = rest.sleepBattery
+    end
+  end
+
+  -- The charger put in or pulled out: somebody is there. Not with the lid
+  -- closed, as in a bag or on a shelf.
+  static local fn switchedCharger(rest: Rest) -> boolean
+    if not System.batteryRead or not System.battery then
+      return false
+    end
+    local was = rest.charger
+    rest.charger = System.charging
+    return was != nil and was! != System.charging and System.lid != "closed"
+  end
+
+  -- The lid opened: it lights the screen, whatever closing it did.
+  static local fn lidOpened(rest: Rest) -> boolean
+    local was = rest.lid
+    rest.lid = System.lid
+    return was == "closed" and System.lid == "open"
+  end
+
+  static local fn dim(session: Session, idle: float) -> boolean
+    local dim = session.dimAfter > 0 and idle >= (session.dimAfter as float)
+    if dim == session.dimmed then
+      return false
+    end
+    session.dimmed = dim
+    if dim then
+      Nap.log.debug("screen dimmed")
+    end
+    return true
+  end
+
+  -- A tablet's battery running out: said, and the tablet shut down
+  -- (`EmptyBattery`). Whether what is on the screen changed.
+  static local fn tabletEmpty(session: Session) -> boolean
+    if session.exitCode != 0 then
+      return false
+    end
+    local rest = session.rest
+    match rest.empty.step(rest.going != "" or System.sleeping)
+      case "say" then
+        Nap.log.warn("battery empty, shutting down", {charge: System.charge, microvolts: System.batteryVolts})
+        session.dimmed = false
+        session.wake("the empty battery")
+        Alerts.notice()
+        return true
+      case "off" then
+        Nap.log.info("shut-down called off", {charge: System.charge, charging: System.charging})
+        -- Left alone is counted from here.
+        Activity.touch()
+        return true
+      case "end" then session.leave(SessionEnd.powerOff)
+      case _ then nil
+    end
+    return false
+  end
+
+  -- A tablet left alone goes off and locks, as an iPad's Auto-Lock does,
+  -- password or not; not while it is being set up.
+  static local fn tabletLeft(session: Session, idle: float) -> boolean
+    if session.lockAfter <= 0 or idle < (session.lockAfter as float) then
+      return false
+    end
+    if session.screenOff or session.settingUp then
+      return false
+    end
+    Nap.log.info("left alone", {seconds: session.lockAfter})
+    session.pressPower()
+    return true
+  end
+
+  -- What was asked for, here or of the system, and the dark screen
+  -- touched. True when that was all for this frame.
+  static local fn asked(session: Session, alone: float) -> boolean
+    local rest = session.rest
+    if Nap.answered(session) then
+      return true
+    end
+    if rest.going != "" then
+      Nap.goOn(session, alone)
+      return true
+    end
+    -- Begun by the system: the lid.
+    if System.sleeping then
+      Nap.go(session, "system")
+      return true
+    end
+    if rest.wanted then
+      rest.wanted = false
+      Nap.go(session, "asked")
+      return true
+    end
+    if session.screenOff and not session.tabletDevice() then
+      -- Somebody back: the pointer, a click, a controller. A key wakes
+      -- it itself, and is told after this frame that there was one: a
+      -- frame is waited for it, or what it types would be the app's.
+      if Os.clock() - alone > rest.darkAt then
+        if rest.touched then
+          session.wake("the pointer")
+        end
+        rest.touched = not rest.touched
+        return true
+      end
+      rest.touched = false
+      if rest.due() then
+        Nap.lock(session)
+      end
+    end
+    return not session.settingUp and Nap.lidLeft(session)
+  end
+
+  static local fn computerLeft(session: Session, idle: float, battery: boolean) -> boolean
+    local rest = session.rest
+    if session.settingUp then
+      return false
+    end
+    if Nap.batteryEmpty(session) then
+      return true
+    end
+    local off = rest.offAfter(battery)
+    if off > 0 and idle >= (off as float) and not session.screenOff then
+      Nap.log.info("left alone", {seconds: off})
+      Nap.dark(session)
+      return true
+    end
+    local sleep = rest.sleepAfter(battery)
+    if sleep > 0 and idle >= (sleep as float) and rest.mayTry(Os.clock()) then
+      local by = Nap.keeps(session)
+      if by != "" then
+        Nap.kept(rest, by)
+        rest.againAt = Os.clock() + 1.0
+        return false
+      end
+      Nap.go(session, "idle")
+      return true
+    end
+    return false
+  end
+
+  -- The computer's screen off, locked as the setting has it.
+  static fn dark(session: Session) -> nil
+    if session.screenOff then
+      return
+    end
+    session.screenOff = true
+    session.rest.off()
+    session.closeMenu()
+    Nap.log.info("screen off")
+  end
+
+  -- A tablet locks without a password too, as an iPad does.
+  static local fn lock(session: Session) -> nil
+    if session.locked or session.settingUp then
+      return
+    end
+    if session.needsPassword() or session.tabletDevice() then
+      session.lock()
+    end
+  end
+
+  -- On the way to sleep, for `why`: "asked", "idle", "lid", "battery", or
+  -- "system" where it is being done already.
+  static local fn go(session: Session, why: string) -> nil
+    local rest = session.rest
+    rest.why = why
+    rest.going = "dark"
+    rest.wakeWanted = ""
+    rest.askedAt = Os.clock()
+    Nap.log.info("going to sleep", {why: why})
+    Nap.dark(session)
+  end
+
+  -- The next step of it, each frame.
+  static local fn goOn(session: Session, alone: float) -> boolean
+    local rest = session.rest
+    -- Left alone and somebody is back before it has begun: it does not.
+    -- Asked for, a touch of the pointer does not undo it.
+    if rest.why == "idle" and not System.sleeping then
+      if rest.wakeWanted != "" or Os.clock() - alone > rest.askedAt then
+        System.tell("sleep not")
+        Nap.stop(session, rest.wakeWanted)
+        return true
+      end
+    end
+    if rest.going == "dark" then
+      if session.screenDark < 1.0 then
+        return false
+      end
+      -- A tablet locks whenever its screen goes off.
+      if rest.passwordAfter == 0 or session.tabletDevice() then
+        rest.lockDue = false
+        Nap.lock(session)
+      end
+      -- A recording's file is closed first: it would be broken, or hours
+      -- long, had the clock jumped in it.
+      if session.recording then
+        session.stopRecording()
+        session.film.finish(2.0)
+      end
+      rest.going = "asked"
+      rest.sleptBefore = System.slept
+      match rest.why
+        case "system" then nil
+        case "asked" then System.ask("sleep")
+        case _ then System.ask("sleep " .. rest.why)
+      end
+      System.tell("sleep ready")
+      return true
+    end
+    local patience = Nap.patience
+    if System.sleeping then
+      patience = Nap.trying
+    end
+    if Os.clock() - rest.askedAt > patience or not System.there then
+      Nap.log.error("the system did not answer", {asked: "sleep"})
+      Nap.stop(session, "no answer")
+      return true
+    end
+    return false
+  end
+
+  -- No longer on the way: lit again.
+  static local fn stop(session: Session, why: string) -> nil
+    session.rest.going = ""
+    Activity.touch()
+    session.wake(why)
+  end
+
+  -- What the system said since it was last asked. True for something new.
+  static local fn answered(session: Session) -> boolean
+    local rest = session.rest
+    if not System.there then
+      return false
+    end
+    if rest.sleeps < 0 or System.sleeps < rest.sleeps then
+      -- The first look, or saule-system started again and counts anew.
+      rest.sleeps = System.sleeps
+      rest.failures = System.sleepFailures
+      rest.busy = System.sleepBusy
+      return false
+    end
+    if System.sleeping then
+      return false
+    end
+    if System.sleeps > rest.sleeps then
+      rest.sleeps = System.sleeps
+      Nap.back(session)
+      return true
+    end
+    if System.sleepFailures > rest.failures then
+      rest.failures = System.sleepFailures
+      Nap.failed(session)
+      return true
+    end
+    if System.sleepBusy > rest.busy then
+      rest.busy = System.sleepBusy
+      rest.going = ""
+      rest.said = System.sleepBusyWith
+      rest.againAt = Os.clock() + Rest.soon
+      if rest.wakeWanted != "" then
+        Nap.stop(session, rest.wakeWanted)
+      end
+      return true
+    end
+    return false
+  end
+
+  -- It has slept.
+  static local fn back(session: Session) -> nil
+    local rest = session.rest
+    local alone = rest.why == "idle" and rest.wakeWanted == ""
+    -- Asleep before the screen could be seen to: locked now, before
+    -- anything of it is shown.
+    if not session.screenOff and (rest.passwordAfter >= 0 or session.tabletDevice()) then
+      Nap.lock(session)
+    end
+    rest.going = ""
+    rest.emptyAt = Os.clock() + Rest.soon
+    rest.wokeAt = Os.clock()
+    Nap.log.info("awake", {by: System.woken, slept: System.slept - rest.sleptBefore})
+    if rest.due() then
+      Nap.lock(session)
+    end
+    if System.wokeAtOnce and alone then
+      rest.putOff(Os.clock())
+      return
+    end
+    if System.lid == "closed" and not Nap.usedClosed() then
+      rest.darkAt = Os.clock()
+      return
+    end
+    local why = rest.wakeWanted
+    if why == "" then
+      why = System.woken
+    end
+    Nap.stop(session, why)
+  end
+
+  -- It could not.
+  static local fn failed(session: Session) -> nil
+    local rest = session.rest
+    rest.going = ""
+    Nap.log.error("could not sleep", {reason: System.sleepFailure})
+    if rest.why == "asked" or rest.wakeWanted != "" then
+      Nap.stop(session, "the sleep that failed")
+      session.notify("Sleep Not Available", "This computer could not go to sleep. The reason is included in the system report.")
+      return
+    end
+    rest.putOff(Os.clock())
+  end
+
+  -- Closed, and in use on another display: on the charger, as a Mac.
+  static local fn usedClosed() -> boolean
+    return Screens.coversLid() and (System.charging or not System.battery)
+  end
+
+  -- The lid closed and the computer awake still.
+  static local fn lidLeft(session: Session) -> boolean
+    local rest = session.rest
+    if System.lid != "closed" or System.lidAction != "sleep" or Nap.usedClosed() then
+      rest.closedAt = -1.0
+      -- Closed with "Lock Screen": locked (`Power`), and dark, as nobody
+      -- sees it.
+      if System.lid == "closed" and System.lidAction == "lock" and session.locked and not Nap.usedClosed() then
+        Nap.dark(session)
+      end
+      return false
+    end
+    if rest.closedAt < 0.0 then
+      rest.closedAt = Os.clock()
+    end
+    if Os.clock() - rest.closedAt < Nap.lidWait or not rest.mayTry(Os.clock()) then
+      return false
+    end
+    rest.closedAt = Os.clock()
+    Nap.go(session, "lid")
+    return true
+  end
+
+  static local fn batteryEmpty(session: Session) -> boolean
+    local rest = session.rest
+    local on = System.battery and not System.charging
+    if not on or not System.batteryRead or System.charge > Nap.empty or Os.clock() < rest.emptyAt then
+      return false
+    end
+    rest.emptyAt = Os.clock() + Rest.soon
+    Nap.go(session, "battery")
+    return true
+  end
+
+  -- Said once at each level, until it is charged.
+  static local fn batteryLow(session: Session, tablet: boolean) -> nil
+    local rest = session.rest
+    if not System.batteryRead or not System.battery then
+      return
+    end
+    if System.charging then
+      rest.warned = 100
+      return
+    end
+    local levels = Nap.lowComputer
+    if tablet then
+      levels = Nap.lowTablet
+    end
+    local reached = 100
+    for level in levels do
+      if System.charge <= level then
+        reached = level
+      end
+    end
+    if reached >= rest.warned or session.settingUp then
+      return
+    end
+    rest.warned = reached
+    local body = tostring(System.charge) .. "% battery remaining."
+    if not tablet then
+      body = "This computer will sleep soon unless it is plugged into a power outlet."
+    end
+    session.notify("Low Battery", body)
+  end
+
+  -- Who keeps the screen on, "" for nobody. Not once it is locked: what
+  -- plays behind the lock screen is seen by nobody.
+  static fn holds(session: Session, alone: float) -> string
+    local awake = session.rest.awake
+    if Os.clock() < session.awakeUntil then
+      return "Keep Awake"
+    end
+    if session.recording then
+      return "a screen recording"
+    end
+    awake.watch(alone >= Nap.watchFrom and not session.screenOff)
+    if session.locked then
+      return ""
+    end
+    local by = awake.by("display")
+    if by != "" then
+      return by
+    end
+    if awake.watching then
+      for client in session.clients do
+        if session.isShown(client) and not client.minimised and awake.moves(client.id) then
+          if client.fullscreen or Nap.plays(session, client) then
+            return session.appName(client)
+          end
+        end
+      end
+    end
+    return ""
+  end
+
+  -- A film: the app plays something, and its window's picture moves.
+  static local fn plays(session: Session, client: Client) -> boolean
+    local name = session.appName(client)
+    for one in Media.all() do
+      if one.state == "playing" and (one.source == "app:" .. tostring(client.pid) or one.app == name) then
+        return true
+      end
+    end
+    return false
+  end
+
+  -- Who keeps the computer from sleeping, the screen off already.
+  static local fn keeps(session: Session) -> string
+    local awake = session.rest.awake
+    local by = awake.by("system")
+    if by == "" then
+      by = awake.by("display")
+    end
+    return by
+  end
+
+  -- What keeps it awake is for the system's log, once it has kept the
+  -- screen on past its time; and over, once somebody is back.
+  static local fn say(rest: Rest, kept: string, after: integer, alone: float) -> nil
+    if kept != "" and after > 0 and alone >= (after as float) then
+      Nap.kept(rest, kept)
+    elseif rest.said != "" and (alone < 1.0 or kept == "" and rest.awake.by("system") == "") then
+      Nap.kept(rest, "")
+    end
+  end
+
+  static local fn kept(rest: Rest, by: string) -> nil
+    if rest.said == by then
+      return
+    end
+    rest.said = by
+    -- An app says its own name: one line of it, and no request more.
+    System.tell("sleep kept " .. String.sub(String.split(by, "\n")[1] ?? "", 1, 60))
+  end
+end

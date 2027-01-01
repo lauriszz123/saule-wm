@@ -3,7 +3,7 @@
 -- where this draws nothing).
 
 import shine
-from uikit import *
+from uikit import Constraints, Element, Size, View
 from Palette import Palette
 
 export class Pinstripes extends View

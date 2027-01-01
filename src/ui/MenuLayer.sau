@@ -10,7 +10,7 @@
 
 import shine
 from uikit import *
-from wm import Session
+from wm import Screens, Session
 from Palette import Palette
 from AppMenu import AppMenu
 from FrameStep import FrameStep
@@ -118,7 +118,17 @@ export class MenuLayer extends View
     if session.appMenuIndex > 0 then
       face.width += 20.0
     end
-    face.left = session.appMenuLeft
+    -- They say where they are in the window, and this is from its own
+    -- display's edge.
+    local origin = Screens.origin().dx
+    face.left = session.appMenuLeft - origin
+    -- Under an app's item, its right edge under the item's.
+    face.trailing = session.appMenuIndex == Session.statusIndex
+    if face.trailing then
+      face.width += 20.0
+      local w, h = Screens.size()
+      face.left = Math.max((w as float) / Display.scale() + origin - session.statusRight, 6.0)
+    end
     face.kept = KeptView(AppMenu(session, session.appMenuIndex))
   end
 

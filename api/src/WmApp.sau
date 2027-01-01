@@ -11,7 +11,8 @@ from uikit import AppLoop
 from WmService import WmService
 from WmSettings import WmSettings
 from WmLink import WmLink, RemoteWm
-from WmAppEvents import WmAppEvents
+from AppEvents import AppEvents
+from Carried import Carried, CarryTarget
 from BarMenu import BarMenu
 from KeyActions import KeyActions
 
@@ -31,6 +32,12 @@ export class WmApp
   static local lastMenus: table<BarMenu>? = nil
   -- The menus last sent (`BarMenu.said`), "" before any were.
   static local lastSaid: string = ""
+  -- What was last said to be open (`showing`).
+  static local openSaid: string = ""
+  static local openNow: table<string>? = nil
+
+  -- The files last said to be open (`holdFiles`).
+  static local held: table<string> = {}
 
   static local fn connected() -> WmLink?
     if WmApp.wm == nil and not WmApp.given then
@@ -50,6 +57,7 @@ export class WmApp
     WmApp.wm = link
     WmApp.given = link != nil
     WmApp.told = false
+    WmApp.openSaid = ""
     if link != nil and WmApp.lastMenus != nil then
       WmApp.listening()
     end
@@ -59,7 +67,7 @@ export class WmApp
   -- is none. The calls back are answered between the app's frames.
   static local fn listening() -> WmLink?
     if WmApp.events == nil then
-      WmApp.events = AppEvents()
+      WmApp.events = AppEvents(WmApp.dragSays, WmApp.dragDone)
       AppLoop.watch(fn() -> boolean
         try
           Looper.dispatch(0)
@@ -78,6 +86,15 @@ export class WmApp
         end
         if WmApp.events!.drops != nil then
           wm!.takeDrops()
+        end
+        if WmApp.events!.target != nil then
+          wm!.followDrags()
+        end
+        if #WmApp.held > 0 then
+          wm!.holdFiles(WmApp.held)
+        end
+        if WmApp.openNow != nil then
+          wm!.setOpen(WmApp.openNow!, WmApp.events!.leaving != nil)
         end
         if WmApp.lastMenus != nil then
           wm!.setMenus(WmApp.lastMenus!)
@@ -146,6 +163,30 @@ export class WmApp
     WmApp.listening()
   end
 
+  -- What the app has open, as what it would be started with to show the
+  -- same again (`WmSettings.setOpen`): kept with its windows, and given to
+  -- it as the windows are opened again at the next login. To be called
+  -- whenever it may have changed; the same again is not sent. `ending`
+  -- keeps what is not saved, without a question, as the session ends.
+  static fn showing(arguments: table<string>, ending: (fn() -> nil)? = nil) -> nil
+    local said = String.join("\n", arguments)
+    if said == WmApp.openSaid then
+      return
+    end
+    local wm = WmApp.listening()
+    WmApp.events!.leaving = ending
+    WmApp.openSaid = said
+    WmApp.openNow = arguments
+    if wm == nil then
+      return
+    end
+    try
+      wm!.setOpen(arguments, ending != nil)
+    catch e: Error
+      WmApp.wm = nil
+    end
+  end
+
   -- What to do with files dragged from another app and let go over one
   -- of this app's windows (`WmAppEvents.dropped`): their paths, and
   -- where, in the window's points.
@@ -157,6 +198,104 @@ export class WmApp
     WmApp.listening()
   end
 
+  -- The app takes files carried over its windows, its own too, and says
+  -- place by place what letting go of them would do (`CarryTarget`).
+  static fn onDrag(target: CarryTarget) -> nil
+    WmApp.listening()
+    WmApp.events!.target = target
+    WmApp.told = false
+    WmApp.listening()
+  end
+
+  -- What to do once what the app dragged out (`drag`) was let go of:
+  -- "copy", "move" or "link", or "" where nothing took it.
+  static fn onDragEnd(ended: fn(string) -> nil) -> nil
+    WmApp.listening()
+    WmApp.events!.ends = ended
+  end
+
+  -- What the files over the window would do, said again though they have
+  -- not moved: something else is under them now (a folder that opened).
+  static fn dragAgain() -> nil
+    local events = WmApp.events
+    if events != nil then
+      events!.overAgain()
+    end
+  end
+
+  -- The app's answer to where the files are (`WmSettings.dragSays`).
+  static fn dragSays(how: string, marked: boolean) -> nil
+    local wm = WmApp.connected()
+    if wm == nil then
+      return
+    end
+    try
+      wm!.dragSays(how, marked)
+    catch e: Error
+      WmApp.wm = nil
+    end
+  end
+
+  -- And to what became of them, let go there (`WmSettings.dragDone`).
+  static fn dragDone(how: string) -> nil
+    local wm = WmApp.connected()
+    if wm == nil then
+      return
+    end
+    try
+      wm!.dragDone(how)
+    catch e: Error
+      WmApp.wm = nil
+    end
+  end
+
+  -- The app has the files at `paths` open, and no others: where one of
+  -- them is moved by another app (Files), `onFileMoved` hears of it. Said
+  -- each time the app looks, it is passed on only when it changed.
+  static fn holdFiles(paths: table<string>) -> nil
+    if String.join("\n", paths) == String.join("\n", WmApp.held) then
+      return
+    end
+    WmApp.held = paths
+    local wm = WmApp.listening()
+    if wm == nil then
+      return
+    end
+    try
+      wm!.holdFiles(paths)
+    catch e: Error
+      WmApp.wm = nil
+    end
+  end
+
+  -- What to do as a file the app has open is somewhere else: where it was,
+  -- and where it is.
+  static fn onFileMoved(moved: fn(string, string) -> nil) -> nil
+    WmApp.listening()
+    WmApp.events!.moves = moved
+  end
+
+  -- What to do as the app's window fills the screen or no longer does
+  -- without the app having asked (`WmAppEvents.fullScreen`).
+  static fn onFullScreen(fills: fn(boolean) -> nil) -> nil
+    WmApp.listening()
+    WmApp.events!.fills = fills
+  end
+
+  -- The app moved or renamed files: where each was and where it is now,
+  -- one after the other. Who has one open is told.
+  static fn filesMoved(moves: table<string>) -> nil
+    local wm = WmApp.connected()
+    if wm == nil or #moves == 0 then
+      return
+    end
+    try
+      wm!.filesMoved(moves)
+    catch e: Error
+      WmApp.wm = nil
+    end
+  end
+
   -- Files dragged out of the app's window, the button still held
   -- (`WmSettings.startDrag`): carried by the window manager to another
   -- app's window, or an app in the Dock. False where there is none.
@@ -166,11 +305,67 @@ export class WmApp
       return false
     end
     try
+      WmApp.listening()
+      Carried.own = true
       wm!.startDrag(paths, label)
       return true
     catch e: Error
       WmApp.wm = nil
       return false
+    end
+  end
+
+  -- A right-click menu at (`x`, `y`) of the window of the files on the
+  -- desktop (`WmSettings.contextMenu`); `chosen` has the id of its item.
+  static fn contextMenu(menu: BarMenu, x: float, y: float, chosen: fn(string) -> nil) -> nil
+    local wm = WmApp.listening()
+    WmApp.events!.context = chosen
+    if wm == nil then
+      return
+    end
+    try
+      wm!.contextMenu(menu, x, y)
+    catch e: Error
+      WmApp.wm = nil
+    end
+  end
+
+  -- The file at `path` in Quick Look, out of `place` in the window (left,
+  -- top, width, height; see `WmSettings.quickLook`), or none with "".
+  -- `said` hears what is done there: "closed", "next", "previous",
+  -- "open". False where there is nobody to show it.
+  static fn quickLook(path: string, place: table<float>, said: fn(string) -> nil) -> boolean
+    local wm = WmApp.listening()
+    WmApp.events!.look = said
+    if wm == nil then
+      return false
+    end
+    try
+      wm!.quickLook(path, place)
+      return true
+    catch e: Error
+      WmApp.wm = nil
+      return false
+    end
+  end
+
+  -- Preview's side of it: `shown` is told what to show ("show PATH") and
+  -- that it closed; `lookSays` says how large the file is best seen, and
+  -- what was pressed (`WmSettings.lookSays`).
+  static fn onLook(shown: fn(string) -> nil) -> nil
+    WmApp.listening()
+    WmApp.events!.look = shown
+  end
+
+  static fn lookSays(what: string, width: float = 0.0, height: float = 0.0) -> nil
+    local wm = WmApp.connected()
+    if wm == nil then
+      return
+    end
+    try
+      wm!.lookSays(what, width, height)
+    catch e: Error
+      WmApp.wm = nil
     end
   end
 
@@ -336,54 +531,6 @@ export class WmApp
       wm!.notify(title, body)
     catch e: Error
       WmApp.wm = nil
-    end
-  end
-end
-
--- What the window manager calls back, handed on to what the app gave.
-class AppEvents implements WmAppEvents
-  chosen: fn(string) -> nil
-  answers: table<integer, fn(string, string) -> nil>
-  opens: (fn(table<string>) -> nil)? = nil
-  drops: (fn(table<string>, float, float) -> nil)? = nil
-  media: (fn(string) -> nil)? = nil
-
-  fn init()
-    self.chosen = fn(id: string)
-    end
-    self.answers = {}
-  end
-
-  fn menuChosen(id: string)
-    self.chosen(id)
-  end
-
-  fn noticeAnswered(notice: integer, action: string, reply: string)
-    local answered: (fn(string, string) -> nil)? = self.answers[notice]
-    if answered != nil then
-      Table.removeKey(self.answers, notice)
-      answered!(action, reply)
-    end
-  end
-
-  fn opened(arguments: table<string>)
-    local opens = self.opens
-    if opens != nil then
-      opens!(arguments)
-    end
-  end
-
-  fn dropped(paths: table<string>, x: float, y: float)
-    local drops = self.drops
-    if drops != nil then
-      drops!(paths, x, y)
-    end
-  end
-
-  fn mediaPressed(button: string)
-    local media = self.media
-    if media != nil then
-      media!(button)
     end
   end
 end

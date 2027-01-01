@@ -220,6 +220,26 @@ describe "A computer's bar and Control Centre" do
     Screen.t!.wait(0.5)
   end
 
+  test "Lock Screen and Keep Awake are over nothing where there is no radio" do
+    -- A computer on a cable: no Wi-Fi; then with Bluetooth alone.
+    write(System.folder() .. "/network", "wired\teth0\t1\t10.0.2.15\n")
+    for radio in {"none\n", "radio on\nscanning 0\n"} do
+      write(System.folder() .. "/bluetooth", radio)
+      System.soon()
+      System.refresh()
+      Screen.session!.togglePanel("control")
+      Screen.t!.wait(1.0)
+      expect(Screen.t!.has("Wi-Fi")).toBeFalse()
+      for name in {"Lock Screen", "Keep Awake"} do
+        local tile = Screen.t!.find(name).frame
+        expect(tile.height > 60.0).toBeTrue()
+        expect(tile.y + tile.height <= Screen.t!.find("Dark Mode").frame.y).toBeTrue()
+      end
+      Screen.session!.closePanel()
+      Screen.t!.wait(0.5)
+    end
+  end
+
   test "Night Shift warms the screen, and lifts again" do
     local r0, g0, b0 = Tester.rgb(Screen.t!.pixel(300.0, 500.0))
     Session.nightShift = true

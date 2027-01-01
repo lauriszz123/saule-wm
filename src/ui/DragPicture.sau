@@ -1,0 +1,132 @@
+-- Files as they are carried by the pointer (`DragLayer`): a sheet of
+-- paper, or a folder, and the name beside it, or how many there are; a
+-- plus on its corner where they would be copied, as a Mac's.
+
+import shine
+from uikit import *
+from Palette import Palette
+
+export class DragPicture
+  label: string
+  count: integer
+  folder: boolean
+
+  static height: float = 32.0
+  -- From the pointer to its top left corner; over a finger, which would
+  -- hide it, it is held above.
+  static byPointer: Offset = Offset(14.0, 12.0)
+
+  local wide: float = -1.0
+  local tall: float = 0.0
+
+  fn init(label: string, count: integer, folder: boolean)
+    self.label = label
+    self.count = count
+    self.folder = folder
+  end
+
+  local static fn style() -> TextStyle
+    return TextStyle(Palette.text, 13.0)
+  end
+
+  fn width() -> float
+    if self.wide < 0.0 then
+      local measured = DragPicture.style().measure(self.label)
+      self.wide = 22.0 + 8.0 + measured.width + 20.0
+      self.tall = measured.height
+    end
+    return self.wide
+  end
+
+  -- Its top left corner with the pointer at (`x`, `y`).
+  fn corner(x: float, y: float) -> Offset
+    if Mouse.isTouch() then
+      return Offset(x - self.width() / 2.0, y - DragPicture.height - 34.0)
+    end
+    return Offset(x + DragPicture.byPointer.dx, y + DragPicture.byPointer.dy)
+  end
+
+  -- All it can draw on, its corner at (`x`, `y`): left, top, right and
+  -- bottom.
+  fn box(x: float, y: float) -> table<float>
+    return {x - 10.0, y - 10.0, x + self.width() + 6.0, y + DragPicture.height + 6.0}
+  end
+
+  -- Drawn with its corner at (`x`, `y`), `scale` as large about its
+  -- middle and `opacity` seen; `plus` with the sign of a copy.
+  fn draw(x: float, y: float, plus: boolean, scale: float = 1.0, opacity: float = 1.0) -> nil
+    local w = self.width()
+    local h = DragPicture.height
+    local was = Graphics.getOpacity()
+    Graphics.setOpacity(was * opacity)
+    Graphics.push()
+    if scale != 1.0 then
+      local cx = x + w / 2.0
+      local cy = y + h / 2.0
+      Graphics.translate(cx, cy)
+      Graphics.scale(scale, scale)
+      Graphics.translate(-cx, -cy)
+    end
+    Palette.black(0.72).apply()
+    Graphics.rectangle("fill", x, y, w, h, 9.0)
+    Palette.white(0.18).apply()
+    Graphics.setLineWidth(1.0)
+    Graphics.rectangle("line", x + 0.5, y + 0.5, w - 1.0, h - 1.0, 9.0)
+    -- More than one: another behind.
+    if self.folder then
+      DragPicture.folderAt(x + 9.0, y + 8.0, 18.0, 15.0)
+    else
+      if self.count > 1 then
+        DragPicture.page(x + 13.0, y + 5.0, 14.0, 18.0, 0.6)
+        DragPicture.page(x + 9.0, y + 8.0, 14.0, 18.0, 1.0)
+      else
+        DragPicture.page(x + 10.0, y + 6.0, 16.0, 20.0, 0.95)
+      end
+    end
+    DragPicture.style().apply()
+    local s = Display.scale()
+    Graphics.push()
+    Graphics.scale(1.0 / s, 1.0 / s)
+    Graphics.print(self.label, (x + 34.0) * s, (y + (h - self.tall) / 2.0) * s)
+    Graphics.pop()
+    if plus then
+      local cx = x + 2.0
+      local cy = y + 2.0
+      Palette.green.apply()
+      Graphics.circle("fill", cx, cy, 8.0)
+      Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+      Graphics.setLineWidth(2.0)
+      Graphics.line(cx - 4.0, cy, cx + 4.0, cy)
+      Graphics.line(cx, cy - 4.0, cx, cy + 4.0)
+    end
+    Graphics.pop()
+    Graphics.setOpacity(was)
+  end
+
+  -- A folder, its tab at the top left.
+  static local fn folderAt(left: float, top: float, w: float, h: float) -> nil
+    Graphics.setColor(0.24, 0.56, 0.92, 1.0)
+    Graphics.rectangle("fill", left, top, w * 0.46, h * 0.5, 2.0)
+    Graphics.setColor(0.33, 0.67, 0.98, 1.0)
+    Graphics.rectangle("fill", left, top + h * 0.17, w, h * 0.83, 2.0)
+  end
+
+  -- A sheet of paper, its corner folded.
+  static local fn page(left: float, top: float, w: float, h: float, seen: float) -> nil
+    local fold = w * 0.32
+    Graphics.setColor(1.0, 1.0, 1.0, seen)
+    Graphics.polygon("fill", {
+      left, top,
+      left + w - fold, top,
+      left + w, top + fold,
+      left + w, top + h,
+      left, top + h,
+    })
+    Graphics.setColor(0.0, 0.0, 0.0, 0.18)
+    Graphics.polygon("fill", {
+      left + w - fold, top,
+      left + w, top + fold,
+      left + w - fold, top + fold,
+    })
+  end
+end

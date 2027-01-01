@@ -1,0 +1,34 @@
+-- A display plugged into the computer, as Settings shows it: what it is,
+-- how it is set, and where it stands beside the others. Its own screen is
+-- one too (`builtIn`).
+
+export class WmDisplay
+  -- What it is remembered by, and set by (`WmSettings.setDisplay`).
+  id: string = ""
+  name: string = ""
+  builtIn: boolean = false
+  -- The bar, the Dock and new windows are on the main one.
+  main: boolean = false
+  -- Dark: a laptop's own, its lid closed.
+  dark: boolean = false
+
+  -- Its mode, in pixels and times a second, and those it can have, each
+  -- "1920x1080 59.94".
+  width: integer = 0
+  height: integer = 0
+  rate: float = 0.0
+  modes: table<string> = {}
+
+  -- How large it is drawn: as chosen (0: as suits it), and as it is.
+  scale: float = 0.0
+  scaleNow: float = 1.0
+
+  -- Where it stands, in points from the main one, and how large it is.
+  left: float = 0.0
+  top: float = 0.0
+  wide: float = 0.0
+  high: float = 0.0
+
+  fn init()
+  end
+end

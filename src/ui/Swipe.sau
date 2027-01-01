@@ -8,7 +8,7 @@
 -- first move after it, by which a quick swipe on a slow frame is half
 -- done) is kept here.
 
-from uikit import *
+from uikit import Action, BuildContext, GestureArea, PointAction, View, claimed
 
 export class Swipe extends View
   child: View

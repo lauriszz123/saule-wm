@@ -1,0 +1,154 @@
+import shine
+from uikit import *
+from wm import Client, Keymap, Session
+from ui.ClientWindow import ClientWindow
+from ui.Desktop import Desktop
+from ui.SpaceKeys import SpaceKeys
+from support.Computer import Computer
+
+-- The keys between desktops: a Mac's Control and an arrow with windows
+-- floating, Control, Command and an arrow with them tiled.
+
+class Held
+  static fn press(key: string, ctrl: boolean = false, meta: boolean = false, shift: boolean = false, alt: boolean = false) -> boolean
+    local session = Computer.session!
+    local e = KeyEvent(KeyEventKind.Down, key, shift: shift, ctrl: ctrl, meta: meta, alt: alt)
+    if session.focused != nil and ClientWindow.forwardKey(session, session.focused!.id, e, true) then
+      return false
+    end
+    return Desktop.shortcut(session, e)
+  end
+end
+
+describe "The desktops' keys" do
+  after do
+    SpaceKeys.down = fn(key: string) -> boolean
+      return false
+    end
+    Keymap.configure("", {})
+    Keymap.arranged(true)
+    Computer.done()
+  end
+
+  test "windowed: Control and an arrow, and never to the app" do
+    local session = Computer.fresh()
+    Computer.desktops(3)
+    Computer.window(1, "Notes")
+    expect(Held.press("right", ctrl: true)).toBeTrue()
+    expect(session.placeShown()).toBe(2)
+    expect(Held.press("left", ctrl: true)).toBeTrue()
+    expect(session.placeShown()).toBe(1)
+    expect(Held.press("left", ctrl: true)).toBeTrue()
+    expect(session.placeShown()).toBe(1)
+    -- A word along, and the line's end, are the app's.
+    expect(Held.press("left", alt: true)).toBeFalse()
+    expect(Held.press("left", meta: true)).toBeFalse()
+  end
+
+  test "tiled: Control, Command and an arrow; Control and an arrow is the app's" do
+    local session = Computer.fresh(false)
+    Computer.desktops(3)
+    Computer.window(1, "Notes")
+    expect(Held.press("right", ctrl: true)).toBeFalse()
+    expect(session.placeShown()).toBe(1)
+    expect(Held.press("right", ctrl: true, meta: true)).toBeTrue()
+    expect(session.placeShown()).toBe(2)
+  end
+
+  test "pressed quickly, each goes one on; held, it goes on by itself" do
+    local session = Computer.fresh()
+    Computer.desktops(5)
+    Held.press("right", ctrl: true)
+    Computer.frames(3)
+    Held.press("right", ctrl: true)
+    expect(session.placeShown()).toBe(3)
+    expect(session.spaceAt < 2.0).toBeTrue()
+    session.show(session.row()[1].number)
+    Computer.wait(1.0)
+    SpaceKeys.down = fn(key: string) -> boolean
+      return key == "right"
+    end
+    Held.press("right", ctrl: true)
+    Computer.frames(2)
+    expect(session.placeShown()).toBe(2)
+    Computer.wait(1.6)
+    expect(session.placeShown()).toBe(5)
+  end
+
+  test "with Shift, the keys are the app's, and no window goes anywhere" do
+    for windowed in {true, false} do
+      local session = Computer.fresh(windowed)
+      Computer.desktops(2)
+      local client = Computer.window(1, "Notes")
+      expect(Held.press("right", ctrl: true, shift: true)).toBeFalse()
+      Computer.wait(1.0)
+      expect(session.placeShown()).toBe(1)
+      expect(client.workspace).toBe(session.current)
+    end
+  end
+
+  test "only the view goes: every window stays, and a new desktop is empty" do
+    for windowed in {true, false} do
+      local session = Computer.fresh(windowed)
+      Computer.desktops(3)
+      local files = Computer.window(1, "Files", 100.0, 100.0)
+      local notes = Computer.window(2, "Notes")
+      for _ = 1, 2 do
+        Held.press("right", ctrl: true, meta: not windowed)
+        Computer.wait(1.0)
+        expect(session.workspace().isEmpty()).toBeTrue()
+        expect(session.focused == nil).toBeTrue()
+      end
+      expect(session.placeShown()).toBe(3)
+      expect(files.workspace).toBe(session.row()[1].number)
+      expect(notes.workspace).toBe(session.row()[1].number)
+    end
+  end
+
+  test "changed in Settings, the same in both" do
+    local session = Computer.fresh()
+    Computer.desktops(2)
+    Keymap.configure("super", {nextDesktop: "ctrl+alt+n"})
+    expect(Held.press("right", ctrl: true)).toBeFalse()
+    expect(Held.press("n", ctrl: true, alt: true)).toBeTrue()
+    expect(session.placeShown()).toBe(2)
+    Keymap.arranged(false)
+    expect(Keymap.written()["nextDesktop"]).toBe("ctrl+alt+n")
+    expect(Keymap.written()["previousDesktop"]).toBe("ctrl+super+left")
+  end
+
+  test "by number: what there is, windowed; made, tiled" do
+    local session = Computer.fresh()
+    Held.press("3", meta: true)
+    expect(#session.row()).toBe(1)
+    session = Computer.fresh(false)
+    Held.press("3", meta: true)
+    expect(session.placeShown()).toBe(3)
+    expect(#session.row()).toBe(3)
+  end
+end
+
+describe "Option and an arrow" do
+  before do
+    Computer.fresh()
+  end
+
+  after do
+    Computer.done()
+  end
+
+  test "is a word to a Linux app where windows float, and nothing else is changed" do
+    local session = Computer.session!
+    local linux = Computer.window(1, "Text Editor")
+    linux.said = "org.gnome.TextEditor\tText Editor"
+    local own = Computer.window(2, "Notes")
+    own.said = ""
+    local left = KeyEvent(KeyEventKind.Down, "left", alt: true)
+    expect(ClientWindow.byWord(session, 1, left)).toBeTrue()
+    expect(ClientWindow.byWord(session, 2, left)).toBeFalse()
+    expect(ClientWindow.byWord(session, 1, KeyEvent(KeyEventKind.Down, "f", alt: true))).toBeFalse()
+    expect(ClientWindow.byWord(session, 1, KeyEvent(KeyEventKind.Down, "left", alt: true, ctrl: true))).toBeFalse()
+    session.setWindowed(false)
+    expect(ClientWindow.byWord(session, 1, left)).toBeFalse()
+  end
+end

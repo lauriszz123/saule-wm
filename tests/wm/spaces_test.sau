@@ -1,0 +1,77 @@
+from wm import Spaces
+
+-- The desktops: numbers given for good, their order, and as they are kept.
+
+class Row
+  static fn numbers(spaces: Spaces, display: string = "") -> table<integer>
+    local out: table<integer> = {}
+    for space in spaces.row(display) do
+      Table.insert(out, space.number)
+    end
+    return out
+  end
+end
+
+local made = fn(count: integer) -> Spaces
+  local spaces = Spaces()
+  for i = 1, count do
+    spaces.add()
+  end
+  return spaces
+end
+
+describe "The desktops" do
+  test "a number is never given twice" do
+    local spaces = made(3)
+    spaces.drop(3)
+    expect(spaces.add()!.number).toBe(4)
+    expect(Row.numbers(spaces)).toEqual({1, 2, 4})
+    expect(spaces.place(4)).toBe(3)
+    expect(spaces.place(3)).toBe(0)
+    expect(spaces.of(3) == nil).toBeTrue()
+  end
+
+  test "sixteen at most" do
+    local spaces = made(20)
+    expect(#spaces.all).toBe(16)
+    expect(spaces.add() == nil).toBeTrue()
+  end
+
+  test "each display's in an order of its own" do
+    local spaces = made(3)
+    spaces.add("HDMI")
+    spaces.add("HDMI")
+    expect(spaces.move(1, 3)).toBeTrue()
+    expect(spaces.move(5, 1)).toBeTrue()
+    expect(spaces.move(5, 1)).toBeFalse()
+    expect(Row.numbers(spaces)).toEqual({2, 3, 1})
+    expect(Row.numbers(spaces, "HDMI")).toEqual({5, 4})
+    expect(spaces.beside(3)!.number).toBe(1)
+    expect(spaces.beside(1)!.number).toBe(3)
+    spaces.drop(4)
+    expect(spaces.beside(5) == nil).toBeTrue()
+  end
+
+  test "are the same again after a restart, and a table that is held is the same table" do
+    local spaces = made(4)
+    spaces.drop(4)
+    spaces.move(3, 1)
+    spaces.all[2].home = "HDMI"
+    local again = made(1)
+    local held = again.all
+    expect(again.take(spaces.said(2))).toBe(2)
+    expect(#held).toBe(3)
+    expect(Row.numbers(again)).toEqual({3, 1, 2})
+    expect(again.all[2].home).toBe("HDMI")
+    expect(again.add()!.number).toBe(5)
+  end
+
+  test "a file that says nothing of use changes nothing" do
+    local spaces = made(1)
+    expect(spaces.take("")).toBe(0)
+    expect(spaces.take("desktop\tx\nshown\t9\ndesktop\t2\tHDMI\t\n")).toBe(0)
+    expect(Row.numbers(spaces)).toEqual({1})
+    expect(spaces.take("desktop\t7\t\t\ndesktop\t7\t\t\nshown\t9\n")).toBe(7)
+    expect(Row.numbers(spaces)).toEqual({7})
+  end
+end

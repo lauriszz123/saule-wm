@@ -1,0 +1,54 @@
+-- A Linux app that cannot be as narrow as a tablet's or a phone's screen:
+-- told its size it answers with a wider picture, and its right side was
+-- off the screen, out of reach. It is given the width it insists on, and
+-- height to match, and drawn smaller, all of it on the screen.
+--
+-- Only its width: its height is what the screen has over the keyboard,
+-- and an app made smaller each time that comes up could not be read.
+
+import shine
+from wm import Client, System
+
+export class AppFit
+  -- How long a picture as wide as the last one may still be from before
+  -- the app was told its size (seconds).
+  static late: float = 0.3
+
+  -- The size, in pixels, `client`'s app is told for a window `w` by `h`;
+  -- and how large it is drawn there (`Client.fit`).
+  static fn asked(client: Client, w: integer, h: integer) -> (integer, integer)
+    client.fit = 1.0
+    if w <= 0 or client.leastW <= w or client.fullscreen or not System.touchForm() then
+      return w, h
+    end
+    client.fit = (w as float) / (client.leastW as float)
+    return client.leastW, Math.floor((h as float) / client.fit + 0.5)
+  end
+
+  -- A picture `wide` pixels across came, `since` seconds after the app was
+  -- told to be `asked` wide, when it was `before`: whether it is one that
+  -- keeps wider than that, which it has said now.
+  static fn answered(client: Client, wide: integer, asked: integer, before: integer, since: float) -> boolean
+    if asked <= 0 or client.fullscreen or not System.touchForm() then
+      return false
+    end
+    -- A window of one size drew its first picture with its shadow round it,
+    -- or chose another size since: narrower is what it is now. Only such a
+    -- one: a terminal answers a few pixels less each time.
+    if wide < client.leastW and not client.resizable then
+      client.leastW = wide
+      return true
+    end
+    if wide <= asked + 1 then
+      return false
+    end
+    if wide == before and since < AppFit.late then
+      return false
+    end
+    if wide <= client.leastW then
+      return false
+    end
+    client.leastW = wide
+    return true
+  end
+end

@@ -1,0 +1,290 @@
+-- The files on the desktop: the icons over the wallpaper, under every
+-- window. They are Files' to show (its `desktop:` face), for the window
+-- manager runs as an account of its own and cannot look in the person's
+-- home; its window is taken out of the others here, as the Linux apps'
+-- menus are (`Popups`), and drawn by `DeskLayer`.
+--
+-- Files is started for it only while there is something on the desktop,
+-- as the system says (`System.deskItems`), and ended when there is not:
+-- an empty desktop costs nothing. What is asked of an empty one, a New
+-- Folder from its menu, starts it with that to do.
+--
+-- Only where windows float, on a computer. Tiled, the windows cover the
+-- desktop; on a tablet or phone there is the home screen.
+
+import shine
+from Client import Client
+from Launcher import Launcher
+from Pointer import Pointer
+from System import System
+from WindowHost import WindowHost
+from "wmapi" import BarMenu, DeskMenuItems, WmAppEvents
+
+export class DeskFiles
+  -- What Files is started with to show the desktop.
+  static argument: string = "desktop:"
+  -- What the session's Dock menu is called (`Session.dockMenu`) while it
+  -- is the desktop's: no app's name has a tab in it.
+  static menuName: string = "\tdesk"
+
+  -- Its window, and the process that has it (0 for none).
+  client: Client? = nil
+  pid: integer = 0
+
+  -- The right-click menu last opened, where on the screen, and the
+  -- process that opened it (0: it was here, on an empty desktop).
+  menu: BarMenu? = nil
+  menuX: float = 0.0
+  menuY: float = 0.0
+  local menuOf: integer = 0
+
+  -- It asks something (its title says so): over the windows, until that is
+  -- answered.
+  above: boolean = false
+
+  -- Files being dragged are over the wallpaper, where nothing shows the
+  -- desktop's files yet to take them.
+  hovered: boolean = false
+
+  -- What it is to be told once it listens: each the words of one call.
+  local waiting: table<table<string>>
+
+  -- When it was asked for, below 0 for not; not again before `nextAt`,
+  -- a longer wait each time it ended unasked (`failures`).
+  local askedAt: float = -1.0
+  local nextAt: float = 0.0
+  local failures: integer = 0
+  -- The round of the system's it was last told of.
+  local told: integer = -1
+  -- There has been nothing on the desktop, and nothing to do, since.
+  local idleAt: float = -1.0
+
+  -- How long it may take to start before it is asked for again, and how
+  -- long it stays with nothing to show (seconds).
+  static patience: float = 30.0
+  static linger: float = 60.0
+  static wait: float = 2.0
+  static mostFailures: integer = 5
+
+  fn init()
+    self.waiting = {}
+  end
+
+  -- Once a frame.
+  fn step(session: WindowHost) -> nil
+    self.hovered = self.hovered and session.carries()
+    local wanted = self.wanted(session)
+    if self.pid == 0 then
+      if self.askedAt >= 0.0 then
+        if Os.clock() - self.askedAt < DeskFiles.patience then
+          return
+        end
+        self.askedAt = -1.0
+      end
+      if wanted and Os.clock() >= self.nextAt and self.failures < DeskFiles.mostFailures then
+        self.start()
+      end
+      return
+    end
+    if not wanted then
+      self.pid = 0
+      self.leave(session)
+      return
+    end
+    if not session.takesOpens(self.pid) then
+      return
+    end
+    if self.told != System.deskRound then
+      self.told = System.deskRound
+      self.say(session, {"look"})
+    end
+    -- Where things go is said from the corner of its window, known once
+    -- it was drawn.
+    if self.client!.viewW <= 0.0 then
+      return
+    end
+    local waiting = self.waiting
+    self.waiting = {}
+    for words in waiting do
+      if #words >= 3 then
+        words[2] = tostring(((words[2]! as float?) ?? 0.0) - self.client!.viewX)
+        words[3] = tostring(((words[3]! as float?) ?? 0.0) - self.client!.viewY)
+      end
+      self.say(session, words)
+    end
+  end
+
+  -- Whether there is reason to have them shown.
+  fn wanted(session: WindowHost) -> boolean
+    if not session.hasDeskFiles() then
+      return false
+    end
+    if System.deskItems > 0 or #self.waiting > 0 or self.hovered then
+      self.idleAt = -1.0
+      return true
+    end
+    if self.pid == 0 then
+      return false
+    end
+    -- The last file gone: it stays a while, that Undo brings it back.
+    if session.carries() or self.above then
+      self.idleAt = -1.0
+      return true
+    end
+    if self.idleAt < 0.0 then
+      self.idleAt = Os.clock()
+    end
+    return Os.clock() - self.idleAt < DeskFiles.linger
+  end
+
+  local fn start() -> nil
+    self.askedAt = Os.clock()
+    self.told = System.deskRound
+    self.idleAt = -1.0
+    if not Launcher.startNamed("files", {DeskFiles.argument}) then
+      self.failed()
+    end
+  end
+
+  local fn failed() -> nil
+    self.failures += 1
+    self.askedAt = -1.0
+    self.nextAt = Os.clock() + DeskFiles.wait * (self.failures as float) * (self.failures as float)
+    self.waiting = {}
+  end
+
+  -- No more to show: it ends itself, having saved where things are.
+  local fn leave(session: WindowHost) -> nil
+    local client = self.client
+    self.client = nil
+    self.idleAt = -1.0
+    if client != nil then
+      Compositor.requestClose(client!.id)
+      session.note("desktop files gone")
+    end
+  end
+
+  local fn say(session: WindowHost, words: table<string>) -> nil
+    session.tell(self.pid, fn(events: WmAppEvents)
+      events.opened(words)
+    end)
+  end
+
+  -- Have it do `words`, the second and third where on the screen
+  -- ("new-folder X Y", "drop X Y WISH PATH…"), started for it where it is
+  -- not running.
+  fn ask(words: table<string>) -> nil
+    self.failures = 0
+    Table.insert(self.waiting, words)
+  end
+
+  -- What happened to window `id`: whether it is the desktop's. It is
+  -- taken in here then, and is no window among the others.
+  fn take(session: WindowHost, event: WindowEvent) -> boolean
+    if event.kind == WindowEventKind.Opened then
+      return self.opened(session, event)
+    end
+    local client = self.client
+    if client == nil or client!.id != event.id then
+      return false
+    end
+    match event.kind
+      case WindowEventKind.Closed then
+        -- Ended by itself: again in a moment, if there is still reason.
+        self.client = nil
+        self.pid = 0
+        self.above = false
+        self.failed()
+        session.note("desktop files closed")
+      case WindowEventKind.Title then
+        self.above = String.starts(event.title, "\t")
+        session.note("desktop files ask")
+      case WindowEventKind.Glass then
+        client!.glass = Compositor.glass(event.id)
+      case WindowEventKind.Cursor then
+        client!.cursor = event.cursor
+      case WindowEventKind.Frame then
+        session.framedNow(event.id)
+      case _ then nil
+    end
+    return true
+  end
+
+  local fn opened(session: WindowHost, event: WindowEvent) -> boolean
+    if self.client != nil or self.askedAt < 0.0 then
+      return false
+    end
+    local pid = Compositor.pid(event.id) ?? 0
+    local program = Launcher.programOf(pid)
+    if program == nil or program!.arguments[1] != DeskFiles.argument then
+      return false
+    end
+    self.adopt(session, event.id, pid, event.width as float, event.height as float)
+    return true
+  end
+
+  -- The window `id` of the process `pid` is it.
+  fn adopt(session: WindowHost, id: integer, pid: integer, width: float, height: float) -> nil
+    local client = Client(id, "Desktop", 0, width, height, true)
+    client.pid = pid
+    client.under = true
+    self.client = client
+    self.pid = pid
+    self.askedAt = -1.0
+    self.hovered = false
+    Compositor.sendScale(id, Window.getScale())
+    Compositor.sendInputTiming(id, Pointer.repeatDelay, Pointer.repeatInterval, Pointer.doubleClick)
+    session.note("desktop files")
+  end
+
+  -- ------------------------------------------------------------------
+  -- Its right-click menu
+  -- ------------------------------------------------------------------
+
+  -- A right click on the wallpaper, at (`x`, `y`) of the screen, with
+  -- nothing there to answer it itself.
+  fn clicked(session: WindowHost, x: float, y: float) -> nil
+    if not session.hasDesktop() then
+      return
+    end
+    local menu = DeskMenuItems.bare()
+    if session.hasDeskFiles() then
+      menu = DeskMenuItems.empty("none", false)
+    end
+    self.open(session, 0, menu, x, y)
+  end
+
+  -- The app `pid` asks for `menu` at (`x`, `y`) of its window.
+  fn asked(session: WindowHost, pid: integer, menu: BarMenu, x: float, y: float) -> nil
+    local client = self.client
+    if client == nil or pid != self.pid or #menu.items == 0 then
+      return
+    end
+    self.open(session, pid, menu, client!.viewX + x, client!.viewY + y)
+  end
+
+  local fn open(session: WindowHost, pid: integer, menu: BarMenu, x: float, y: float) -> nil
+    self.menu = menu
+    self.menuOf = pid
+    self.menuX = x
+    self.menuY = y
+    session.openDockMenu(DeskFiles.menuName, x, y)
+  end
+
+  -- The item `id` of it chosen.
+  fn chose(session: WindowHost, id: string) -> nil
+    session.closeDockMenu()
+    if id == "wallpaper" then
+      session.openNamed("settings", {"wallpaper"})
+      return
+    end
+    local pid = self.menuOf
+    if pid == 0 then
+      self.ask({id, tostring(self.menuX), tostring(self.menuY)})
+      return
+    end
+    session.tell(pid, fn(events: WmAppEvents)
+      events.contextChosen(id)
+    end)
+  end
+end

@@ -1,0 +1,206 @@
+-- What is dragged about in Mission Control: a window, onto a desktop's
+-- picture along the top or onto the + for a desktop of its own; or a
+-- desktop, to another place in the row (`MissionSpaces`). Let go of
+-- anywhere else, a window goes back to its place.
+
+import shine
+from uikit import *
+from wm import Client
+from WindowPicture import WindowPicture
+from FrameStep import FrameStep
+
+export class MissionDrag
+  -- The window dragged, or going back; or the number of the desktop.
+  static client: Client? = nil
+  static space: integer = 0
+
+  -- Where the pointer is, how far into what it holds it took hold of it,
+  -- and, for a window, its place in the grid.
+  static x: float = 0.0
+  static y: float = 0.0
+  static gripX: float = 0.0
+  static gripY: float = 0.0
+  static home: Rect = Rect(0.0, 0.0, 0.0, 0.0)
+
+  -- The desktop it would be let go of on, by number: 0 none, -1 the +.
+  static over: integer = 0
+
+  -- Going back: how much of the way there is left; 1 in the hand.
+  static left: float = 1.0
+  static going: boolean = false
+
+  static fn on() -> boolean
+    return MissionDrag.client != nil or MissionDrag.space != 0
+  end
+
+  static fn clear() -> nil
+    MissionDrag.client = nil
+    MissionDrag.space = 0
+    MissionDrag.over = 0
+    MissionDrag.left = 1.0
+    MissionDrag.going = false
+  end
+
+  -- One frame of a window's way back; true once it is there.
+  static fn step(dt: float) -> boolean
+    if not MissionDrag.going then
+      return false
+    end
+    if MotionPrefs.reduced then
+      MissionDrag.left = 0.0
+    else
+      MissionDrag.left -= MissionDrag.left * Math.min(FrameStep.of(dt) * MotionPrefs.rate(Durations.track), 1.0)
+    end
+    if MissionDrag.left < 0.01 then
+      MissionDrag.clear()
+      return true
+    end
+    return false
+  end
+end
+
+-- Something in Mission Control that is pressed or dragged: moved less than
+-- `slack` it was pressed. Each is told where the pointer is.
+export class MissionHandle extends SingleChildView
+  onTap: fn() -> nil
+  onOver: fn(boolean) -> nil
+  onStart: fn(float, float) -> nil
+  onMove: fn(float, float) -> nil
+  onDrop: fn(float, float) -> nil
+
+  static slack: float = 6.0
+
+  -- Whether it is held down, for the face to sink and come back
+  -- (`PressFace`): kept by who makes it, with `MissionHandle.held`.
+  held: table<string, any>
+
+  fn init(
+    child: View,
+    held: table<string, any>,
+    onTap: fn() -> nil,
+    onOver: fn(boolean) -> nil,
+    onStart: fn(float, float) -> nil,
+    onMove: fn(float, float) -> nil,
+    onDrop: fn(float, float) -> nil,
+    key: string? = nil
+  )
+    self.super(PressFace(child, held, rests: true), key)
+    self.held = held
+    self.onTap = onTap
+    self.onOver = onOver
+    self.onStart = onStart
+    self.onMove = onMove
+    self.onDrop = onDrop
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local data = el.data
+    local bag = data.scratch
+    match event.kind
+      case PointerKind.Move then
+        if inside != (bag.over == true) then
+          bag.over = inside
+          self.onOver(inside)
+        end
+        if data.pressed and not data.dragging then
+          local dx = event.x - ((bag.pressX as float?) ?? event.x)
+          local dy = event.y - ((bag.pressY as float?) ?? event.y)
+          if Math.abs(dx) >= MissionHandle.slack or Math.abs(dy) >= MissionHandle.slack then
+            data.dragging = true
+            self.press(false)
+            self.onStart((bag.pressX as float?) ?? event.x, (bag.pressY as float?) ?? event.y)
+          end
+        end
+        if data.dragging then
+          self.onMove(event.x, event.y)
+          Cursors.request("grab")
+        end
+        return false
+      case PointerKind.Down then
+        if not inside or not event.isPrimary() then
+          return false
+        end
+        data.pressed = true
+        bag.pressX = event.x
+        bag.pressY = event.y
+        self.press(true)
+        return true
+      case PointerKind.Up then
+        local pressed = data.pressed
+        data.pressed = false
+        if pressed then
+          self.press(false)
+        end
+        if data.dragging then
+          data.dragging = false
+          self.onDrop(event.x, event.y)
+          return true
+        end
+        if pressed and inside then
+          self.onTap()
+          return true
+        end
+        return false
+      case _ then
+        return false
+    end
+  end
+
+  local fn press(on: boolean) -> nil
+    self.held.down = on
+    PressFace.stir(self.held)
+  end
+
+  -- What says whether the one called `name` is held, the same one each time
+  -- its picture is built: `kept` is its maker's.
+  static fn heldIn(kept: table<string, any>, name: string) -> table<string, any>
+    local was = kept["held " .. name] as table<string, any>?
+    if was != nil then
+      return was!
+    end
+    local made: table<string, any> = {}
+    kept["held " .. name] = made
+    return made
+  end
+end
+
+-- The window in the hand, over everything else in Mission Control: as
+-- large as in the grid, and smaller the nearer it comes to the desktops
+-- along the top, down to `small` of that.
+export class MissionCarried extends SingleChildView
+  small: float
+  -- Where the desktops are: the top of the display, and how far down.
+  top: float
+  strip: float
+
+  fn init(client: Client, small: float, top: float, strip: float, radius: float, key: string? = nil)
+    self.super(WindowPicture(client, radius: radius, key: "carried" .. tostring(client.id)), key)
+    self.small = small
+    self.top = top
+    self.strip = strip
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    if MissionDrag.client == nil then
+      return
+    end
+    local share = Math.clamp((MissionDrag.y - self.top - self.strip * 0.6) / (self.strip * 0.8), 0.0, 1.0)
+    local k = self.small + (1.0 - self.small) * share
+    local left = MissionDrag.x - MissionDrag.gripX * k
+    local top = MissionDrag.y - MissionDrag.gripY * k
+    local home = MissionDrag.home
+    local part = MissionDrag.left
+    left = home.x + (left - home.x) * part
+    top = home.y + (top - home.y) * part
+    k = 1.0 + (k - 1.0) * part
+    Graphics.push()
+    Graphics.translate(left, top)
+    Graphics.scale(k, k)
+    Graphics.translate(-x, -y)
+    Graphics.setColor(0.0, 0.0, 0.0, 0.3)
+    Graphics.rectangle("fill", x + 2.0, y + 8.0, el.size.width - 4.0, el.size.height, 10.0)
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    el.paintChildren(x, y)
+    Graphics.pop()
+  end
+end

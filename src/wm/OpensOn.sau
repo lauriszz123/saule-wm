@@ -1,0 +1,42 @@
+-- Where an app that was asked for opens: on the desktop it was asked for
+-- on, however long it takes to start and wherever the view has gone
+-- meanwhile, as on a Mac.
+
+export class OpensOn
+  -- How long an app may take to show all it opens with, in seconds: a
+  -- picture of its name first, its window after.
+  static patience: float = 90.0
+
+  -- By the app's name, in small letters: the desktop's number, and when.
+  local number: table<string, integer> = {}
+  local since: table<string, float> = {}
+
+  -- The app called `name` was asked for on desktop `number`.
+  fn asked(name: string, number: integer) -> nil
+    local key = String.lower(name)
+    self.number[key] = number
+    self.since[key] = Os.clock()
+  end
+
+  -- The number of the desktop a window of `name` belongs on; 0 where the
+  -- app was not asked for of late.
+  fn of(name: string) -> integer
+    local key = String.lower(name)
+    local since: float? = self.since[key]
+    if since == nil then
+      return 0
+    end
+    if Os.clock() - since! > OpensOn.patience then
+      self.forget(key)
+      return 0
+    end
+    return self.number[key] ?? 0
+  end
+
+  -- It did not start, or has nothing open any more.
+  fn forget(name: string) -> nil
+    local key = String.lower(name)
+    Table.removeKey(self.number, key)
+    Table.removeKey(self.since, key)
+  end
+end

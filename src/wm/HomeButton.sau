@@ -46,7 +46,7 @@ export class HomeButton
       return
     end
     HomeButton.downAt = -1.0
-    if not HomeButton.heard(session) or #session.windowsInUse() == 0 then
+    if not HomeButton.heard(session) or #session.cards() == 0 then
       return
     end
     if not session.tablet() then

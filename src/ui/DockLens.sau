@@ -16,6 +16,7 @@
 import shine
 from uikit import *
 from wm import Session
+from DockFit import DockFit
 
 export class DockLens
   -- As Settings sets it: on or not, and how large the icon under the
@@ -61,7 +62,7 @@ export class DockLens
   end
 
   static fn half() -> float
-    return DockLens.reach * (DockLens.size + 8.0)
+    return DockLens.reach * (DockLens.size + DockFit.gap)
   end
 
   -- How much larger the middle of it makes things at its strongest: as
@@ -101,7 +102,7 @@ export class DockLens
   -- Whether (`x`, `y`) is on the part standing over the others' tops of an
   -- icon `s` square laid out from `left`.
   static fn grownOver(left: float, s: float, x: float, y: float) -> boolean
-    if DockLens.at <= 0.0 or x < left - 4.0 or x >= left + s + 4.0 then
+    if DockLens.at <= 0.0 or x < left - DockFit.gap / 2.0 or x >= left + s + DockFit.gap / 2.0 then
       return false
     end
     return y < DockLens.icons and y >= DockLens.box(left, DockLens.icons, s)[2]!
@@ -180,6 +181,26 @@ export class DockRoom extends SingleChildView
     end
   end
 
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- The icons on their way to another size: each slot lays itself out by
+  -- it (`DockSlot`).
+  fn tick(el: Element, dt: float) -> nil
+    -- The one in its strip again, the one that came over an app that filled
+    -- the screen gone (`DockReveal`).
+    if DockRoom.on == nil then
+      DockRoom.on = el
+    end
+    if DockFit.moving() then
+      DockFit.step(dt)
+      DockLens.size = DockFit.size()
+      el.markNeedsLayout()
+      Repaint.request("Dock")
+    end
+  end
+
   fn layout(el: Element, constraints: Constraints) -> Size
     local child = el.childAt(1)
     if child == nil then
@@ -242,6 +263,9 @@ export class DockPicture extends SingleChildView
   end
 
   fn paint(el: Element, x: float, y: float) -> nil
+    if DockPicture.on == nil then
+      DockPicture.on = el
+    end
     if DockLens.at <= 0.0 then
       self.still.paint(el, x, y)
       return

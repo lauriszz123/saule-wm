@@ -6,7 +6,7 @@
 
 import shine
 from uikit import *
-from wm import Session
+from wm import Screens, Session
 from Palette import Palette
 from StatusBar import StatusBar
 from FrameStep import FrameStep
@@ -38,10 +38,12 @@ export class BarReveal extends View
   fn tick(el: Element, dt: float) -> nil
     local session = self.session
     local rawX, rawY = Mouse.getPos()
-    local y = Display.toLogical(rawY)
+    local y = Display.toLogical(rawY) - Screens.origin().dy
     local menus = session.menuOpen or session.appMenuOpen or session.panel != ""
-    local wanted = y <= 1.0
-      or (BarReveal.revealed and y <= Palette.barHeight + 6.0)
+    -- Of the active display: over another, the pointer brings nothing here.
+    local here = not Screens.several() or Screens.at(Display.toLogical(rawX), Display.toLogical(rawY)) == Screens.active
+    local wanted = (here and y <= 1.0)
+      or (here and BarReveal.revealed and y <= Palette.barHeight + 6.0)
       or (BarReveal.at > 0.0 and menus)
     BarReveal.revealed = wanted
     local to = 0.0

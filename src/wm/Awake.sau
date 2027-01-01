@@ -1,0 +1,121 @@
+-- What keeps the computer from resting while nobody touches it, as a
+-- Mac's: of two kinds.
+--
+--   "display"  the screen stays on, and so the computer awake: a film, a
+--              call with a picture, a screen recording, a game that fills
+--              the screen, `caffeinate -d`
+--   "system"   the screen may go off, the computer does not sleep: music,
+--              a download, `caffeinate`
+--
+-- An app that keeps it awake says so for a little at a time and asks
+-- again (`WmSettings.keepAwake`, `stayAwake`): one that ends without a
+-- word, or forgets, lets go within the minute. What the system sees for
+-- itself as the computer is about to sleep (sound, a download, something
+-- being installed) is saule-system's (`system/src/awake.rs`).
+
+export class Keeping
+  who: string
+  what: string
+  endsAt: float
+
+  fn init(who: string, what: string, endsAt: float)
+    self.who = who
+    self.what = what
+    self.endsAt = endsAt
+  end
+end
+
+export class Awake
+  -- A window's pictures are counted this long, in seconds, and this many
+  -- a second or more is something moving: a caret blinks twice.
+  static counted: float = 2.0
+  static moving: float = 10.0
+
+  local keeping: table<string, Keeping> = {}
+
+  -- Whether windows' new pictures are counted: only once nobody has
+  -- touched the computer for a while (`Rest`), so that it costs nothing
+  -- while it is in use.
+  watching: boolean = false
+  local since: table<integer, float> = {}
+  local count: table<integer, integer> = {}
+  local rates: table<integer, float> = {}
+
+  -- `who` keeps it awake until `seconds` from now, asked again before
+  -- that; 0 lets go.
+  fn keep(who: string, what: string, seconds: integer) -> nil
+    local kind = "display"
+    if what == "system" then
+      kind = "system"
+    end
+    local key = kind .. "\t" .. who
+    if seconds <= 0 then
+      Table.removeKey(self.keeping, key)
+      return
+    end
+    local ends = Os.clock() + (Math.clamp(seconds, 1, 3600) as float)
+    self.keeping[key] = Keeping(who, kind, ends)
+  end
+
+  -- Who keeps the `kind` awake now, "" for nobody. Those whose time has
+  -- run out are forgotten.
+  fn by(kind: string) -> string
+    local now = Os.clock()
+    local who = ""
+    local over: table<string> = {}
+    for key, one in self.keeping do
+      if one.endsAt <= now then
+        Table.insert(over, key)
+      elseif one.what == kind and (who == "" or one.who < who) then
+        who = one.who
+      end
+    end
+    for key in over do
+      Table.removeKey(self.keeping, key)
+    end
+    return who
+  end
+
+  -- Counting begun or ended.
+  fn watch(on: boolean) -> nil
+    if on == self.watching then
+      return
+    end
+    self.watching = on
+    self.since = {}
+    self.count = {}
+    self.rates = {}
+  end
+
+  -- A new picture of window `id`.
+  fn frame(id: integer) -> nil
+    if not self.watching then
+      return
+    end
+    local now = Os.clock()
+    local began: float? = self.since[id]
+    if began == nil or now - began! > Awake.counted * 2.0 then
+      self.since[id] = now
+      self.count[id] = 1
+      Table.removeKey(self.rates, id)
+      return
+    end
+    local many = (self.count[id] ?? 0) + 1
+    if now - began! >= Awake.counted then
+      self.rates[id] = (many as float) / (now - began!)
+      self.since[id] = now
+      many = 0
+    end
+    self.count[id] = many
+  end
+
+  -- Whether what window `id` shows moves, as a game's does. One whose
+  -- pictures have stopped coming does not.
+  fn moves(id: integer) -> boolean
+    local began: float? = self.since[id]
+    if began == nil or Os.clock() - began! > Awake.counted * 2.0 then
+      return false
+    end
+    return (self.rates[id] ?? 0.0) >= Awake.moving
+  end
+end

@@ -1,0 +1,59 @@
+-- What the apps say they have open (`WmSettings.setOpen`), by process: as
+-- what each would be started with to show the same again. Kept with the
+-- windows for the next login (`OpenWindows`).
+
+from Program import Program
+
+export class Showing
+  -- As many as are kept of one app, and how long each may be: text from
+  -- another process, which goes into a file of the window manager's.
+  static most: integer = 200
+  static longest: integer = 4000
+
+  local open: table<integer, table<string>> = {}
+  -- Those that keep what is not saved by themselves (`WmAppEvents.ending`).
+  local keeps: table<integer, boolean> = {}
+
+  fn say(pid: integer, arguments: table<string>, keeps: boolean) -> nil
+    local kept: table<string> = {}
+    for argument in arguments do
+      if #kept < Showing.most and String.len(argument) <= Showing.longest then
+        Table.insert(kept, argument)
+      end
+    end
+    self.open[pid] = kept
+    self.keeps[pid] = keeps
+  end
+
+  fn kept(pid: integer) -> boolean
+    return self.keeps[pid] == true
+  end
+
+  fn forget(pid: integer) -> nil
+    Table.removeKey(self.open, pid)
+    Table.removeKey(self.keeps, pid)
+  end
+
+  -- `app`, which runs as `pid`, with what it says it has open; as it was
+  -- started where it says nothing.
+  fn of(app: Program, pid: integer) -> Program
+    local said: table<string>? = self.open[pid]
+    if said == nil then
+      return app
+    end
+    local now = app.with(said!)
+    now.tells = true
+    return now
+  end
+
+  -- `arguments` but for the files and folders among them that are gone.
+  static fn there(arguments: table<string>) -> table<string>
+    local out: table<string> = {}
+    for argument in arguments do
+      if not String.starts(argument, "/") or Os.exists(argument) then
+        Table.insert(out, argument)
+      end
+    end
+    return out
+  end
+end

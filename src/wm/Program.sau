@@ -9,9 +9,22 @@ export class Program
   -- is "Terminal", "/bin/apps/task-manager" is "Task Manager".
   name: string
 
+  -- What it was started with (`Launcher.programOf`): a file, a folder.
+  arguments: table<string> = {}
+  -- The app says itself what it has open: `arguments` is that (`Showing`).
+  tells: boolean = false
+
   fn init(path: string)
     self.path = path
     self.name = Program.nameOf(path)
+  end
+
+  -- The same app, started with `arguments`.
+  fn with(arguments: table<string>) -> Program
+    local program = Program(self.path)
+    program.name = self.name
+    program.arguments = arguments
+    return program
   end
 
   -- What a Linux app's path is made of: this, and its desktop entry.
@@ -21,8 +34,23 @@ export class Program
   -- by the Wayland bridge, not started from here (`Launcher.start`).
   static fn linux(entry: string, name: string) -> Program
     local program = Program(Program.linuxPrefix .. entry)
-    program.name = name
+    program.name = Program.apart(name)
     return program
+  end
+
+  -- The names of the apps the system comes with, in lower case
+  -- (`Launcher.installed`).
+  static own: table<string, boolean> = {}
+
+  -- A Linux app's `name`, told apart where one of the system's own has it
+  -- too (GNOME's file manager is "Files", its calculator "Calculator"): an
+  -- app's windows, its place in the Dock and its icon go by its name, and
+  -- the two were one app there, the Dock opening the wrong one.
+  static fn apart(name: string) -> string
+    if Program.own[String.lower(name)] == true then
+      return name .. " (Linux)"
+    end
+    return name
   end
 
   -- The Dock's Apps (`AppsView`): not a program, the glass with every

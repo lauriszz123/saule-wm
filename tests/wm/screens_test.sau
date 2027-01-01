@@ -1,0 +1,205 @@
+import shine
+from uikit import *
+from wm import Monitor, ScreenChoices, ScreenLayout, Screens, System
+
+-- Several displays: where they are, what of the frame each shows, and
+-- what is kept of the choices.
+
+class Desk
+  static laptop: string = "BOE-1-1\t\teDP-1\tbuilt-in\t1920x1080\t60.00\t344x194\t1.5\t"
+  static monitor: string = "DEL-2-2\tDELL U2415\tHDMI-A-1\tconnected\t1920x1200\t59.95\t518x324\t1\t"
+
+  static fn screen(id: string, w: integer, h: integer, scale: float = 1.0) -> Monitor
+    local one = Monitor()
+    one.id = id
+    one.pixelsW = w
+    one.pixelsH = h
+    one.suited = scale
+    one.scale = scale
+    return one
+  end
+
+  static fn plug(rows: table<string>) -> nil
+    Headless.setDisplays(rows)
+    Screens.follow()
+  end
+
+  -- As it starts: a computer with its own display.
+  static fn begin() -> nil
+    Window.create(1920, 1080, "screens")
+    System.form = "computer"
+    System.lid = "none"
+    Screens.choices = ScreenChoices()
+    Screens.keep = nil
+    Headless.setDisplays({})
+    Screens.follow()
+  end
+
+  static fn said() -> string
+    local out: table<string> = {}
+    for screen in Screens.all do
+      Table.insert(out, screen.id .. " " .. screen.x .. " " .. screen.y .. " " .. screen.w .. " " .. screen.h)
+    end
+    return String.join(", ", out)
+  end
+end
+
+describe("where displays are", fn()
+  test("cuts a frame at the largest scale, a display at a lesser one shown larger", fn()
+    local a = Desk.screen("a", 1920, 1080, 1.5)
+    local b = Desk.screen("b", 1920, 1200)
+    ScreenLayout.row({a, b})
+    local w, h, scale = ScreenLayout.cut({a, b})
+    expect(scale).toEqual(1.5)
+    expect(a.w).toEqual(1920)
+    expect(b.x).toEqual(1920)
+    expect(b.w).toEqual(2880)
+    expect(b.h).toEqual(1800)
+    expect(w).toEqual(4800)
+    expect(h).toEqual(1800)
+  end)
+
+  test("keeps displays touching and never over one another", fn()
+    local a = Desk.screen("a", 1000, 1000)
+    local b = Desk.screen("b", 500, 500)
+    -- Dropped over the main one, near its right edge.
+    b.left = 800.0
+    b.top = 100.0
+    ScreenLayout.settle({a, b})
+    expect(b.left).toEqual(1000.0)
+    expect(b.top).toEqual(100.0)
+    -- Dropped far off, above: it comes back to the edge.
+    b.left = 200.0
+    b.top = -3000.0
+    ScreenLayout.settle({a, b})
+    expect(b.left).toEqual(200.0)
+    expect(b.top).toEqual(-500.0)
+    -- At a corner it shares enough of an edge to be got to.
+    b.left = 1400.0
+    b.top = 1400.0
+    ScreenLayout.settle({a, b})
+    local along = b.left == 1000.0 and b.top == 1000.0 - ScreenLayout.shared
+    local under = b.top == 1000.0 and b.left == 1000.0 - ScreenLayout.shared
+    expect(along or under).toBe(true)
+  end)
+
+  test("counts places from the main one", fn()
+    local a = Desk.screen("a", 1000, 1000)
+    local b = Desk.screen("b", 500, 500)
+    a.left = 500.0
+    ScreenLayout.settle({a, b})
+    expect(a.left).toEqual(0.0)
+    expect(b.left).toEqual(-500.0)
+  end)
+end)
+
+describe("what was chosen for displays", fn()
+  test("is each set's own, and comes back from its text", fn()
+    local choices = ScreenChoices()
+    local a = Desk.screen("a", 1000, 1000)
+    local b = Desk.screen("b", 500, 500)
+    b.left = -500.0
+    b.top = 40.0
+    choices.keep({a, b}, true)
+    local one = choices.display("b")
+    one.width = 800
+    one.height = 600
+    one.rate = 75.0
+    one.scale = 1.25
+    local again = ScreenChoices.read(choices.text())
+    expect(again.text()).toEqual(choices.text())
+    expect(again.set({"b", "a"}).mirrored).toBe(true)
+    expect(again.set({"b", "a"}).main).toEqual("a")
+    expect(again.set({"b"}).main).toEqual("")
+    expect(again.display("b").rate).toEqual(75.0)
+    local laid = again.arrange({Desk.screen("b", 1000, 1000, 1.0), Desk.screen("a", 1000, 1000)})
+    expect(laid[1]!.id).toEqual("a")
+    expect(laid[2]!.left).toEqual(-800.0)
+    expect(laid[2]!.scale).toEqual(1.25)
+  end)
+
+  test("leaves out a line that makes no sense", fn()
+    expect(ScreenChoices.read("display\tx\nset\tb\nfoo\n\n").text()).toEqual("\n")
+  end)
+end)
+
+describe("displays plugged in and out", fn()
+  test("leaves one display alone", fn()
+    Desk.begin()
+    Desk.plug({Desk.laptop})
+    expect(Screens.several()).toBe(false)
+    Window.pollEvents()
+    local w, h = Screens.size()
+    expect(w).toEqual(1920)
+    expect(h).toEqual(1080)
+  end)
+
+  test("puts a second one to the right, and takes it away again", fn()
+    Desk.begin()
+    Desk.plug({Desk.laptop, Desk.monitor})
+    expect(Desk.said()).toEqual("BOE-1-1 0 0 1920 1080, DEL-2-2 1920 0 2400 1500")
+    Window.pollEvents()
+    local w, h = Window.getSize()
+    expect(w).toEqual(4320)
+    expect(h).toEqual(1500)
+    w, h = Screens.size()
+    expect(w).toEqual(1920)
+    Screens.active = "DEL-2-2"
+    w, h = Screens.size()
+    expect(w).toEqual(2400)
+    expect(Screens.follow()).toBe(false)
+    Desk.plug({Desk.laptop})
+    expect(Screens.several()).toBe(false)
+    expect(Screens.active).toEqual("")
+    Window.pollEvents()
+    w, h = Window.getSize()
+    expect(w).toEqual(1920)
+    expect(h).toEqual(1080)
+  end)
+
+  test("mirrors where that was chosen, and on a tablet", fn()
+    Desk.begin()
+    Desk.plug({Desk.laptop, Desk.monitor})
+    Screens.choices.keep(Screens.all, true)
+    local kept = 0
+    Screens.keep = fn(choices: ScreenChoices)
+      kept += 1
+    end
+    Screens.chosen()
+    expect(kept).toEqual(1)
+    expect(Screens.several()).toBe(false)
+    expect(Screens.mirrored).toBe(true)
+    Window.pollEvents()
+    local w, _ = Window.getSize()
+    expect(w).toEqual(1920)
+    Screens.choices = ScreenChoices()
+    System.form = "tablet"
+    Desk.plug({Desk.laptop, Desk.monitor})
+    expect(Screens.several()).toBe(false)
+    expect(Screens.mirrored).toBe(true)
+  end)
+
+  test("uses the other display alone while the lid is closed", fn()
+    Desk.begin()
+    Desk.plug({Desk.laptop, Desk.monitor})
+    expect(Screens.several()).toBe(true)
+    System.lid = "closed"
+    expect(Screens.follow()).toBe(true)
+    expect(Screens.several()).toBe(false)
+    expect(Screens.coversLid()).toBe(true)
+    Window.pollEvents()
+    local w, h = Window.getSize()
+    expect(w).toEqual(1920)
+    expect(h).toEqual(1200)
+    System.lid = "open"
+    Screens.follow()
+    expect(Screens.several()).toBe(true)
+  end)
+
+  test("says which display a point is on", fn()
+    Desk.begin()
+    Desk.plug({Desk.laptop, Desk.monitor})
+    expect(Screens.at(10.0, 10.0)).toEqual("")
+    expect(Screens.at(1920.0 / Display.scale() + 10.0, 10.0)).toEqual("DEL-2-2")
+  end)
+end)

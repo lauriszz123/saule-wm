@@ -1,0 +1,151 @@
+import shine
+from uikit import *
+from wm import Session
+from support.Computer import Computer
+from ui.StartScreen import StartScreen
+
+-- The start screen taken over from the kernel: the first frame is the
+-- kernel's own picture, the bar goes on from where it was, and the desktop
+-- comes out of it; and the black a session ends in.
+
+describe "The start screen" do
+  after do
+    Os.unsetenv("SAULE_WM_START")
+    Os.unsetenv("SAULE_STARTED")
+    StartScreen.begin("off")
+    Computer.done()
+  end
+
+  -- How light the bar is at `share` of its width, 0 to 765.
+  local bar = fn(share: float) -> integer
+    local _, wide, high, down = StartScreen.places(1280, 800)
+    return Computer.light(640.0 - (wide as float) / 2.0 + (wide as float) * share, 400.0 + (down as float) + (high as float) / 2.0)
+  end
+
+  test "is where the kernel has it, on any screen" do
+    -- As fb_start_screen.c works them out: the sun's side, the bar's
+    -- width and height, its top under the middle.
+    for at in {{1920, 1080, 134, 216, 6}, {1280, 800, 100, 160, 4}, {800, 1280, 100, 160, 4}, {1080, 2340, 216, 432, 6}, {640, 480, 60, 96, 3}} do
+      local sun, wide, high, down = StartScreen.places(at[1]!, at[2]!)
+      expect(sun).toBe(at[3])
+      expect(wide).toBe(at[4])
+      expect(high).toBe(at[5])
+      expect(down).toBe(at[3])
+    end
+  end
+
+  test "begins as the kernel left it and fades into the desktop" do
+    Computer.fresh()
+    local open = Computer.look()
+    StartScreen.begin("on 500000")
+    Os.setenv("SAULE_WM_START", "on 500000")
+    Computer.t!.pump(1)
+    expect(Computer.light(20.0, 400.0)).toBe(0)
+    expect(Computer.light(640.0, 400.0)).toBe(765)
+    expect(bar(0.25) > 700).toBeTrue()
+    expect(bar(0.75) > 100 and bar(0.75) < 300).toBeTrue()
+    -- The bar only on, and full before anything behind is seen.
+    local least = bar(0.75)
+    for i = 1, 90 do
+      if StartScreen.at == "waits" or StartScreen.at == "fills" then
+        expect(Computer.light(20.0, 400.0)).toBe(0)
+        expect(bar(0.75) >= least).toBeTrue()
+        least = bar(0.75)
+      end
+      Computer.frames(1)
+    end
+    expect(StartScreen.at).toBe("away")
+    local now = Computer.look()
+    for i = 1, #open do
+      expect(Math.abs(now[i]! - open[i]!) <= 6).toBeTrue()
+    end
+  end
+
+  test "goes on with the kernel's fade where that is not done yet" do
+    Computer.fresh()
+    Os.setenv("SAULE_WM_START", "on 100000 400")
+    StartScreen.begin("on 100000 400")
+    Computer.t!.pump(1)
+    -- The sun about half lit, the bar behind it.
+    local sun = Computer.light(640.0, 400.0)
+    expect(sun > 200 and sun < 600).toBeTrue()
+    expect(bar(0.75) < 40 * 3).toBeTrue()
+    local frames = 0
+    while StartScreen.lit < 1.0 and frames < 60 and StartScreen.at != "lifts" do
+      Computer.frames(1)
+      local now = Computer.light(640.0, 400.0)
+      expect(now >= sun and now - sun < 200).toBeTrue()
+      sun = now
+      frames += 1
+    end
+    expect(frames > 5).toBeTrue()
+  end
+
+  test "tells init once a frame has been shown, not before" do
+    Computer.fresh()
+    local up = Os.tmpname()
+    Os.remove(up)
+    Os.setenv("SAULE_STARTED", up)
+    StartScreen.begin("on 500000")
+    expect(Os.exists(up)).toBeFalse()
+    Computer.frames(3)
+    expect(Os.exists(up)).toBeTrue()
+    Os.remove(up)
+  end
+
+  test "tells init where the kernel shows none, too" do
+    Computer.fresh()
+    local up = Os.tmpname()
+    Os.remove(up)
+    Os.setenv("SAULE_STARTED", up)
+    StartScreen.begin("off")
+    Computer.frames(3)
+    expect(Os.exists(up)).toBeTrue()
+    Os.remove(up)
+  end
+
+  test "is not there where the kernel shows none" do
+    Computer.fresh()
+    StartScreen.begin("off")
+    expect(StartScreen.covers()).toBeFalse()
+    Computer.frames(2)
+    expect(Computer.light(640.0, 400.0) > 0).toBeTrue()
+  end
+
+  test "goes black before the session ends" do
+    local session = Computer.fresh()
+    Os.setenv("SAULE_WM_START", "off")
+    StartScreen.begin("off")
+    local last = Computer.light(20.0, 400.0)
+    expect(StartScreen.gone(session)).toBeFalse()
+    local frames = 0
+    while not StartScreen.gone(session) and frames < 90 do
+      Computer.frames(1)
+      local now = Computer.light(20.0, 400.0)
+      expect(now <= last).toBeTrue()
+      last = now
+      frames += 1
+    end
+    expect(last).toBe(0)
+    expect(frames > 5 and frames < 60).toBeTrue()
+  end
+
+  test "keeps the question asked up until all is black" do
+    local session = Computer.fresh()
+    Os.setenv("SAULE_WM_START", "off")
+    StartScreen.begin("off")
+    session.confirm("logOut")
+    Computer.wait(1.0)
+    session.confirmed()
+    expect(session.exitCode != 0).toBeTrue()
+    local last = Computer.light(20.0, 400.0)
+    for i = 1, 40 do
+      StartScreen.gone(session)
+      Computer.frames(1)
+      local now = Computer.light(20.0, 400.0)
+      expect(now <= last).toBeTrue()
+      last = now
+    end
+    expect(last).toBe(0)
+  end
+end

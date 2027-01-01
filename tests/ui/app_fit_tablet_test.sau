@@ -1,0 +1,79 @@
+import shine
+from uikit import *
+from wm import Client, Session
+from support.Tablet import Pad, app
+from ui.AppFit import AppFit
+
+-- A Linux app that keeps wider than a tablet's or a phone's screen: all of
+-- it on the screen, drawn smaller.
+describe "A Linux app wider than a tablet" do
+  local wide: Client? = nil
+
+  before do
+    Pad.fresh()
+    local session = Pad.session!
+    session.settingUp = false
+    session.locked = false
+    wide = app(session, 7, "Wide")
+  end
+
+  after do
+    Pad.done()
+  end
+
+  test "is told the width it keeps to and height to match" do
+    local client = wide!
+    local w, h = AppFit.asked(client, 800, 1200)
+    expect({w, h}).toEqual({800, 1200})
+    expect(client.fit).toBe(1.0)
+    expect(AppFit.answered(client, 1000, 800, 0, 0.01)).toBeTrue()
+    w, h = AppFit.asked(client, 800, 1200)
+    expect({w, h}).toEqual({1000, 1500})
+    expect(client.fit).toBe(0.8)
+    -- Satisfied: not asked again and again.
+    expect(AppFit.answered(client, 1000, 1000, 1000, 1.0)).toBeFalse()
+    -- Turned sideways there is room for it as it is.
+    w, h = AppFit.asked(client, 1280, 720)
+    expect({w, h}).toEqual({1280, 720})
+    expect(client.fit).toBe(1.0)
+  end
+
+  test "is not taken for one by a picture from before it was told" do
+    local client = wide!
+    expect(AppFit.answered(client, 1280, 800, 1280, 0.05)).toBeFalse()
+    expect(client.leastW).toBe(0)
+    expect(AppFit.answered(client, 800, 800, 1280, 0.1)).toBeFalse()
+    -- Still as wide a while later, it keeps to that.
+    expect(AppFit.answered(client, 1280, 800, 1280, 0.5)).toBeTrue()
+  end
+
+  test "of one size is believed when it answers narrower" do
+    -- GIMP's Welcome: 612 wide, its first picture 652 with the shadow.
+    local little = Client(9, "Welcome", 1, 612.0, 579.0, false)
+    expect(AppFit.answered(little, 652, 612, 0, 0.01)).toBeTrue()
+    local w, h = AppFit.asked(little, 612, 579)
+    expect({w, h}).toEqual({652, 617})
+    expect(AppFit.answered(little, 612, 652, 652, 0.1)).toBeTrue()
+    w, h = AppFit.asked(little, 612, 579)
+    expect({w, h}).toEqual({612, 579})
+    expect(little.fit).toBe(1.0)
+    -- One that can be resized keeps to what it insisted on.
+    local client = wide!
+    expect(AppFit.answered(client, 1000, 800, 0, 0.01)).toBeTrue()
+    expect(AppFit.answered(client, 995, 1000, 995, 0.5)).toBeFalse()
+  end
+
+  test "is drawn as small on the screen, once it has said so" do
+    local client = wide!
+    local session = Pad.session!
+    client.leastW = 1600
+    session.focus(client)
+    for i = 1, 60 do
+      Fake.advance(Tester.frameTime)
+      Pad.t!.pump()
+    end
+    local w, h = Window.getSize()
+    expect(Math.abs(client.fit - (w as float) / 1600.0) < 0.001).toBeTrue()
+    expect(client.viewW).toBe((w as float) / Window.getScale())
+  end
+end

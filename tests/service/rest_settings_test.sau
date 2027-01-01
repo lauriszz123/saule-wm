@@ -1,0 +1,108 @@
+import shine
+from "wmapi" import WmOptions
+from service.Preferences import Preferences
+from service.SettingsService import SettingsService
+from support.Computer import Computer
+
+-- The times a computer rests at, kept, and read from a file of before
+-- there were any.
+
+-- What a settings file with `text` in it says.
+local fn read(text: string) -> WmOptions
+  local home = Os.tmpname()
+  Os.mkdir(home .. "/saule", true)
+  Os.setenv("XDG_CONFIG_HOME", home)
+  Os.mkdir(String.replace(Preferences.path(), "/wm.conf", ""), true)
+  local file = Io.open(Preferences.path(), IoMode.Write)!
+  file.write(text)
+  file.close()
+  return Preferences.load()!
+end
+
+describe "The times at rest" do
+  local was: string? = nil
+
+  before do
+    was = Os.getenv("XDG_CONFIG_HOME")
+  end
+
+  after do
+    if was == nil then
+      Os.unsetenv("XDG_CONFIG_HOME")
+    else
+      Os.setenv("XDG_CONFIG_HOME", was!)
+    end
+  end
+
+  test "are the new ones for a file of before, as it came" do
+    local options = read("dimAfter = 120\nlockAfter = 300\n")
+    expect(options.screenOffBattery).toBe(300)
+    expect(options.screenOffPower).toBe(600)
+    expect(options.sleepBattery).toBe(600)
+    expect(options.sleepPower).toBe(1800)
+    expect(options.passwordAfter).toBe(0)
+    expect(options.dimAfter).toBe(120)
+  end
+
+  test "keep the time chosen for the lock in one of before" do
+    local soon = read("lockAfter = 120\n")
+    expect(soon.screenOffBattery).toBe(120)
+    expect(soon.screenOffPower).toBe(120)
+    expect(soon.sleepBattery).toBe(600)
+    local late = read("lockAfter = 1800\n")
+    expect(late.screenOffBattery).toBe(1800)
+    expect(late.screenOffPower).toBe(1800)
+    expect(late.sleepBattery).toBe(1800)
+    expect(late.sleepPower).toBe(1800)
+    expect(late.passwordAfter).toBe(0)
+  end
+
+  test "are kept as chosen" do
+    local options = read("")
+    options.screenOffBattery = 60
+    options.screenOffPower = 0
+    options.sleepBattery = 180
+    options.sleepPower = 0
+    options.passwordAfter = -1
+    options.lockAfter = 120
+    Preferences.save(options)
+    local again = Preferences.load()!
+    expect(again.screenOffBattery).toBe(60)
+    expect(again.screenOffPower).toBe(0)
+    expect(again.sleepBattery).toBe(180)
+    expect(again.sleepPower).toBe(0)
+    expect(again.passwordAfter).toBe(-1)
+  end
+
+  test "take effect at once, and are what Settings reads" do
+    local session = Computer.fresh()
+    local service = SettingsService(session)
+    local options = service.current()
+    expect(options.sleepPower).toBe(1800)
+    options.sleepPower = 3600
+    options.screenOffBattery = 60
+    options.passwordAfter = -5
+    service.apply(options)
+    expect(session.rest.sleepCharger).toBe(3600)
+    expect(session.rest.offBattery).toBe(60)
+    expect(session.rest.passwordAfter).toBe(-1)
+    expect(service.current().sleepPower).toBe(3600)
+    Computer.done()
+  end
+
+  test "each app that keeps it awake lets go for itself" do
+    local session = Computer.fresh()
+    local service = SettingsService(session)
+    service.keepAwake("caffeinate 12", "system", 60)
+    service.keepAwake("VLC", "display", 60)
+    service.stayAwake(60)
+    service.keepAwake("VLC", "display", 0)
+    expect(session.rest.awake.by("display")).toBe("an app")
+    service.stayAwake(0)
+    expect(session.rest.awake.by("display")).toBe("")
+    expect(session.rest.awake.by("system")).toBe("caffeinate 12")
+    Fake.advance(61)
+    expect(session.rest.awake.by("system")).toBe("")
+    Computer.done()
+  end
+end

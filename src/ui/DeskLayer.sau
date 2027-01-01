@@ -1,0 +1,85 @@
+-- The desktop, over the wallpaper and under the windows: the files that
+-- lie on it, drawn by Files (`DeskFiles`), and the menu a right click on
+-- it opens. Its window runs from the bar to the screen's foot, and is
+-- told how much of that the Dock covers, as a tablet's app is
+-- (`ClientView.below`), to lay the icons out above it.
+
+import shine
+from uikit import BuildContext, Constraints, EdgeInsets, Element, Motion, PointerEvent, PointerKind, Size, Spacer, View
+from wm import Screens, Session
+from ClientWindow import ClientWindow
+from Dock import Dock
+from FullPages import FullPages
+from Palette import Palette
+from SystemMenuItem import MenuDrag
+
+export class DeskLayer extends View
+  session: Session
+
+  -- Where the screen says, in every language.
+  fn mirrors() -> boolean
+    return false
+  end
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local client = session.desk.client
+    if client == nil then
+      return Spacer()
+    end
+    local top = Palette.barHeight
+    if Palette.menuBarAutohide then
+      top = 0.0
+    end
+    local foot = 0.0
+    if session.dock and not Dock.autohide and Dock.shown(session) then
+      foot = Dock.height
+    end
+    local files = ClientWindow(client!, session, below: foot, key: "desk " .. tostring(client!.id))
+    -- Seen while there is a desktop to see: not behind an app that fills
+    -- the screen, which would have it drawn under each of its frames;
+    -- and fading as Mission Control comes up.
+    return Motion(child: files.padding(insets: EdgeInsets.only(top: top)), opacity: fn() -> float
+      if FullPages.covers(session, Screens.dockOn()) or not session.hasDeskFiles() then
+        return 0.0
+      end
+      return 1.0 - session.missionReveal
+    end)
+  end
+end
+
+-- The wallpaper itself, under that: a right click no window and no file
+-- took.
+export class DeskGround extends View
+  session: Session
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local scratch = el.data.scratch
+    if event.kind == PointerKind.Down and inside and event.button == 2 then
+      self.session.desk.clicked(self.session, event.x, event.y)
+      MenuDrag.opened()
+      scratch.pressed = true
+      return true
+    end
+    if event.kind == PointerKind.Up and scratch.pressed == true then
+      scratch.pressed = nil
+      MenuDrag.released()
+      return true
+    end
+    return false
+  end
+end

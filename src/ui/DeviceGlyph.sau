@@ -18,7 +18,7 @@
 --                as far as it is full (`level`), green while charging
 
 import shine
-from uikit import *
+from uikit import Color, Constraints, Element, Size, TextStyle, View
 from Palette import Palette
 
 export class DeviceGlyph extends View

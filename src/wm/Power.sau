@@ -10,6 +10,7 @@
 
 from uikit import PointerEvent
 from System import System
+from Screens import Screens
 from Session import Session
 
 export class Power
@@ -46,6 +47,10 @@ export class Power
   -- says otherwise (it may not have been running yet), once a second.
   static local toldLidAt: float = -10.0
 
+  -- Whether the system was told a display beside the laptop's own is
+  -- lit: on the charger its lid is then closed to use it so.
+  static local outside: boolean? = nil
+
   -- When the system was last told a finger is on the screen (`busy`).
   static local busyAt: float = -10.0
   static busyEvery: float = 0.5
@@ -67,6 +72,7 @@ export class Power
     Power.toldLidAt = -10.0
     Power.held = nil
     Power.toldLocked = nil
+    Power.outside = nil
   end
 
   -- Every frame: the screen, the processor and the lid, as the battery
@@ -127,6 +133,19 @@ export class Power
     if System.there and System.lidAction != Power.lidAction and Os.clock() - Power.toldLidAt >= 1.0 then
       Power.toldLidAt = Os.clock()
       System.ask("power lid " .. Power.lidAction)
+    end
+
+    local outside = false
+    for screen in Screens.there do
+      outside = outside or not screen.builtIn
+    end
+    if System.there and System.lid != "none" and (Power.outside == nil or Power.outside! != outside) then
+      Power.outside = outside
+      if outside then
+        System.ask("power outside on")
+      else
+        System.ask("power outside off")
+      end
     end
 
     -- Closed with "Lock Screen": the system does not sleep, the screen

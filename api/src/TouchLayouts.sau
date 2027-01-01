@@ -334,8 +334,9 @@ export class TouchLayouts
     key\t⇧\tshift\t1.2\t\t
     row
     key\t🌐\tnext\t1.3\t\t
+    key\t📋\tclipboard\t1.3\t\t
     key\t123\tpage:numbers\t1.3\t\t
-    key\t\ttext: \t6.2\t\t
+    key\t\ttext: \t4.9\t\t
     key\t123\tpage:numbers\t1.3\t\t
     key\t⌨↓\thide\t1.3\t\t
     page\tnumbers
@@ -373,8 +374,9 @@ export class TouchLayouts
     key\t#+=\tpage:symbols\t1.4\t\t
     row
     key\t🌐\tnext\t1.3\t\t
+    key\t📋\tclipboard\t1.3\t\t
     key\tABC\tpage:letters\t1.3\t\t
-    key\t\ttext: \t6.2\t\t
+    key\t\ttext: \t4.9\t\t
     key\tABC\tpage:letters\t1.3\t\t
     key\t⌨↓\thide\t1.3\t\t
     page\tsymbols
@@ -413,8 +415,9 @@ export class TouchLayouts
     key\t123\tpage:numbers\t1.4\t\t
     row
     key\t🌐\tnext\t1.3\t\t
+    key\t📋\tclipboard\t1.3\t\t
     key\tABC\tpage:letters\t1.3\t\t
-    key\t\ttext: \t6.2\t\t
+    key\t\ttext: \t4.9\t\t
     key\tABC\tpage:letters\t1.3\t\t
     key\t⌨↓\thide\t1.3\t\t
   "
@@ -488,7 +491,8 @@ export class TouchLayouts
     key\tfn\tpage:functions\t1.2\t\t
     key\talt\tmod:alt\t1.2\t\t
     key\t🌐\tnext\t1.2\t\t
-    key\t\ttext: \t6.4\t\t
+    key\t📋\tclipboard\t1.2\t\t
+    key\t\ttext: \t5.2\t\t
     key\t←\tkey:left\t1\t\t
     key\t↓\tkey:down\t1\t\t
     key\t→\tkey:right\t1\t\t

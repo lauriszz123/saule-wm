@@ -1,0 +1,236 @@
+-- Linux apps' menus, lists and tooltips (`Popups`), over every window,
+-- the Dock and the bar: each where its app has it from its window's
+-- corner, a pixel of it to one of the screen's, with the shadow and the
+-- round corners its toolkit drew. There while its window is.
+--
+-- The pointer over one is its app's. A press that is neither on one nor
+-- in the window it belongs to closes it, as a menu's is, and goes on to
+-- what is under it.
+
+import shine
+from uikit import *
+from wm import Client, Popup, Session
+from PictureCursor import PictureCursor
+from AppStatusItem import AppStatusItems
+
+export class PopupLayer extends View
+  session: Session
+
+  static local layer: Element? = nil
+  static local now: PopupLayer? = nil
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn mirrors() -> boolean
+    return false
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    PopupLayer.layer = el
+    PopupLayer.now = self
+    return constraints.biggest()
+  end
+
+  -- The window `popup` is over, where that is seen.
+  local fn under(popup: Popup) -> Client?
+    local session = self.session
+    local client = session.find(popup.parent)
+    if client == nil or client!.viewW <= 0.0 then
+      return nil
+    end
+    local at = client!
+    if at.minimised or at.minimising or at.leaving or not session.isShown(at) then
+      return nil
+    end
+    if session.tablet() and session.fullscreenClient() != session.family(at)[1] then
+      return nil
+    end
+    return at
+  end
+
+  -- Where `popup` is, in points, whole pixels of the screen: left, top,
+  -- right and bottom; nothing where it is not seen.
+  local fn box(popup: Popup) -> table<float>
+    local client = self.under(popup)
+    local image = Compositor.image(popup.id)
+    if client == nil or image == nil then
+      return {}
+    end
+    local s = Display.scale()
+    -- As large as its window is drawn (`AppFit`).
+    local k = client!.fit
+    local left = Math.floor(client!.viewX * s + 0.5 + (popup.x as float) * k) as float / s
+    local top = Math.floor(client!.viewY * s + 0.5 + (popup.y as float) * k) as float / s
+    return {left, top, left + (image!.getWidth() as float) * k / s, top + (image!.getHeight() as float) * k / s}
+  end
+
+  -- Once a frame, after what the apps did was taken in: drawn again where
+  -- a menu came, went, moved or has a new picture.
+  static fn refresh() -> nil
+    local el = PopupLayer.layer
+    if el == nil or not el!.isMounted() then
+      return
+    end
+    local layer = PopupLayer.now
+    if layer != nil then
+      layer!.look(el!)
+      local popups = layer!.session.popups
+      for id in popups.drawn do
+        PictureCursor.newFrame(id)
+        AppStatusItems.newFrame(id)
+      end
+      popups.drawn = {}
+    end
+  end
+
+  local fn look(el: Element) -> nil
+    local scratch = el.data.scratch
+    local open = self.session.popups.open
+    local drawn = (scratch.drawn as table<table<float>>?) ?? {}
+    if #open == 0 and #drawn == 0 then
+      return
+    end
+    local boxes: table<table<float>> = {}
+    local shape = tostring(self.session.popups.changes)
+    for popup in open do
+      local box = self.box(popup)
+      if #box == 4 then
+        Table.insert(boxes, box)
+        shape = shape .. " " .. tostring(box[1]) .. "," .. tostring(box[2])
+      end
+    end
+    if shape == scratch.shape as string? then
+      return
+    end
+    scratch.shape = shape
+    for box in drawn do
+      el.markMovedWithin(box[1], box[2], box[3], box[4], true)
+    end
+    for box in boxes do
+      el.markMovedWithin(box[1], box[2], box[3], box[4], true)
+    end
+    scratch.drawn = boxes
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    for popup in self.session.popups.open do
+      local box = self.box(popup)
+      local image = Compositor.image(popup.id)
+      if #box == 4 and image != nil then
+        PictureCursor.drawWhole(image!, x + box[1], y + box[2], self.under(popup)!.fit)
+      end
+    end
+  end
+
+  -- The one at (`x`, `y`), the front one of those there.
+  local fn at(x: float, y: float) -> Popup?
+    local open = self.session.popups.open
+    for i = #open, 1, -1 do
+      local box = self.box(open[i])
+      if #box == 4 and x >= box[1] and y >= box[2] and x < box[3] and y < box[4] then
+        return open[i]
+      end
+    end
+    return nil
+  end
+
+  -- The pointer at (`x`, `y`) told to `popup`'s app, in its own pixels.
+  local fn point(popup: Popup, x: float, y: float) -> nil
+    local box = self.box(popup)
+    if #box == 4 then
+      local s = Display.scale() / self.under(popup)!.fit
+      Compositor.sendPointer(popup.id, (x - box[1]) * s, (y - box[2]) * s)
+    end
+  end
+
+  -- What is under it, where the pointer is over one of these, does not
+  -- have the pointer.
+  fn occludes(el: Element) -> boolean
+    return ((el.data.scratch.over as integer?) ?? 0) != 0
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local scratch = el.data.scratch
+    local popups = self.session.popups
+    local over = popups.find((scratch.over as integer?) ?? 0)
+    if over == nil then
+      scratch.over = 0
+    end
+    if #popups.open == 0 then
+      el.data.pressed = false
+      return false
+    end
+    local held = popups.find((scratch.held as integer?) ?? 0)
+    match event.kind
+      case PointerKind.Move then
+        if el.data.pressed and held != nil then
+          self.point(held!, x, y)
+          return false
+        end
+        -- Pressed in its window and drawn onto it, the pointer is still
+        -- the window's, whose app knows.
+        local now: Popup? = nil
+        if inside and not PointerEvent.primaryHeld then
+          now = self.at(x, y)
+        end
+        if over != nil and over != now then
+          Compositor.sendLeave(over!.id)
+        end
+        scratch.over = 0
+        if now != nil then
+          scratch.over = now!.id
+          self.point(now!, x, y)
+          local client = self.under(now!)
+          if client != nil then
+            PictureCursor.request(client!.cursor)
+          end
+        end
+        return false
+      case PointerKind.Down then
+        local hit = self.at(x, y)
+        if hit == nil then
+          scratch.over = 0
+          self.pressedElsewhere(x, y)
+          return false
+        end
+        el.data.pressed = true
+        scratch.held = hit!.id
+        scratch.over = hit!.id
+        self.point(hit!, x, y)
+        Compositor.sendButton(hit!.id, event.button, true)
+        return true
+      case PointerKind.Up then
+        if not el.data.pressed then
+          return false
+        end
+        el.data.pressed = false
+        scratch.held = 0
+        if held != nil then
+          Compositor.sendButton(held!.id, event.button, false)
+        end
+        return true
+      case PointerKind.Scroll then
+        local hit = self.at(x, y)
+        if hit == nil then
+          return false
+        end
+        Compositor.sendWheel(hit!.id, event.scrollX, event.scrollY)
+        return true
+      case _ then
+        return false
+    end
+  end
+
+  local fn pressedElsewhere(x: float, y: float) -> nil
+    for popup in self.session.popups.open do
+      local client = self.under(popup)
+      local within = client != nil and x >= client!.viewX and y >= client!.viewY and x < client!.viewX + client!.viewW and y < client!.viewY + client!.viewH
+      if not within then
+        Compositor.requestClose(popup.id)
+      end
+    end
+  end
+end

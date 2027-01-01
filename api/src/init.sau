@@ -26,6 +26,7 @@ export from StorageReport import *
 export from InputDevice import *
 export from WifiNetwork import *
 export from SoundOutput import *
+export from WmDisplay import *
 export from BluetoothDevice import *
 export from PackageUpdate import *
 export from InstalledApp import *
@@ -34,10 +35,13 @@ export from TouchLayouts import *
 export from MachineInfo import *
 export from DeviceForm import *
 export from BarMenu import *
+export from DeskMenuItems import *
 export from WmAppEvents import *
 export from FoundFile import *
 export from SearchAgent import *
 export from WmSettings import *
+export from Carried import *
+export from Clipping import *
 export from WmLink import *
 export from FakeWm import *
 export from WmApp import *

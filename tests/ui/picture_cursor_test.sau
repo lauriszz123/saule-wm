@@ -1,0 +1,17 @@
+import shine
+from uikit import *
+from ui.PictureCursor import PictureCursor
+
+-- The pointer of a Linux app that draws its own.
+
+describe "A pointer the app draws" do
+  test "is not shown under a finger, as the system's own is not" do
+    local t = Tester(Spacer(), width: 100, height: 100)
+    t.pump()
+    Headless.setTouch(true)
+    Cursors.beginFrame()
+    PictureCursor.request("picture:77:0:0")
+    Headless.setTouch(false)
+    expect(Cursors.wanted()).toBe("none")
+  end
+end

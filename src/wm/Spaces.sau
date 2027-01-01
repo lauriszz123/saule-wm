@@ -1,0 +1,311 @@
+-- The desktops there are, in their order, as a Mac's Spaces: one at first,
+-- more made and taken away as they are asked for, put in another order.
+--
+-- A desktop is known by its number (`Workspace.number`), given once and
+-- never again, whatever becomes of the others: a window says by it where
+-- it is, and the window of an app opened again after a restart finds its
+-- desktop by it. What it is called ("Desktop 2", the 2 on the bar, the 2
+-- that Command+2 goes to) is its place in the row, which changes.
+--
+-- An app that fills the screen has one for itself in the row
+-- (`Workspace.filled`), which is none of those counted: it has no number on
+-- the bar, and is there as long as the app fills the screen.
+--
+-- Each display has a row of its own (`Workspace.display`, "" the main
+-- one's), all of them in one table.
+
+from Workspace import Workspace
+
+export class Spaces
+  -- The most there can be, on all displays together, as on a Mac.
+  static const most: integer = 16
+
+  all: table<Workspace> = {}
+
+  -- The highest number given so far.
+  last: integer = 0
+
+  -- One more each time a desktop is made, taken away or moved: for what
+  -- keeps them (`Desktops`).
+  changes: integer = 0
+
+  -- A new desktop at the end of the row of `display`; nil where there are
+  -- as many as there can be.
+  fn add(display: string = "") -> Workspace?
+    if self.count() >= Spaces.most then
+      return nil
+    end
+    self.last += 1
+    return self.insert(self.last, display)
+  end
+
+  -- The desktop that was number `number`, made again at the end of its
+  -- row: as it is kept over a restart, or a window of it comes back.
+  fn again(number: integer, display: string = "") -> Workspace?
+    local found = self.of(number)
+    if found != nil then
+      return found
+    end
+    if number < 1 or self.count() >= Spaces.most then
+      return nil
+    end
+    self.last = Math.max(self.last, number)
+    return self.insert(number, display)
+  end
+
+  local fn insert(number: integer, display: string) -> Workspace
+    local workspace = Workspace(number)
+    workspace.display = display
+    Table.insert(self.all, workspace)
+    self.changes += 1
+    return workspace
+  end
+
+  -- One for window `filled` alone, just after `after` in its row.
+  fn fill(filled: integer, after: Workspace) -> Workspace
+    self.last += 1
+    local workspace = Workspace(self.last)
+    workspace.display = after.display
+    workspace.home = after.home
+    workspace.filled = filled
+    workspace.origin = after.number
+    Table.insert(self.all, workspace, (Table.indexOf(self.all, after) ?? #self.all) + 1)
+    self.changes += 1
+    return workspace
+  end
+
+  -- How many there are, but for those an app fills.
+  fn count() -> integer
+    local count = 0
+    for workspace in self.all do
+      if workspace.filled == 0 then
+        count += 1
+      end
+    end
+    return count
+  end
+
+  -- The desktop number `number`; nil where it is gone.
+  fn of(number: integer) -> Workspace?
+    for workspace in self.all do
+      if workspace.number == number then
+        return workspace
+      end
+    end
+    return nil
+  end
+
+  -- The desktops of `display`, in their order.
+  fn row(display: string = "") -> table<Workspace>
+    local out: table<Workspace> = {}
+    for workspace in self.all do
+      if workspace.display == display then
+        Table.insert(out, workspace)
+      end
+    end
+    return out
+  end
+
+  -- Those of `display` but for the ones an app fills: what the numbers on
+  -- the bar count.
+  fn desktops(display: string = "") -> table<Workspace>
+    local out: table<Workspace> = {}
+    for workspace in self.all do
+      if workspace.display == display and workspace.filled == 0 then
+        Table.insert(out, workspace)
+      end
+    end
+    return out
+  end
+
+  -- What number `number` is called by, 1 for the first of `desktops`; 0
+  -- for one an app fills, and for one that is gone.
+  fn called(number: integer) -> integer
+    local found = self.of(number)
+    if found == nil then
+      return 0
+    end
+    return Table.indexOf(self.desktops(found!.display), found!) ?? 0
+  end
+
+  -- The desktop that windows other than the app's own belong on, where
+  -- `workspace` is filled by one: the one that came from; or, should that
+  -- be gone, the nearest, the one before it first.
+  fn under(workspace: Workspace) -> Workspace
+    if workspace.filled == 0 then
+      return workspace
+    end
+    local before = self.of(workspace.origin)
+    if before != nil and before!.filled == 0 and before!.display == workspace.display then
+      return before!
+    end
+    local row = self.row(workspace.display)
+    local at = Table.indexOf(row, workspace) ?? 1
+    for off = 1, #row do
+      for place in {at - off, at + off} do
+        if place >= 1 and place <= #row and row[place]!.filled == 0 then
+          return row[place]!
+        end
+      end
+    end
+    return self.desktops()[1] ?? workspace
+  end
+
+  -- Where number `number` stands in its row, 1 the first; 0 where it is
+  -- gone.
+  fn place(number: integer) -> integer
+    local found = self.of(number)
+    if found == nil then
+      return 0
+    end
+    local at = 0
+    for workspace in self.all do
+      if workspace.display == found!.display then
+        at += 1
+      end
+      if workspace == found! then
+        return at
+      end
+    end
+    return 0
+  end
+
+  -- The one whose windows would go to if number `number` went: the next
+  -- in its row, or the one before the last. Nil for the only one, which
+  -- stays.
+  fn beside(number: integer) -> Workspace?
+    local found = self.of(number)
+    if found == nil then
+      return nil
+    end
+    local row = self.desktops(found!.display)
+    local at = self.called(number)
+    if at < #row then
+      return row[at + 1]
+    end
+    if at > 1 then
+      return row[at - 1]
+    end
+    return nil
+  end
+
+  -- Number `number` out of the row. Its windows are the caller's to move.
+  fn drop(number: integer) -> nil
+    for i = #self.all, 1, -1 do
+      if self.all[i].number == number then
+        Table.remove(self.all, i)
+        self.changes += 1
+      end
+    end
+  end
+
+  -- Number `number` to the place `to` of its row; false where it is there.
+  fn move(number: integer, to: integer) -> boolean
+    local found = self.of(number)
+    if found == nil then
+      return false
+    end
+    local row = self.row(found!.display)
+    local place = Math.clamp(to, 1, #row)
+    if place == self.place(number) then
+      return false
+    end
+    for i = #row, 1, -1 do
+      if row[i] == found! then
+        Table.remove(row, i)
+      end
+    end
+    Table.insert(row, found!, place)
+    -- The row's places in the table, filled again in the new order.
+    local next = 1
+    for i = 1, #self.all do
+      if self.all[i].display == found!.display then
+        self.all[i] = row[next]
+        next += 1
+      end
+    end
+    self.changes += 1
+    return true
+  end
+
+  -- The desktops as text, a line each in their order (`take` reads it),
+  -- and `shown`, the one on the screen.
+  -- One an app fills is not among them: the app's window makes it again
+  -- (`Reopen`).
+  fn said(shown: integer) -> string
+    local on = self.of(shown)
+    if on != nil then
+      shown = self.under(on!).number
+    end
+    local lines: table<string> = {
+      "# The desktops, in their order. Written by the window manager.",
+      "last\t" .. tostring(self.last),
+      "shown\t" .. tostring(shown),
+    }
+    for workspace in self.desktopsAll() do
+      Table.insert(lines, String.join("\t", {"desktop", tostring(workspace.number), workspace.display, workspace.home}))
+    end
+    return String.join("\n", lines) .. "\n"
+  end
+
+  local fn desktopsAll() -> table<Workspace>
+    local out: table<Workspace> = {}
+    for workspace in self.all do
+      if workspace.filled == 0 then
+        Table.insert(out, workspace)
+      end
+    end
+    return out
+  end
+
+  -- The desktops as `said` wrote them, in place of those there are, which
+  -- have nothing on them yet. What it answers is the one that was shown; 0
+  -- where `text` has none, and nothing is changed.
+  fn take(text: string) -> integer
+    local shown = 0
+    local last = 0
+    local kept: table<Workspace> = {}
+    for line in String.split(text, "\n") do
+      local parts = String.split(line, "\t")
+      match parts[1]
+        case "last" then
+          last = (parts[2] as integer?) ?? 0
+        case "shown" then
+          shown = (parts[2] as integer?) ?? 0
+        case "desktop" then
+          local number = (parts[2] as integer?) ?? 0
+          local again = false
+          for workspace in kept do
+            again = again or workspace.number == number
+          end
+          if number > 0 and not again and #kept < Spaces.most then
+            local workspace = Workspace(number)
+            workspace.display = parts[3] ?? ""
+            workspace.home = parts[4] ?? ""
+            Table.insert(kept, workspace)
+            last = Math.max(last, number)
+          end
+        case _ then nil
+      end
+    end
+    local main = false
+    for workspace in kept do
+      main = main or workspace.display == ""
+    end
+    if not main then
+      return 0
+    end
+    for i = #self.all, 1, -1 do
+      Table.remove(self.all, i)
+    end
+    for workspace in kept do
+      Table.insert(self.all, workspace)
+    end
+    self.last = last
+    self.changes += 1
+    if self.of(shown) == nil then
+      shown = self.row()[1].number
+    end
+    return shown
+  end
+end

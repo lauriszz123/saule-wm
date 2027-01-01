@@ -1,0 +1,131 @@
+import shine
+from uikit import *
+from wm import CopyHistory, OnScreen, Session
+from "wmapi" import TouchLayouts
+from ui.CopyKeys import CopyKeys
+from ui.TouchKeyboard import TouchKeyboard
+from support.Tablet import Pad, app
+
+-- The clipboard history on a tablet: in the on-screen keyboard's place,
+-- opened by its clipboard key. `SHOTS=folder` keeps a picture.
+
+describe "The clipboard history on a tablet" do
+  local on = ""
+  local read = CopyHistory.read
+  local write = CopyHistory.write
+  local frames = fn(count: integer)
+    for i = 1, count do
+      Fake.advance(Tester.frameTime)
+      Pad.t!.pump()
+    end
+  end
+
+  before do
+    on = ""
+    CopyHistory.read = fn() -> string
+      return on
+    end
+    CopyHistory.write = fn(text: string)
+      on = text
+    end
+    OnScreen.copies = false
+  end
+
+  after do
+    CopyHistory.read = read
+    CopyHistory.write = write
+    OnScreen.copies = false
+    Pad.done()
+  end
+
+  local typing = fn() -> Session
+    Pad.fresh()
+    local session = Pad.session!
+    session.settingUp = false
+    session.locked = false
+    local client = app(session, 1, "Letter")
+    session.home = false
+    session.focus(client)
+    client.wantsText = true
+    client.textTouched = true
+    session.note("textinput")
+    frames(90)
+    return session
+  end
+  -- The keyboard's clipboard key, pressed as a finger does.
+  local press = fn(session: Session)
+    local layout = OnScreen.shown!
+    for row in layout.pages[1]!.rows do
+      for key in row.keys do
+        if key.kind() == "clipboard" then
+          TouchKeyboard.act(session, key, layout)
+        end
+      end
+    end
+    frames(20)
+  end
+
+  test "takes the keys' place, pastes with a tap and gives the keys back" do
+    local session = typing()
+    local t = Pad.t!
+    for text in {"swordfish", "https://saule.example/a/long/way", "Milk, bread and 12 eggs", "Dear all, we meet at the bridge at three. Bring the map, the rope and something warm to drink"} do
+      session.copies.take(text, "Notes", 1765700000)
+    end
+    expect(t.has("Clipboard")).toBeFalse()
+    press(session)
+    expect(t.has("Clipboard")).toBeTrue()
+    local shots = Os.getenv("SHOTS")
+    if shots != nil then
+      Graphics.captureScreenshot(shots! .. "/clipboard-tablet.png")
+      frames(2)
+    end
+    t.tap("Milk, bread and 12 eggs")
+    frames(20)
+    expect(on).toBe("Milk, bread and 12 eggs")
+    expect(OnScreen.copies).toBeFalse()
+    expect(t.has("Clipboard")).toBeFalse()
+    expect(session.focused != nil and session.focused!.wantsText).toBeTrue()
+  end
+
+  test "has no key on the lock screen, whose space bar takes its room" do
+    local page = TouchLayouts.named("Standard")!.pages[1]!
+    local whole = page.rows[#page.rows]!
+    local row = CopyKeys.without(page).rows[#page.rows]!
+    expect(#row.keys).toBe(#whole.keys - 1)
+    expect(Math.abs(row.letters() - whole.letters()) < 0.001).toBeTrue()
+    for key in row.keys do
+      expect(key.kind() == "clipboard").toBeFalse()
+    end
+    expect(row.keys[3]!.value()).toBe(" ")
+    expect(row.keys[3]!.width > whole.keys[4]!.width).toBeTrue()
+  end
+
+  test "has a cross on each, and Clear for all" do
+    local session = typing()
+    local t = Pad.t!
+    session.copies.take("before", "", 0)
+    session.copies.take("one", "", 1)
+    session.copies.take("two", "", 2)
+    press(session)
+    t.tap("Remove two")
+    frames(20)
+    expect(#session.copies.items).toBe(2)
+    t.tap("Clear")
+    frames(20)
+    expect(#session.copies.items).toBe(0)
+    expect(t.has("Copied text, pictures and files appear here.")).toBeTrue()
+    t.tap("ABC")
+    frames(20)
+    expect(OnScreen.copies).toBeFalse()
+  end
+
+  test "is not there while the screen is locked" do
+    local session = typing()
+    session.copies.take("before", "", 0)
+    session.copies.take("a secret", "", 1)
+    session.locked = true
+    press(session)
+    expect(OnScreen.copies).toBeFalse()
+    expect(Pad.t!.has("a secret")).toBeFalse()
+  end
+end

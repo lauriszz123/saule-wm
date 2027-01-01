@@ -1,0 +1,50 @@
+-- A Linux app's window of a size of its own alone on a tablet's or a
+-- phone's screen (a question asked by a program with no other window):
+-- a panel in the middle, over the wallpaper. Told to fill the screen it
+-- keeps its size, and stood in the corner under the status bar.
+
+import shine
+from uikit import *
+from wm import Client, Session
+from HomeBar import HomeBar
+
+export class TabletSmall extends View
+  client: Client
+  child: View
+
+  -- The least room left round it.
+  static gap: float = 8.0
+
+  fn init(client: Client, child: View, key: string? = nil)
+    self.super(key)
+    self.client = client
+    self.child = claimed(child)!
+  end
+
+  -- Whether `client` is one.
+  static fn has(session: Session, client: Client) -> boolean
+    return not client.resizable and not client.fullscreen and Session.linuxApp(client) != nil
+  end
+
+  fn childViews() -> table<View>
+    return {self.child}
+  end
+
+  fn keepsDirection() -> boolean
+    return true
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local room = constraints.biggest()
+    local gap = TabletSmall.gap
+    local high = room.height - HomeBar.height
+    local w = Math.max(Math.min(self.client.width, room.width - 2.0 * gap), 1.0)
+    -- Too wide for a phone it is drawn smaller (`AppFit`): as much lower.
+    local own = self.client.height * Math.min(w / Math.max(self.client.width, 1.0), 1.0)
+    local h = Math.max(Math.min(Math.ceil(own) as float, high - 2.0 * gap), 1.0)
+    local child = el.childAt(1)!
+    child.layout(Constraints.tight(Size(w, h)))
+    child.offset = Offset(Math.floor((room.width - w) / 2.0) as float, Math.floor((high - h) / 2.0) as float)
+    return room
+  end
+end

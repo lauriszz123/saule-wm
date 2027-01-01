@@ -1,0 +1,118 @@
+import shine
+from uikit import *
+from wm import Session
+from support.Tablet import Pad, app
+
+-- A phone locked with a passcode, under somebody else's fingers: from
+-- every edge and corner, and everywhere on it, nothing of what it was
+-- used for comes up. `SHOTS=folder` keeps pictures.
+
+fn shot(name: string) -> nil
+  local shots = Os.getenv("SHOTS")
+  if shots != nil then
+    Graphics.captureScreenshot(shots! .. "/" .. name .. ".png")
+  end
+end
+
+-- An app in front, a search left open, and something said since.
+fn locked() -> Session
+  Os.setenv("SAULE_WM_PASSWORD", "1234")
+  Pad.phone = 390
+  Pad.fresh()
+  local session = Pad.session!
+  session.settingUp = false
+  session.locked = false
+  session.signedIn = true
+  session.focus(app(session, 1, "Letters"))
+  session.home = false
+  Pad.t!.wait(1.0)
+  session.lock()
+  session.notify("Meeting moved", "Behind the station at nine", "Files")
+  Pad.t!.wait(1.0)
+  return session
+end
+
+fn shut(session: Session) -> nil
+  expect(session.locked).toBeTrue()
+  expect(session.panel).toBe("")
+  expect(session.searching).toBeFalse()
+  expect(session.switcherOpen).toBeFalse()
+  expect(session.missionControl).toBeFalse()
+  expect(session.confirming).toBe("")
+  expect(session.shooting).toBe("")
+  expect(session.home).toBeFalse()
+end
+
+describe "A phone locked with a passcode" do
+  after do
+    Session.useNoticeRules("", "always")
+    Os.unsetenv("SAULE_WM_PASSWORD")
+    Pad.phone = 0
+    Pad.done()
+  end
+
+  test "opens nothing to a finger from any edge" do
+    local session = locked()
+    shot("lock-phone")
+    local w, h = Window.getSize()
+    local wide = w as float
+    local high = h as float
+    -- Where it begins, and which way it goes: the corners' panels, the
+    -- search, the home bar, the switcher, another app from the side.
+    local moves: table<table<float>> = {
+      {wide - 20.0, 4.0, 0.0, high * 0.6},
+      {20.0, 4.0, 0.0, high * 0.6},
+      {wide / 2.0, 4.0, 0.0, high * 0.6},
+      {wide / 2.0, high * 0.3, 0.0, high * 0.4},
+      {4.0, high / 2.0, wide * 0.7, 0.0},
+      {wide - 4.0, high / 2.0, -wide * 0.7, 0.0},
+      {wide / 2.0, high - 4.0, wide * 0.3, 0.0},
+      {wide / 2.0, high - 4.0, 0.0, -high * 0.1},
+      {wide / 2.0, high - 4.0, 0.0, -high * 0.8},
+    }
+    for page in {"cover", "passcode"} do
+      for move in moves do
+        session.lockPage = page
+        session.refresh()
+        Pad.t!.wait(0.5)
+        Pad.t!.dragAt(move[1]!, move[2]!, move[3]!, move[4]!)
+        Pad.t!.wait(0.8)
+        shut(session)
+      end
+    end
+    shot("passcode-phone")
+  end
+
+  test "opens nothing to a finger set down anywhere" do
+    local session = locked()
+    for page in {"cover", "passcode"} do
+      session.lockPage = page
+      session.refresh()
+      Pad.t!.wait(0.5)
+      local w, h = Window.getSize()
+      for j = 0, 7 do
+        for i = 0, 5 do
+          Pad.t!.tapAt((w as float) * ((i as float) + 0.5) / 6.0, (h as float) * ((j as float) + 0.5) / 8.0, 1, false)
+        end
+      end
+      Pad.t!.wait(0.5)
+      shut(session)
+    end
+  end
+
+  test "says what came only as Settings allows" do
+    local session = locked()
+    -- Without the banner, which the lock screen covers: a test's frames
+    -- take no time by the clock it goes away by.
+    session.notices = {}
+    session.refresh()
+    Pad.t!.wait(0.5)
+    expect(Pad.t!.has("Behind the station at nine")).toBeTrue()
+    Session.useNoticeRules("", "unlocked")
+    session.refresh()
+    Pad.t!.wait(0.5)
+    shot("lock-phone-no-preview")
+    expect(Pad.t!.has("Behind the station at nine")).toBeFalse()
+    expect(Pad.t!.has("Meeting moved")).toBeFalse()
+  end
+end

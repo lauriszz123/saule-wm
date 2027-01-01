@@ -1,0 +1,220 @@
+import shine
+from uikit import *
+from wm import Client, Launcher, QuickLook, Session, System
+from shine import Graphics
+from ui.Dock import Dock
+from ui.HomeBar import HomeBar
+from ui.LookPanel import LookPanel
+from "wmapi" import WmAppEvents
+from support.Computer import Computer
+
+-- Quick Look (`QuickLook`, `LookPanel`): who it is asked by, what Preview
+-- and that app are told, and where the panel is.
+
+class Ear implements WmAppEvents
+  said: table<string> = {}
+
+  fn init()
+  end
+
+  fn lookSaid(what: string)
+    Table.insert(self.said, what)
+  end
+
+  fn opened(arguments: table<string>)
+  end
+
+  fn fullScreen(window: integer, on: boolean)
+  end
+  fn fileMoved(was: string, now: string)
+  end
+
+  fn contextChosen(id: string)
+  end
+
+  fn ending()
+  end
+
+  fn menuChosen(id: string)
+  end
+
+  fn noticeAnswered(notice: integer, action: string, reply: string)
+  end
+
+  fn dragEntered(window: integer, paths: table<string>, x: float, y: float, wish: string)
+  end
+
+  fn dragMoved(x: float, y: float, wish: string)
+  end
+
+  fn dragLeft()
+  end
+
+  fn dropped(paths: table<string>, x: float, y: float)
+  end
+
+  fn dragEnded(how: string)
+  end
+
+  fn mediaPressed(button: string)
+  end
+end
+
+class Desk
+  static files: Client? = nil
+  static ear: Ear? = nil
+  static preview: Ear? = nil
+
+  static folder: string = ""
+
+  -- Files (the process 50) with the keyboard, and Preview there as the
+  -- window 78 of the process 780.
+  static fn open() -> Session
+    local session = Computer.fresh()
+    if Desk.folder == "" then
+      Desk.folder = Os.tmpname() .. ".apps"
+      Os.mkdir(Desk.folder, true)
+      local file = Io.open(Desk.folder .. "/preview", IoMode.Write)!
+      file.write("#!/bin/sh\nexit 0\n")
+      file.close()
+      Os.execute("chmod +x '" .. Desk.folder .. "/preview'")
+    end
+    Launcher.folder = Desk.folder
+    Desk.files = Computer.window(5, "Files", 100.0, 100.0)
+    Desk.ear = Ear()
+    Desk.preview = Ear()
+    session.appEvents[50] = Desk.ear!
+    session.appEvents[780] = Desk.preview!
+    return session
+  end
+
+  static fn show(session: Session, path: string = "/home/a/one.png") -> nil
+    session.look.show(session, 50, path, {200.0, 80.0, 64.0, 64.0})
+    if session.look.client == nil then
+      session.look.adopt(session, 78, 780, 640.0, 460.0)
+    end
+    Computer.frames(2)
+  end
+
+  static fn box() -> Rect
+    return LookPanel.now()!
+  end
+end
+
+describe "Quick Look" do
+  after do
+    Headless.releaseMouse(1)
+    System.form = "laptop"
+    Computer.frames(2)
+  end
+
+  test "is Preview's to show, and grows out of the icon into the middle" do
+    local session = Desk.open()
+    Desk.show(session)
+    expect(Desk.preview!.said).toEqual({"show /home/a/one.png"})
+    local early = Desk.box()
+    expect(early.width < 640.0).toBeTrue()
+    session.look.says(session, 780, "size", 800.0, 500.0)
+    Computer.wait(0.8)
+    local box = Desk.box()
+    expect(box.width).toBe(800.0)
+    expect(box.height).toBe(500.0)
+    expect(box.x).toBe(240.0)
+    session.look.show(session, 50, "", {})
+    Computer.frames(4)
+    expect(Desk.box().width < 800.0).toBeTrue()
+    expect(Desk.ear!.said).toEqual({"closed"})
+    expect(Desk.preview!.said[2]).toBe("closed")
+    Computer.wait(0.8)
+    expect(LookPanel.now() == nil).toBeTrue()
+  end
+
+  test "a picture larger than the screen keeps its shape, a text does not" do
+    local session = Desk.open()
+    Desk.show(session)
+    session.look.says(session, 780, "shape", 4000.0, 2000.0)
+    Computer.wait(0.8)
+    expect(Math.abs(Desk.box().width / Desk.box().height - 2.0) < 0.02).toBeTrue()
+    expect(Desk.box().width <= 1200.0).toBeTrue()
+    session.look.says(session, 780, "size", 760.0, 2000.0)
+    Computer.wait(0.8)
+    expect(Desk.box().width).toBe(760.0)
+    -- As tall as there is room for over the Dock, where that stands.
+    Dock.configure("medium", false)
+    session.dock = true
+    Computer.wait(0.8)
+    local foot = Display.toLogical(Graphics.getHeight() as float) - Dock.height
+    expect(Dock.shown(session)).toBeTrue()
+    expect(Desk.box().y + Desk.box().height <= foot).toBeTrue()
+  end
+
+  test "goes over to the next file's size, and is not closed between" do
+    local session = Desk.open()
+    Desk.show(session)
+    session.look.says(session, 780, "size", 800.0, 500.0)
+    Computer.wait(0.8)
+    Desk.show(session, "/home/a/two.txt")
+    expect(Desk.preview!.said[#Desk.preview!.said]).toBe("show /home/a/two.txt")
+    session.look.says(session, 780, "size", 400.0, 300.0)
+    Computer.frames(3)
+    expect(Desk.box().width < 800.0 and Desk.box().width > 400.0).toBeTrue()
+    Computer.wait(0.8)
+    expect(Desk.box().width).toBe(400.0)
+  end
+
+  test "what is pressed in it is told to the app, which alone may ask" do
+    local session = Desk.open()
+    session.look.show(session, 99, "/home/a/one.png", {0.0, 0.0, 1.0, 1.0})
+    expect(session.look.open()).toBeFalse()
+    Desk.show(session)
+    session.look.says(session, 99, "close", 0.0, 0.0)
+    expect(session.look.open()).toBeTrue()
+    session.look.says(session, 780, "next", 0.0, 0.0)
+    session.look.says(session, 780, "open", 0.0, 0.0)
+    expect(Desk.ear!.said).toEqual({"next", "open", "closed"})
+    expect(session.look.open()).toBeFalse()
+  end
+
+  test "closes as another window has the keyboard, and as it locks" do
+    local session = Desk.open()
+    local other = Computer.window(6, "Notes", 500.0, 300.0)
+    session.focus(Desk.files!)
+    Desk.show(session)
+    expect(session.look.open()).toBeTrue()
+    session.focus(other)
+    Computer.frames(2)
+    expect(session.look.open()).toBeFalse()
+    session.focus(Desk.files!)
+    Desk.show(session)
+    session.locked = true
+    Computer.frames(2)
+    expect(session.look.open()).toBeFalse()
+    session.locked = false
+  end
+
+  test "with motion reduced stands where it will be at once" do
+    local session = Desk.open()
+    MotionPrefs.reduced = true
+    Desk.show(session)
+    session.look.says(session, 780, "size", 800.0, 500.0)
+    Computer.frames(2)
+    expect(Desk.box().width).toBe(800.0)
+    MotionPrefs.reduced = false
+  end
+
+  test "on a tablet fills the screen under the bar" do
+    local session = Desk.open()
+    System.form = "tablet"
+    Desk.show(session)
+    session.look.says(session, 780, "size", 300.0, 200.0)
+    Computer.wait(0.8)
+    expect(Desk.box().width).toBe(1280.0)
+    expect(Desk.box().x).toBe(0.0)
+    -- Down to the home bar, to go home from there.
+    local foot = Display.toLogical(Graphics.getHeight() as float) - HomeBar.height
+    expect(Desk.box().y + Desk.box().height).toBe(foot)
+    session.goHome()
+    Computer.wait(0.8)
+    expect(session.look.open()).toBeFalse()
+  end
+end

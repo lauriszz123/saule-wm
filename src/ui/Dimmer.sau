@@ -16,7 +16,7 @@
 
 import shine
 from uikit import *
-from wm import Session, System
+from wm import Screens, Session, System
 
 export class Dimmer extends View
   session: Session
@@ -54,7 +54,7 @@ export class Dimmer extends View
   fn tick(el: Element, dt: float) -> nil
     local level = self.session.dimLevel
     local drawn = "none"
-    if level > 0.0 and (self.blurs() or not System.backlight) then
+    if level > 0.0 and (self.blurs() or not System.backlight or Screens.several()) then
       drawn = tostring(level)
     end
     if drawn != ((el.data.scratch.drawn as string?) ?? "none") then
@@ -78,6 +78,16 @@ export class Dimmer extends View
     if not System.backlight then
       Graphics.setColor(0.0, 0.0, 0.0, 1.0 - self.session.lightAt(level))
       Graphics.rectangle("fill", at, top, w, h)
+    elseif Screens.several() then
+      -- The backlight is the computer's own display's: the others are
+      -- made as dark by what is drawn.
+      Graphics.setColor(0.0, 0.0, 0.0, 1.0 - self.session.lightAt(level))
+      for screen in Screens.all do
+        if not screen.builtIn then
+          local box = Screens.box(Screens.nameOf(screen))
+          Graphics.rectangle("fill", box.x, box.y, box.width, box.height)
+        end
+      end
     end
   end
 end

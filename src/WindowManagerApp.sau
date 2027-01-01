@@ -1,9 +1,9 @@
 -- The window manager as a uikit app: one window, the whole screen.
 
 from uikit import *
-from wm import Launcher, Session
+from wm import ChipEncoder, Launcher, Session
 from ui import Desktop, Recorder
-from service import Recents, SettingsService
+from service import Desktops, Recents, Reopened, ScreenFile, SettingsService, Storage
 from log import Logger
 
 export class WindowManagerApp extends App
@@ -20,7 +20,11 @@ export class WindowManagerApp extends App
       return Desktop.firstWindow(session)
     end
     SettingsService.publish(self.session)
+    ScreenFile.start(self.session)
     Recents.start(self.session)
+    Reopened.start(self.session)
+    ChipEncoder.path = Storage.settingsFolder() .. "/encoder"
+    Desktops.start(self.session)
     Recorder.start(self.session)
   end
 

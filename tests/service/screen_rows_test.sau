@@ -1,0 +1,127 @@
+import shine
+from uikit import *
+from service.ScreenFile import ScreenFile
+from service.ScreenRows import ScreenRows
+from wm import ScreenChoices, Screens, Session, System
+from support.Computer import Computer
+
+-- The displays as Settings is told of them, what it says to do with them,
+-- and the file that keeps it.
+
+class Desk
+  static laptop: string = "BOE-1-1\t\teDP-1\tbuilt-in\t1920x1080\t60.00\t344x194\t1.5\t"
+  static monitor: string = "DEL-2-2\tDELL U2415\tHDMI-A-1\tconnected\t1920x1200\t59.95\t518x324\t1\t\t1920x1200 50.00,1280x720 60.00"
+
+  static fn begin() -> Session
+    local session = Computer.fresh()
+    System.form = "computer"
+    System.lid = "none"
+    Headless.setDisplays({})
+    Screens.follow()
+    ScreenFile.start(session)
+    Headless.setDisplays({Desk.laptop, Desk.monitor})
+    Screens.follow()
+    return session
+  end
+
+  static fn finish() -> nil
+    Headless.setDisplays({})
+    Screens.follow()
+    Screens.keep = nil
+    Screens.choices = ScreenChoices()
+    Window.pollEvents()
+  end
+end
+
+describe "The displays in Settings" do
+  local home = Os.getenv("XDG_CONFIG_HOME") ?? ""
+  local folder = ""
+
+  before do
+    folder = Os.tmpname()
+    Os.remove(folder)
+    Os.mkdir(folder .. "/saule", true)
+    Os.setenv("XDG_CONFIG_HOME", folder)
+  end
+
+  after do
+    Os.remove(folder .. "/saule/displays")
+    Os.setenv("XDG_CONFIG_HOME", home)
+    Desk.finish()
+    Computer.done()
+  end
+
+  test("are listed with the main one first, and what each can be set to") do
+    Desk.begin()
+    local rows = ScreenRows.all()
+    expect(#rows).toBe(2)
+    expect(rows[1]!.name).toBe("Built-in Display")
+    expect(rows[1]!.main).toBeTrue()
+    expect(rows[2]!.name).toBe("DELL U2415")
+    expect(rows[2]!.main).toBeFalse()
+    expect(#rows[2]!.modes).toBe(3)
+    expect(rows[2]!.left).toBe(1536.0)
+    expect(rows[2]!.wide).toBe(1920.0)
+  end
+
+  test("of one name are numbered, and keep their numbers when moved") do
+    Desk.begin()
+    local second = "DEL-2-3\tDELL U2415\tHDMI-A-2\tconnected\t1920x1200\t59.95\t518x324\t1\t"
+    Headless.setDisplays({Desk.laptop, Desk.monitor, second})
+    Screens.follow()
+    local names = fn() -> table<string>
+      local said: table<string> = {}
+      for row in ScreenRows.all() do
+        Table.insert(said, row.id .. " " .. row.name)
+      end
+      return said
+    end
+    expect(names()).toEqual({"BOE-1-1 Built-in Display", "DEL-2-2 DELL U2415 (1)", "DEL-2-3 DELL U2415 (2)"})
+    ScreenRows.arrange("DEL-2-3", {}, false)
+    expect(names()[1]!).toBe("DEL-2-3 DELL U2415 (2)")
+  end
+
+  test("take a mode and a scale, and keep them for the next start") do
+    Desk.begin()
+    ScreenRows.set("DEL-2-2", 1280, 720, 60.0, 1.25)
+    Screens.follow()
+    local row = ScreenRows.all()[2]!
+    expect(row.width).toBe(1280)
+    expect(row.scale).toBe(1.25)
+    expect(row.wide).toBe(1024.0)
+    -- One it has not: the mode stays, as does one of no display.
+    ScreenRows.set("DEL-2-2", 640, 480, 60.0, 1.25)
+    ScreenRows.set("nobody", 640, 480, 60.0, 1.25)
+    expect(ScreenRows.all()[2]!.width).toBe(1280)
+    local again = ScreenChoices.read(ScreenFile.read())
+    expect(again.display("DEL-2-2").width).toBe(1280)
+    expect(again.display("DEL-2-2").scale).toBe(1.25)
+  end
+
+  test("are laid out as they are dragged, the other one made the main one") do
+    Desk.begin()
+    ScreenRows.arrange("DEL-2-2", {"BOE-1-1\t-1536\t100", "DEL-2-2\t0\t0"}, false)
+    local rows = ScreenRows.all()
+    expect(rows[1]!.id).toBe("DEL-2-2")
+    expect(rows[2]!.left).toBe(-1536.0)
+    expect(rows[2]!.top).toBe(100.0)
+    expect(Screens.nameOf(Screens.all[1]!)).toBe("")
+    expect(Screens.all[1]!.id).toBe("DEL-2-2")
+    ScreenRows.arrange("DEL-2-2", {}, true)
+    expect(Screens.mirrored).toBeTrue()
+    expect(Screens.several()).toBeFalse()
+  end
+
+  test("draw the computer's own at the scale it has alone") do
+    local session = Desk.begin()
+    session.setScale(2.0)
+    Screens.follow()
+    expect(ScreenRows.all()[1]!.scale).toBe(2.0)
+    expect(ScreenRows.all()[1]!.wide).toBe(960.0)
+    expect(Screens.drawn).toBe(2.0)
+    Headless.setDisplays({Desk.laptop})
+    Screens.follow()
+    expect(Screens.drawn).toBe(2.0)
+    session.setScale(0.0)
+  end
+end

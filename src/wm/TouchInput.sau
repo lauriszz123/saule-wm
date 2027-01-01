@@ -40,7 +40,7 @@ export class TouchInput
     local client = TouchInput.touchClient(session)
     local entry = ""
     if client != nil then
-      entry = Compositor.app(client!.id)
+      entry = TouchInput.appSaid(client!)
     end
     local layout = OnScreen.layoutFor(TouchInput.touchApp(session), entry)
     if client == nil and layout.pad() then
@@ -75,7 +75,7 @@ export class TouchInput
     if not System.touch or System.pluggedKeyboard or OnScreen.typingOnKeys() or Hardware.controller() then
       return false
     end
-    return OnScreen.settings.gamesPad and OnScreen.isGame(Compositor.app(client!.id))
+    return OnScreen.settings.gamesPad and OnScreen.isGame(TouchInput.appSaid(client!))
   end
 
   -- The 🌐 key: the next layout, for this app from now on.
@@ -135,17 +135,55 @@ export class TouchInput
     return client.wantsText and client.textTouched and not session.keyboardAway
   end
 
+  -- How far a finger moves (points) and it is still a tap.
+  static jitter: float = 10.0
+
+  -- A finger on `client`'s window, and let go of there.
+  static fn fingerDown(client: Client, x: float, y: float) -> nil
+    client.touchedAt = Os.clock()
+    client.touchX = x
+    client.touchY = y
+  end
+
+  static fn fingerUp(client: Client, x: float, y: float) -> nil
+    client.touchedAt = Os.clock()
+    if Math.abs(x - client.touchX) <= TouchInput.jitter and Math.abs(y - client.touchY) <= TouchInput.jitter then
+      client.tapped = true
+    end
+  end
+
   -- Whether the home bar offers a button for the keyboard: on a tablet,
-  -- with an app in front and the keyboard down, for a Linux app (shown
-  -- through the Wayland bridge, which names its windows' apps: those
-  -- never say when they want text), or an app whose field has it and the
-  -- keyboard was put away. A Saule app's comes by itsession.
+  -- with an app in front and the keyboard down. For a Linux app (shown
+  -- through the Wayland bridge, which names its windows' apps) once it
+  -- has been tapped: some never say when they want text, and the button
+  -- is over the app's own corner. It goes as the field tapped is left,
+  -- the keyboard is put away, or the app is. For a Saule app, whose
+  -- keyboard comes by itself, where its field has the keyboard and that
+  -- was put away.
   static fn offersKeyboard(session: Session) -> boolean
     if not session.tablet() or session.home or session.focused == nil or TouchInput.showsKeyboard(session) or TouchInput.padShown(session) then
       return false
     end
+    -- Typed in with real keys: nothing to bring up.
+    if System.pluggedKeyboard then
+      return false
+    end
     local client = session.focused!
-    return client.wantsText or Compositor.app(client.id) != ""
+    if TouchInput.appSaid(client) != "" then
+      return client.tapped
+    end
+    return client.wantsText
+  end
+
+  -- The Linux app `client` is, its entry, a tab and its name; "" for a
+  -- Saule app's. Its first title says it, before `Compositor.app` has it:
+  -- an app that never says it wants text (any of X11's) had no button, the
+  -- home bar being built before then and not again.
+  static local fn appSaid(client: Client) -> string
+    if client.said != "" then
+      return client.said
+    end
+    return Compositor.app(client.id)
   end
 
   static fn toggleKeyboard(session: Session) -> nil
@@ -167,6 +205,9 @@ export class TouchInput
     local client = TouchInput.touchClient(session)
     if client != nil and TouchInput.padShown(session) then
       client!.padAway = true
+    end
+    if client != nil then
+      client!.tapped = false
     end
     session.keyboardAsked = false
     session.keyboardAway = true

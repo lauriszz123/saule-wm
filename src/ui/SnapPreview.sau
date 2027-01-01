@@ -13,7 +13,7 @@
 -- in where it goes.
 
 import shine
-from uikit import *
+from uikit import Constraints, Durations, Element, MotionPrefs, Rect, Size, View
 from wm import Client, Session, SnapPlaces, WindowSpring
 from Palette import Palette
 from Frost import Frost

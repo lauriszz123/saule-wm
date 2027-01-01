@@ -1,0 +1,319 @@
+import shine
+from uikit import *
+from wm import Client, ScreenChoices, Screens, Session, System
+from ui.DockReveal import DockReveal
+from ui.FullReveal import FullReveal
+from ui.Palette import Palette
+from support.Computer import Computer
+
+-- The desktop over two displays, a laptop's own and a larger one to its
+-- right: each with its bar, a window dragged from one to the other, the
+-- Dock brought over. `SHOTS=folder` keeps pictures of it.
+
+class Two
+  static own: string = "BOE-1-1\t\teDP-1\tbuilt-in\t1280x800\t60.00\t\t1\t"
+  static other: string = "DEL-2-2\tDELL\tHDMI-A-1\tconnected\t1600x900\t60.00\t\t1\t"
+
+  static fn plug(session: Session, rows: table<string>) -> nil
+    Headless.setDisplays(rows)
+    if Screens.follow() then
+      session.displaysChanged()
+    end
+    Computer.wait(0.6)
+  end
+
+  static fn begin() -> Session
+    Screens.choices = ScreenChoices()
+    Screens.keep = nil
+    Screens.dock = ""
+    local session = Computer.fresh()
+    System.lid = "none"
+    Two.plug(session, {Two.own})
+    return session
+  end
+
+  static fn finish() -> nil
+    Two.plug(Computer.session!, {Two.own})
+    Headless.setDisplays({})
+    Screens.follow()
+    Computer.done()
+  end
+
+  static fn shot(name: string) -> nil
+    local shots = Os.getenv("SHOTS")
+    if shots != nil then
+      Graphics.captureScreenshot(shots! .. "/" .. name .. ".png")
+    end
+  end
+end
+
+describe "The desktop over two displays" do
+  after do
+    Two.finish()
+  end
+
+  test "each has its bar and its wallpaper, and the windows stay where they were" do
+    local session = Two.begin()
+    local a = Computer.window(1, "Letter", 200.0, 120.0)
+    local x = a.drawnX
+    Two.plug(session, {Two.own, Two.other})
+    local w, h = Window.getSize()
+    expect(w).toBe(2880)
+    expect(h).toBe(900)
+    Two.shot("displays")
+    expect(a.drawnX).toBe(x)
+    -- The wallpaper is on both, and nothing below the smaller one.
+    expect(Computer.light(2000.0, 500.0) > 0).toBeTrue()
+    expect(Computer.light(1270.0, 700.0) > 0).toBeTrue()
+    Two.plug(session, {Two.own})
+    w, h = Window.getSize()
+    expect(w).toBe(1280)
+    expect(h).toBe(800)
+    Two.shot("displays-one")
+  end
+
+  test "a window dragged over the edge goes on over there, and stays there" do
+    local session = Two.begin()
+    local a = Computer.window(1, "Letter", 300.0, 200.0)
+    Two.plug(session, {Two.own, Two.other})
+    Computer.take(a, 1230.0, 300.0)
+    expect(session.activeDisplay).toBe("")
+    Computer.carry(1500.0, 320.0, 8)
+    expect(session.activeDisplay).toBe("DEL-2-2")
+    Computer.carry(1900.0, 400.0, 6)
+    Two.shot("displays-dragged")
+    Computer.letGo()
+    Computer.wait(0.6)
+    expect(a.workspace).toBe(session.shownOn("DEL-2-2"))
+    -- Its title bar's middle is under the pointer.
+    expect(Math.abs(a.drawnX + a.drawnW / 2.0 - 1900.0) < 3.0).toBeTrue()
+    expect(a.held).toBeFalse()
+    expect(session.focused == a).toBeTrue()
+  end
+
+  test "an app that fills one has a desktop in that one's row, the other staying as it is" do
+    local session = Two.begin()
+    local letter = Computer.window(1, "Letter", 300.0, 200.0)
+    local video = Computer.window(2, "Video", 300.0, 200.0)
+    Two.plug(session, {Two.own, Two.other})
+    session.across(video, "DEL-2-2")
+    Computer.wait(0.6)
+    local there = session.shownOn("DEL-2-2")
+    local here = session.shownOn("")
+    session.activate("")
+    Computer.wait(0.6)
+    -- Not the active one: a video's own doing.
+    session.askedToFill(video, true)
+    Computer.wait(1.2)
+    Two.shot("displays-full")
+    expect(session.activeDisplay).toBe("")
+    expect(session.shownOn("")).toBe(here)
+    expect(#session.row("")).toBe(1)
+    expect(#session.row("DEL-2-2")).toBe(2)
+    expect(session.workspaceOf(session.shownOn("DEL-2-2"))!.filled).toBe(2)
+    expect(video.drawnX).toBe(1280.0)
+    expect(video.drawnW).toBe(1600.0)
+    expect(letter.drawnX < 1280.0).toBeTrue()
+    session.askedToFill(video, false)
+    Computer.wait(1.2)
+    expect(session.shownOn("DEL-2-2")).toBe(there)
+    expect(#session.row("DEL-2-2")).toBe(1)
+    expect(video.drawnW).toBe(600.0)
+    -- Its display unplugged while it fills it: on the one left.
+    session.askedToFill(video, true)
+    Computer.wait(1.2)
+    Two.plug(session, {Two.own})
+    Computer.wait(1.0)
+    expect(video.fullscreen).toBeTrue()
+    expect(session.workspaceWith(video).filled).toBe(2)
+    expect(session.workspaceWith(video).display).toBe("")
+    session.askedToFill(video, false)
+    Computer.wait(1.2)
+    expect(session.workspaceWith(video).filled).toBe(0)
+  end
+
+  test "the top edge of the one an app fills brings its bar, and the other's brings none" do
+    local session = Two.begin()
+    local letter = Computer.window(1, "Letter", 300.0, 200.0)
+    local video = Computer.window(2, "Video", 300.0, 200.0)
+    Two.plug(session, {Two.own, Two.other})
+    session.across(video, "DEL-2-2")
+    session.activate("")
+    session.setFull(video, true)
+    Computer.wait(1.2)
+    local out = fn(display: string) -> float
+      return FullReveal.at[display] ?? 0.0
+    end
+    Headless.moveMouse(600.0, 0.0)
+    Computer.wait(0.6)
+    expect(out("DEL-2-2")).toBe(0.0)
+    Headless.moveMouse(2000.0, 0.0)
+    Computer.wait(0.6)
+    expect(out("DEL-2-2")).toBe(1.0)
+    expect(out("")).toBe(0.0)
+    Two.shot("displays-reveal")
+    Headless.moveMouse(2000.0, 500.0)
+    Computer.wait(0.6)
+    expect(out("DEL-2-2")).toBe(0.0)
+    -- Pushed against its foot, the Dock comes over it.
+    Computer.apps({"Alpha"})
+    Headless.moveMouse(2000.0, 899.0)
+    Computer.wait(1.5)
+    expect(Screens.dockOn()).toBe("DEL-2-2")
+    expect(DockReveal.at).toBe(1.0)
+    Two.shot("displays-dock")
+    Headless.moveMouse(600.0, 400.0)
+    Computer.wait(0.6)
+    expect(DockReveal.at).toBe(0.0)
+  end
+
+  test "what is pressed on a display that is not the active one hears it let go" do
+    local session = Two.begin()
+    local letter = Computer.window(1, "Letter", 300.0, 200.0)
+    Two.plug(session, {Two.own, Two.other})
+    session.across(letter, "DEL-2-2")
+    letter.x = 200.0
+    Computer.wait(0.6)
+    session.activate("")
+    Computer.wait(0.6)
+    expect(session.activeDisplay).toBe("")
+    -- Its yellow button.
+    Headless.moveMouse(letter.drawnX + 36.0, letter.drawnY + 13.0)
+    Computer.frames(2)
+    Headless.pressMouse(1)
+    Computer.frames(3)
+    expect(session.activeDisplay).toBe("DEL-2-2")
+    Headless.releaseMouse(1)
+    Computer.wait(0.6)
+    expect(letter.minimised).toBeTrue()
+  end
+
+  test "a press on the other display makes it the active one, and the menus come there" do
+    local session = Two.begin()
+    Computer.window(1, "Letter", 300.0, 200.0)
+    Two.plug(session, {Two.own, Two.other})
+    Headless.moveMouse(2400.0, 500.0)
+    Computer.frames(1)
+    Headless.pressMouse(1)
+    Computer.frames(1)
+    Headless.releaseMouse(1)
+    Computer.wait(0.3)
+    expect(session.activeDisplay).toBe("DEL-2-2")
+    session.toggleMenu()
+    Computer.wait(0.6)
+    Two.shot("displays-menu")
+    expect(session.menuOpen).toBeTrue()
+    -- A press on the first closes it, and no more.
+    Headless.moveMouse(100.0, 500.0)
+    Computer.frames(1)
+    Headless.pressMouse(1)
+    Computer.frames(1)
+    Headless.releaseMouse(1)
+    Computer.wait(0.3)
+    expect(session.menuOpen).toBeFalse()
+    expect(session.activeDisplay).toBe("DEL-2-2")
+  end
+
+  test "the Dock comes to the display whose foot the pointer is pushed against" do
+    local session = Two.begin()
+    Two.plug(session, {Two.own, Two.other})
+    Computer.apps({"Foot", "Gimp"})
+    expect(Screens.dockOn()).toBe("")
+    Headless.moveMouse(2000.0, 899.0)
+    Computer.wait(0.2)
+    expect(Screens.dockOn()).toBe("")
+    Computer.wait(0.8)
+    expect(Screens.dockOn()).toBe("DEL-2-2")
+    Two.shot("displays-dock")
+    -- Gone with its display.
+    Two.plug(session, {Two.own})
+    expect(Screens.dockOn()).toBe("")
+  end
+
+  test "unplugged, its windows fit on the one that is left, and are where they were when it is back" do
+    local session = Two.begin()
+    Two.plug(session, {Two.own, Two.other})
+    session.activate("DEL-2-2")
+    local a = Computer.window(1, "Letter", 900.0, 300.0, 700.0, 500.0)
+    expect(a.workspace).toBe(session.shownOn("DEL-2-2"))
+    local x = a.x
+    local y = a.y
+    Two.plug(session, {Two.own})
+    expect(session.activeDisplay).toBe("")
+    session.show(a.workspace)
+    Computer.wait(1.0)
+    Two.shot("displays-unplugged")
+    expect(a.x > 0.0 and a.drawnX + a.drawnW <= 1280.0).toBeTrue()
+    expect(a.width).toBe(700.0)
+    Two.plug(session, {Two.own, Two.other})
+    expect(session.workspaceWith(a).display).toBe("DEL-2-2")
+    expect(a.x).toBe(x)
+    expect(a.y).toBe(y)
+  end
+
+  test "Mission Control spreads out each display's own windows, on it" do
+    local session = Two.begin()
+    Computer.window(1, "Letter", 200.0, 120.0)
+    Two.plug(session, {Two.own, Two.other})
+    session.activate("DEL-2-2")
+    Computer.window(2, "Map", 300.0, 200.0)
+    session.toggleMission()
+    Computer.wait(1.0)
+    Two.shot("displays-mission")
+    expect(session.missionReveal).toBe(1.0)
+    -- A click on the other display's window goes to it.
+    Headless.moveMouse(640.0, 420.0)
+    Computer.frames(1)
+    Headless.pressMouse(1)
+    Computer.frames(1)
+    Headless.releaseMouse(1)
+    Computer.wait(1.0)
+    expect(session.missionReveal).toBe(0.0)
+    expect(session.focused!.id).toBe(1)
+    expect(session.activeDisplay).toBe("")
+  end
+
+  test "with the lid closed the other display has it all, and with it open again both do" do
+    local session = Two.begin()
+    local a = Computer.window(1, "Letter", 200.0, 120.0)
+    Two.plug(session, {Two.own, Two.other})
+    System.lid = "closed"
+    Two.plug(session, {Two.own, Two.other})
+    expect(Screens.several()).toBeFalse()
+    expect(Screens.main).toBe("DEL-2-2")
+    local w, h = Window.getSize()
+    expect(w).toBe(1600)
+    expect(h).toBe(900)
+    Two.shot("displays-lid")
+    System.lid = "open"
+    Two.plug(session, {Two.own, Two.other})
+    expect(Screens.several()).toBeTrue()
+    expect(Screens.main).toBe("BOE-1-1")
+    expect(session.workspaceWith(a).display).toBe("")
+    expect(a.x).toBe(200.0)
+    System.lid = "none"
+  end
+
+  test "in light, each bar and the Dock are as light as with one" do
+    local session = Two.begin()
+    Palette.useTheme("modern", false, Palette.accent)
+    Palette.useLook(false, Palette.glassBlur, Palette.glassTint, true)
+    Computer.window(1, "Letter", 200.0, 120.0)
+    Two.plug(session, {Two.own, Two.other})
+    Two.shot("displays-light")
+    Palette.useTheme("modern", true, Palette.accent)
+    Palette.useLook(false, Palette.glassBlur, Palette.glassTint, true)
+  end
+
+  test "locked, one asks and the other shows the time" do
+    local session = Two.begin()
+    Computer.window(1, "Letter", 300.0, 200.0)
+    Two.plug(session, {Two.own, Two.other})
+    session.lock()
+    Computer.wait(1.0)
+    Two.shot("displays-locked")
+    session.unlock()
+    Computer.wait(1.0)
+    expect(session.locked).toBeFalse()
+  end
+end

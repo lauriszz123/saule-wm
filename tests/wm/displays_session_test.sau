@@ -1,0 +1,94 @@
+import shine
+from uikit import *
+from wm import Client, ScreenChoices, Screens, Session, System
+from support.Computer import Computer
+
+-- Windows and desktops over two displays: which is active, what each
+-- shows, a window taken across, and a display pulled out and back.
+
+class Two
+  static own: string = "BOE-1-1\t\teDP-1\tbuilt-in\t1280x800\t60.00\t\t1\t"
+  static other: string = "DEL-2-2\tDELL\tHDMI-A-1\tconnected\t1600x900\t60.00\t\t1\t"
+
+  static fn plug(session: Session, rows: table<string>) -> nil
+    Headless.setDisplays(rows)
+    if Screens.follow() then
+      session.displaysChanged()
+    end
+    Computer.wait(0.1)
+  end
+
+  static fn begin() -> Session
+    local session = Computer.fresh()
+    System.form = "computer"
+    System.lid = "none"
+    Screens.choices = ScreenChoices()
+    Screens.keep = nil
+    Two.plug(session, {Two.own})
+    return session
+  end
+end
+
+describe "Windows over two displays" do
+  after do
+    Headless.setDisplays({})
+    Screens.follow()
+    Computer.done()
+  end
+
+  test "each display has desktops of its own, and one is active" do
+    local session = Two.begin()
+    local first = session.current
+    local a = Computer.window(1, "~", 100.0, 100.0, 400.0, 300.0)
+    Two.plug(session, {Two.own, Two.other})
+    expect(#session.row("DEL-2-2")).toBe(1)
+    local there = session.shownOn("DEL-2-2")
+    expect(there == first).toBeFalse()
+    expect(session.current).toBe(first)
+    expect(session.isShown(a)).toBeTrue()
+    session.activate("DEL-2-2")
+    expect(session.current).toBe(there)
+    expect(session.shownOn("")).toBe(first)
+    expect(session.isShown(a)).toBeTrue()
+    expect(session.focused == nil).toBeTrue()
+    -- Chosen in the Dock, a window's display is active again.
+    session.reveal(a)
+    expect(session.activeDisplay).toBe("")
+    expect(session.focused == a).toBeTrue()
+    expect(session.shownOn("DEL-2-2")).toBe(there)
+  end
+
+  test "a window let go over the other display is on its desktop, where the pointer had it" do
+    local session = Two.begin()
+    local a = Computer.window(1, "~", 1300.0, 100.0, 400.0, 300.0)
+    Two.plug(session, {Two.own, Two.other})
+    a.x = 1300.0
+    session.across(a, "DEL-2-2")
+    expect(session.activeDisplay).toBe("DEL-2-2")
+    expect(a.workspace).toBe(session.shownOn("DEL-2-2"))
+    expect(a.x).toBe(20.0)
+    expect(a.y).toBe(100.0)
+    expect(session.focused == a).toBeTrue()
+  end
+
+  test "pulled out, its windows go to the one left, and back as they were" do
+    local session = Two.begin()
+    local a = Computer.window(1, "~", 100.0, 100.0, 400.0, 300.0)
+    Two.plug(session, {Two.own, Two.other})
+    session.across(a, "DEL-2-2")
+    a.x = 1100.0
+    a.y = 400.0
+    local there = a.workspace
+    Two.plug(session, {Two.own})
+    expect(session.activeDisplay).toBe("")
+    expect(#session.row("")).toBe(2)
+    expect(session.workspaceOf(there)!.display).toBe("")
+    expect(session.current == there).toBeFalse()
+    a.x = 700.0
+    Two.plug(session, {Two.own, Two.other})
+    expect(#session.row("")).toBe(1)
+    expect(session.shownOn("DEL-2-2")).toBe(there)
+    expect(a.x).toBe(1100.0)
+    expect(a.y).toBe(400.0)
+  end
+end

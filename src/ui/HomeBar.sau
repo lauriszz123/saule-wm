@@ -21,9 +21,9 @@
 -- keyboard button, for `shownFor`; a swipe while it is shown does what it
 -- always does. A game is not left by a finger slipping off its foot.
 --
--- A tap on it does nothing. At its right, with an app in front, a button
--- brings the on-screen keyboard up where it does not come by itself
--- (`Session.offersKeyboard`). On the home screen the strip has no
+-- A tap on it does nothing. At its right, a button brings the on-screen
+-- keyboard up where it does not come by itself, once the app has been
+-- tapped (`TouchInput.offersKeyboard`). On the home screen the strip has no
 -- handle, and the swipe up brings the switcher at once; with no app
 -- open there is no switcher, and the swipe does nothing.
 --
@@ -48,9 +48,10 @@
 
 import shine
 from uikit import *
-from wm import Flight, Session, TouchInput
+from wm import Client, Flight, Session, TouchInput
 from Palette import Palette
 from StatusGlyph import StatusGlyph
+from HomeLine import HomeLine
 from Fling import Fling
 from Dock import Dock
 
@@ -58,6 +59,8 @@ export class HomeBar extends View
   session: Session
   onHome: boolean
   guarded: boolean
+  -- The app it is over; nil on the home screen and over the keyboard.
+  over: Client?
 
   -- How long a guarded bar stays shown after the swipe that showed it.
   static shownFor: float = 4.0
@@ -98,8 +101,9 @@ export class HomeBar extends View
   -- finger was not going either way.
   static settled: float = 120.0
 
-  fn init(session: Session, onHome: boolean = false, guarded: boolean = false, key: string? = nil)
+  fn init(session: Session, onHome: boolean = false, guarded: boolean = false, over: Client? = nil, key: string? = nil)
     self.super(key)
+    self.over = over
     self.session = session
     self.onHome = onHome
     self.guarded = guarded
@@ -129,28 +133,33 @@ export class HomeBar extends View
     if session.zooming() or session.switcherShown() then
       target = 0.0
     end
-    -- Guarded: shown only for a while after a swipe, and built again as
-    -- it goes, for its keyboard button.
-    local open = self.open()
-    if open != ((track.wasOpen as boolean?) ?? true) then
-      track.wasOpen = open
-      el.markNeedsBuild()
-    end
-    if not open then
+    -- Guarded: shown only for a while after a swipe.
+    if not self.open() then
       target = 0.0
     elseif self.guarded then
       Repaint.requestMarkedAt(Timer.getTime() + (session.homeBarUntil - Os.clock()) + 0.05)
     end
-    local line = (track.line as float?) ?? 0.0
-    if line == target then
-      return
+    -- Faded as they are drawn (`Motion`): not built again.
+    local step = Math.min(dt * MotionPrefs.rate(Durations.fast), 1.0)
+    track.line = HomeBar.toward((track.line as float?) ?? 0.0, target, step)
+    if not TouchInput.offersKeyboard(session) then
+      target = 0.0
     end
-    line += (target - line) * Math.min(dt * MotionPrefs.rate(Durations.fast), 1.0)
-    if Math.abs(target - line) < 0.01 then
-      line = target
+    local keys = HomeBar.toward((track.keys as float?) ?? 0.0, target, step)
+    track.keys = keys
+    -- Not there to be pressed while it is not seen.
+    if (keys > 0.0) != ((track.keysThere as boolean?) ?? false) then
+      track.keysThere = keys > 0.0
+      el.markNeedsBuild()
     end
-    -- Faded as it is drawn (`Motion`): not built again.
-    track.line = line
+  end
+
+  static local fn toward(at: float, target: float, step: float) -> float
+    local now = at + (target - at) * step
+    if Math.abs(target - now) < 0.01 then
+      return target
+    end
+    return now
   end
 
   -- The finger is down, gone up from the bar, and has rested there
@@ -171,7 +180,7 @@ export class HomeBar extends View
       return
     end
     local dy = ((track.dy as float?) ?? 0.0) + ((track.offset as float?) ?? 0.0)
-    if dy >= -HomeBar.rise or #session.windowsInUse() == 0 then
+    if dy >= -HomeBar.rise or #session.cards() == 0 then
       return
     end
     local now = Os.clock()
@@ -191,6 +200,23 @@ export class HomeBar extends View
     session.letGoSwitcher(true)
   end
 
+  -- The button for the keyboard, on a plate of its own: it is seen over
+  -- a white app and over a black one.
+  static local fn keyboardButton(session: Session) -> View
+    local plate = StatusGlyph("keyboard", 0, Palette.text.withAlpha(0.8))
+      .frame(width: 22.0, height: 14.0)
+      .centered()
+      .frame(width: 40.0, height: 20.0)
+      .background(Palette.keysPlate, radius: 10.0)
+      .border(Palette.text.withAlpha(0.18), width: 1.0, radius: 10.0)
+    return Pressable(
+      plate.centered().frame(width: 44.0, height: HomeBar.height),
+      onTap: fn()
+        TouchInput.toggleKeyboard(session)
+      end
+    )
+  end
+
   fn body(context: BuildContext) -> View
     local session = self.session
     local onHome = self.onHome
@@ -198,24 +224,17 @@ export class HomeBar extends View
 
     local strip: View = Spacer()
     if not onHome then
-      -- Faded as it is drawn, how far `tick` has it.
+      -- Faded as they are drawn, how far `tick` has each.
       local line = fn() -> float
         return (track.line as float?) ?? 0.0
       end
-      local handle = Motion(child: Spacer()
-        .frame(width: 120.0, height: 5.0)
-        .background(Palette.text.withAlpha(0.5), radius: 2.5), opacity: line)
-        .centered()
-      local layers: table<View> = {handle}
-      if TouchInput.offersKeyboard(session) and self.open() then
-        local glyph = StatusGlyph("keyboard", 0, Palette.text.withAlpha(0.7)).frame(width: 22.0, height: 16.0)
-        local keys = Pressable(
-          glyph.centered().frame(width: 44.0, height: HomeBar.height),
-          onTap: fn()
-            TouchInput.toggleKeyboard(session)
-          end
-        )
-        Table.insert(layers, HStack(children: {Spacer().expanded(), keys, Spacer().frame(width: 6.0)}))
+      local keys = fn() -> float
+        return (track.keys as float?) ?? 0.0
+      end
+      local layers: table<View> = {Motion(child: HomeLine(self.over), opacity: line).centered()}
+      if (track.keysThere as boolean?) ?? false then
+        local button = Motion(child: HomeBar.keyboardButton(session), opacity: keys)
+        Table.insert(layers, HStack(children: {Spacer().expanded(), button, Spacer().frame(width: 6.0)}))
       end
       strip = ZStack(children: layers)
     end
@@ -286,7 +305,7 @@ export class HomeBar extends View
           return
         end
         if axis == "y" then
-          if onHome and #session.windowsInUse() == 0 then
+          if onHome and #session.cards() == 0 then
             return
           end
           local zone = (track.zone as float?) ?? 0.0
@@ -360,7 +379,7 @@ export class HomeBar extends View
         end
         -- A tap: nothing. Opened by a rest, the switcher has it. Up from
         -- the home screen with no app open: nothing either.
-        if axis == "y" and onHome and #session.windowsInUse() == 0 then
+        if axis == "y" and onHome and #session.cards() == 0 then
           told("no apps: nothing")
           return
         end

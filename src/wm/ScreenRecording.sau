@@ -1,0 +1,543 @@
+-- The recording of the screen: all of it, a window or a part, into the
+-- person's Movies. What is drawn is handed to `ffmpeg`, which an
+-- installed system has (saule-linux's config/packages.list), a frame at a
+-- time as it changes, by `Compositor.record`: nothing of it exists while
+-- nothing is recorded.
+--
+-- A window is followed as it is moved, and what is recorded holds still
+-- while it is out of sight. The computer's sound and the microphone are
+-- off until chosen, each time anew. The system has to share the computer's
+-- sound first (saule-linux's system/src/sound.rs, `record-sound`), which
+-- is waited for a moment.
+--
+-- The graphics chip encodes where it can (`ChipEncoder`), which is tried
+-- at the first recording, and else the processor.
+--
+-- Written under a name of its own, hidden, and given its proper one once
+-- it is whole. With sound, or by the chip, the picture and the sound are a file each until
+-- then (`RecordedSound` says why), which also outlast a power cut: what is
+-- left of them is put together the next time (`mend`).
+
+import shine
+from log import Logger
+from uikit import *
+from System import System
+from RecordedSound import RecordedSound
+from ChipEncoder import ChipEncoder, ChipWay
+
+export class ScreenRecording
+  static local log: Logger = Logger("wm.recording")
+
+  -- What encodes, and what comes out of the sound card for it.
+  static program: string = "/usr/bin/ffmpeg"
+  static heard: string = "saule_heard"
+  -- How long the sound is waited for, in seconds, and how soon a sound's
+  -- encoder that ends had not begun: what it listens to could not be had.
+  static patience: float = 3.0
+  -- And how long trying the chip may keep the first recording waiting.
+  static chipPatience: float = 2.0
+  static began: float = 4.0
+
+  -- The screenshot toolbar is set to record, and what with.
+  chosen: boolean = false
+  sound: boolean = false
+  microphone: boolean = false
+
+  -- "" for none, "waiting" for the sound, "recording", "finishing", or
+  -- "joining" the picture and the sound.
+  stands: string = ""
+  -- Since when, by `Os.clock`.
+  since: float = 0.0
+  -- By `Os.timeMillis`: the encoders keep real time.
+  local stoppedAt: integer = 0
+  -- The recording as it will be called, and its first picture, small.
+  path: string = ""
+  picture: string = ""
+  -- The window recorded (0 for none), or all of a display, which one.
+  window: integer = 0
+  whole: boolean = false
+  display: string = ""
+  -- What could not be recorded with it, to be said: "" for nothing.
+  without: string = ""
+  -- It was left by a session that ended too soon, and is only put together.
+  mended: boolean = false
+
+  local hidden: string = ""
+  -- The part of the screen in its pixels, a whole number of pairs each
+  -- way, as the encoder takes them.
+  local part: table<integer> = {0, 0, 0, 0}
+  local shared: boolean = false
+  -- With sound: the sound's encoder, the two files, and what puts them
+  -- together; "" and nil without.
+  local listener: RecordedSound? = nil
+  local pictures: string = ""
+  local sounds: string = ""
+  local joiner: Process? = nil
+
+  chip: ChipEncoder = ChipEncoder()
+  -- How this one is encoded; nil by the processor.
+  local way: ChipWay? = nil
+
+  -- What plays one, by its desktop entry, and the link it is given.
+  static player: string = "mpv"
+  static fn link(path: string) -> string
+    local out = String.replace(path, "%", "%25")
+    for pair in {{" ", "%20"}, {"#", "%23"}, {"?", "%3F"}} do
+      out = String.replace(out, pair[1]!, pair[2]!)
+    end
+    return "file://" .. out
+  end
+
+  -- Whether this computer can: not where nothing encodes, as on a stick,
+  -- which carries no command-line tools.
+  static fn available() -> boolean
+    return Os.exists(ScreenRecording.program)
+  end
+
+  -- The person's Movies (see `Session.takeShot`).
+  static fn folder() -> string
+    local home = Os.getenv("SAULE_PERSON_HOME") ?? Os.getenv("HOME") ?? "."
+    return home .. "/Movies"
+  end
+
+  -- Whether something is recorded, or about to be.
+  fn on() -> boolean
+    return self.stands == "waiting" or self.stands == "recording"
+  end
+
+  -- The toolbar opened, or Control Centre's card: the sound is chosen
+  -- each time.
+  fn asked() -> nil
+    self.sound = false
+    self.microphone = false
+  end
+
+  -- A frame a second for each: a computer that has the strength for it
+  -- records all of them, a slow one half, and fewer when it falls behind.
+  static local rate: integer = 0
+  static fn frames() -> integer
+    if ScreenRecording.rate == 0 then
+      ScreenRecording.rate = 30
+      local file = Io.open("/proc/cpuinfo", IoMode.Read)
+      if file != nil then
+        local said = file!.read("a") ?? ""
+        file!.close()
+        if #String.split(said, "\nprocessor") >= 8 then
+          ScreenRecording.rate = 60
+        end
+      end
+    end
+    return ScreenRecording.rate
+  end
+
+  -- `x`, `y`, `w`, `h` in the screen's pixels, within `wide` by `high`,
+  -- and even: H.264 keeps the colour of two by two pixels.
+  static fn within(x: float, y: float, w: float, h: float, wide: integer, high: integer) -> table<integer>
+    local left = Math.clamp(Math.floor(x + 0.5), 0, wide)
+    local top = Math.clamp(Math.floor(y + 0.5), 0, high)
+    local right = Math.clamp(Math.floor(x + w + 0.5), 0, wide)
+    local foot = Math.clamp(Math.floor(y + h + 0.5), 0, high)
+    local across = right - left
+    local down = foot - top
+    return {left, top, across - across % 2, down - down % 2}
+  end
+
+  -- What `ffmpeg` is told: the frames as they come, timed by its clock,
+  -- and the first one, small, as a picture for the thumbnail. `timed` for
+  -- a picture that is to meet its sound: it keeps the time of day.
+  static fn arguments(w: integer, h: integer, timed: boolean, into: string, picture: string, way: ChipWay? = nil) -> table<string>
+    local list = {"-hide_banner", "-loglevel", "error", "-nostdin", "-y"}
+    local add = fn(more: table<string>) -> nil
+      for word in more do
+        Table.insert(list, word)
+      end
+    end
+    local form = "mp4"
+    if timed then
+      add({"-copyts"})
+      form = "matroska"
+    end
+    if way != nil then
+      add(way!.device())
+    end
+    add({
+      -- Two frames wait at the most: each is all of the screen.
+      "-thread_queue_size", "2", "-use_wallclock_as_timestamps", "1",
+      "-f", "rawvideo", "-pix_fmt", "bgr0", "-video_size", tostring(w) .. "x" .. tostring(h), "-framerate", "1000", "-i", "pipe:0",
+      "-map", "0:v",
+      "-fps_mode", "vfr", "-enc_time_base", "1/90000",
+      "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+    })
+    if way != nil then
+      add(way!.encoding())
+    else
+      -- The lightest there is: a slow processor has the desktop to draw.
+      add({
+        "-vf", "scale=out_color_matrix=bt709:out_range=tv",
+        "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", "23", "-pix_fmt", "yuv420p",
+      })
+    end
+    if timed then
+      add(RecordedSound.lasting)
+    end
+    add({
+      "-f", form, into,
+      "-map", "0:v", "-frames:v", "1", "-vf", "scale=400:-2", "-c:v", "png", "-f", "image2", "-update", "1", picture,
+    })
+    return list
+  end
+
+  -- The two files put together as they are, each where its time of day
+  -- has it; only the pictures where there is no sound.
+  static fn joining(pictures: string, sounds: string, into: string) -> table<string>
+    local list = {"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-copyts", "-i", pictures}
+    local add = fn(more: table<string>) -> nil
+      for word in more do
+        Table.insert(list, word)
+      end
+    end
+    if sounds != "" then
+      add({"-i", sounds, "-map", "0:v", "-map", "1:a"})
+    end
+    add({"-c", "copy", "-avoid_negative_ts", "make_zero", "-f", "mp4", into})
+    return list
+  end
+
+  -- Record the `part` (`within`) from now on, or as soon as the sound is
+  -- there, called for the time `now` (`Machine.now`).
+  fn start(part: table<integer>, window: integer, whole: boolean, now: integer) -> nil
+    self.part = part
+    self.window = window
+    self.whole = whole
+    self.without = ""
+    self.mended = false
+    self.since = Os.clock()
+    local folder = ScreenRecording.folder()
+    Os.mkdir(folder, true)
+    self.named(folder, "Screen Recording " .. Os.date("%Y-%m-%d", now) .. " at " .. Os.date("%H.%M.%S", now))
+    self.picture = (Os.getenv("XDG_RUNTIME_DIR") ?? "/tmp") .. "/saule-recording.png"
+    -- The last one's.
+    if Os.exists(self.picture) then
+      Os.remove(self.picture)
+    end
+    if self.sound then
+      self.shared = true
+      System.soundShared = false
+      System.ask("record-sound 1")
+      self.stands = "waiting"
+    end
+    self.chip.begin(ScreenRecording.program, part[3]!, part[4]!)
+    if self.sound or not self.chipKnown() then
+      self.stands = "waiting"
+      return
+    end
+    self.begin()
+  end
+
+  -- Whether there is nothing to wait for: what the chip can is known, or
+  -- does not matter for this one.
+  local fn chipKnown() -> boolean
+    return self.chip.known or not ChipEncoder.takes(self.part[3]!, self.part[4]!)
+  end
+
+  -- Its files are called after `name`, in `folder`.
+  local fn named(folder: string, name: string) -> nil
+    self.path = folder .. "/" .. name .. ".mp4"
+    self.hidden = folder .. "/." .. name .. ".mp4"
+    self.pictures = folder .. "/." .. name .. ".mkv"
+    self.sounds = folder .. "/." .. name .. ".mka"
+  end
+
+  -- What a power cut left, or a session that ended before the end was
+  -- written: a picture and its sound are put together after all (`step`
+  -- tells when), whether there was one. A file with no end is of no use.
+  fn mend() -> boolean
+    local folder = ScreenRecording.folder()
+    if self.stands != "" or not ScreenRecording.available() or not Os.exists(folder) then
+      return false
+    end
+    local found = ""
+    try
+      for name in Os.list(folder) do
+        if String.starts(name, ".Screen Recording ") then
+          local bare = String.sub(name, 2, -5)
+          if String.ends(name, ".mkv") then
+            found = bare
+          elseif String.ends(name, ".mp4") or not Os.exists(folder .. "/." .. bare .. ".mkv") then
+            Os.remove(folder .. "/" .. name)
+          end
+        end
+      end
+    catch e: Error
+      ScreenRecording.log.warn("leftovers not looked at", {reason: e})
+    end
+    if found == "" then
+      return false
+    end
+    self.named(folder, found)
+    self.picture = ""
+    self.without = ""
+    self.mended = true
+    self.join(Os.exists(self.sounds))
+    return true
+  end
+
+  local fn begin() -> nil
+    local w = self.part[3]!
+    local h = self.part[4]!
+    self.way = nil
+    if ChipEncoder.takes(w, h) then
+      self.way = self.chip.way
+    end
+    -- The chip's into a file that outlasts its encoder's end, too.
+    local timed = self.sound or self.microphone or self.way != nil
+    local into = self.hidden
+    if timed then
+      into = self.pictures
+    end
+    self.since = Os.clock()
+    try
+      Compositor.record(
+        ScreenRecording.program,
+        ScreenRecording.arguments(w, h, timed, into, self.picture, self.way),
+        self.part[1]!,
+        self.part[2]!,
+        w,
+        h,
+        ScreenRecording.frames()
+      )
+      self.stands = "recording"
+      self.listen()
+      ScreenRecording.log.info("recording", {width: w, height: h, sound: self.sound, microphone: self.microphone, chip: self.way != nil})
+    catch e: Error
+      ScreenRecording.log.warn("not recorded", {reason: e})
+      self.stands = "failed"
+    end
+  end
+
+  -- The sounds asked for, taken in beside the picture.
+  local fn listen() -> nil
+    if self.sound or self.microphone then
+      self.listener = RecordedSound(ScreenRecording.program, ScreenRecording.heard, self.sound, self.microphone, self.sounds)
+    end
+  end
+
+  -- The sound's encoder ended at once: a microphone that another app has
+  -- to itself, most likely. The picture goes on, and the other sound.
+  local fn heardNothing() -> nil
+    ScreenRecording.log.warn("no sound", {said: self.listener!.why()})
+    if self.microphone then
+      self.microphone = false
+      self.without = "The microphone"
+    else
+      self.sound = false
+      self.without = "The computer’s sound"
+    end
+    self.listener = nil
+    self.listen()
+  end
+
+  -- Each frame while `stands` is not "": where the part recorded is now
+  -- (`part`; empty while it is out of sight), and how it goes. "" while
+  -- nothing is new, else "started", "done" or "failed", once.
+  fn step(part: table<integer>) -> string
+    self.chip.step(ScreenRecording.program)
+    if self.stands == "waiting" then
+      local waited = Os.clock() - self.since
+      local late = waited > ScreenRecording.patience
+      if self.sound and not System.soundShared and not late then
+        return ""
+      end
+      -- Not known yet: this one by the processor, and the next as it is
+      -- found out meanwhile.
+      if not self.chipKnown() and waited < ScreenRecording.chipPatience then
+        return ""
+      end
+      if late and self.sound and not System.soundShared then
+        self.sound = false
+        self.without = "The computer’s sound"
+      end
+      self.begin()
+      if self.stands == "recording" then
+        return "started"
+      end
+    end
+    if self.stands == "recording" then
+      Compositor.recordPart(part[1]!, part[2]!, part[3]!, part[4]!)
+    end
+    if self.stands == "joining" then
+      return self.joined()
+    end
+    local now = Compositor.recordingState()
+    if self.stands == "recording" and now == "recording" then
+      local ear = self.listener
+      if ear != nil and not ear!.running() and Os.clock() - ear!.since < ScreenRecording.began then
+        self.heardNothing()
+      end
+      return ""
+    end
+    if self.stands == "recording" and now == "failed" and self.way != nil and Os.clock() - self.since < ScreenRecording.began then
+      -- The chip gave up as it began: on with the processor.
+      self.chip.failed()
+      if self.listener != nil then
+        self.listener!.kill()
+        self.listener = nil
+      end
+      self.begin()
+      return ""
+    end
+    if self.stands != "failed" and now == "finishing" then
+      return ""
+    end
+    if self.stands == "failed" or not Os.exists(self.pictures) then
+      return self.ended(self.stands != "failed" and now == "done")
+    end
+    -- With sound; also where the encoder ended by itself, as on a full
+    -- disk: what there is of it is kept.
+    if self.stands == "recording" then
+      self.stoppedAt = Os.timeMillis()
+      self.stands = "finishing"
+    end
+    if self.listener != nil then
+      self.listener!.stop()
+      if self.listener!.running() and Os.timeMillis() - self.stoppedAt < ((ScreenRecording.patience * 1000.0) as integer) then
+        return ""
+      end
+      self.listener!.kill()
+      local why = self.listener!.why()
+      if why != "" then
+        ScreenRecording.log.warn("the sound's encoder", {said: why})
+      end
+      self.listener = nil
+    end
+    self.release()
+    self.join(Os.exists(self.sounds))
+    return ""
+  end
+
+  local fn join(heard: boolean) -> nil
+    local sounds = ""
+    if heard then
+      sounds = self.sounds
+    end
+    self.joiner = Os.spawn(ScreenRecording.program, ScreenRecording.joining(self.pictures, sounds, self.hidden))
+    self.stands = "joining"
+  end
+
+  -- The two being put together: "" until they are.
+  local fn joined() -> string
+    local code: integer? = -1
+    if self.joiner != nil then
+      code = self.joiner!.poll()
+    end
+    if code == nil then
+      return ""
+    end
+    if code! != 0 then
+      ScreenRecording.log.warn("not put together", {said: RecordedSound.said(self.joiner)})
+    end
+    self.joiner = nil
+    if code! != 0 and Os.exists(self.sounds) then
+      -- A sound cut off before it began: the picture by itself.
+      ScreenRecording.log.warn("recorded without its sound")
+      Os.remove(self.sounds)
+      self.join(false)
+      return ""
+    end
+    if code! != 0 and ScreenRecording.holds(self.pictures) then
+      -- No room for it a second time: kept as it is.
+      if Os.exists(self.hidden) then
+        Os.remove(self.hidden)
+      end
+      self.hidden = self.pictures
+      self.pictures = ""
+      self.path = String.sub(self.path, 1, -5) .. ".mkv"
+      return self.ended(true)
+    end
+    return self.ended(code! == 0)
+  end
+
+  -- Whether `path` has more in it than an encoder's first words.
+  static local fn holds(path: string) -> boolean
+    local file = Io.open(path, IoMode.Read)
+    if file == nil then
+      return false
+    end
+    local there = #(file!.readBytes(4096) ?? Bytes.empty())
+    file!.close()
+    return there >= 4096
+  end
+
+  -- No more of it: the encoder writes the end, which `step` tells.
+  fn stop() -> nil
+    if self.stands == "waiting" then
+      self.release()
+      self.chip.stop()
+      self.stands = ""
+      return
+    end
+    if self.stands == "recording" then
+      Compositor.stopRecording()
+      self.stoppedAt = Os.timeMillis()
+      if self.listener != nil then
+        self.listener!.stop()
+      end
+      self.stands = "finishing"
+    end
+  end
+
+  -- Stopped, and its end waited for, `seconds` at the longest: the session
+  -- is ending, or the computer going to sleep.
+  fn finish(seconds: float) -> string
+    if self.stands == "" then
+      return ""
+    end
+    self.stop()
+    local latest = Os.timeMillis() + ((seconds * 1000.0) as integer)
+    while self.stands != "" and Os.timeMillis() < latest do
+      local said = self.step({0, 0, 0, 0})
+      if said != "" then
+        return said
+      end
+      Timer.sleep(0.02)
+    end
+    return ""
+  end
+
+  local fn ended(well: boolean) -> string
+    self.stands = ""
+    self.chip.stop()
+    self.release()
+    if self.listener != nil then
+      self.listener!.kill()
+      self.listener = nil
+    end
+    for file in {self.pictures, self.sounds} do
+      if Os.exists(file) then
+        Os.remove(file)
+      end
+    end
+    if well then
+      try
+        Os.rename(self.hidden, self.path)
+        ScreenRecording.log.info("recorded", {frames: Compositor.recordedFrames()})
+        return "done"
+      catch e: Error
+        ScreenRecording.log.warn("recording not kept", {reason: e})
+      end
+    end
+    ScreenRecording.log.warn("recording failed")
+    if Os.exists(self.hidden) then
+      Os.remove(self.hidden)
+    end
+    return "failed"
+  end
+
+  -- The computer's sound is the speakers' alone again.
+  local fn release() -> nil
+    if self.shared then
+      self.shared = false
+      System.ask("record-sound 0")
+    end
+  end
+end

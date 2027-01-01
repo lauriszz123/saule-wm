@@ -1,0 +1,272 @@
+-- Three fingers on a touchpad, as on a Mac: across, the desktops go with
+-- them (`Session.spaceAt`) from the first millimetre, may be held between
+-- two or turned round, and on letting go go on or back by how far they
+-- have come and how fast they go; up, Mission Control comes with them
+-- (`Session.missionReveal`), and goes with them down. On a tablet across
+-- goes between apps and up opens the app switcher, as an iPad's do.
+--
+-- Shine says where the fingers have got to (`Mouse.swipe`), in widths of
+-- the touchpad, and which swipe that is. Read once a frame, by
+-- `Desktop.tick`: nothing runs for it at rest.
+--
+-- A gesture that is off in Settings is the app's in front, as a key:
+-- "swipeleft", "swiperight", "swipeup" or "swipedown".
+
+import shine
+from uikit import *
+from MissionDrag import MissionDrag
+from wm import Flight, Pointer, Screens, Session
+
+export class SpaceFingers
+  -- How far across the touchpad the fingers go for one desktop, and up it
+  -- for all of Mission Control, in widths of the touchpad.
+  static stride: float = 0.45
+  static rise: float = 0.26
+
+  -- Let go of faster than this (desktops a second), it goes on that way
+  -- however near; slower, it goes where it would come to rest: as far on
+  -- as this many seconds would take it.
+  static flick: float = 1.2
+  static carries: float = 0.15
+
+  -- How far the row gives past its end, in desktops.
+  static gives: float = 0.12
+
+  -- The last swipe seen (-1 before any), and what this one is: "" nothing
+  -- of ours, "new", "across", "mission", "apps", or "app" (the app's).
+  static local seen: float = -1.0
+  static local doing: string = ""
+
+  -- Where the row, and Mission Control, were when it began, and the place
+  -- in the row it goes from.
+  static local start: float = 0.0
+  static local base: integer = 1
+  -- What the row was then (`Spaces.changes`).
+  static local row: integer = 0
+
+  static fn follow(session: Session) -> nil
+    local number, x, y = Mouse.swipe()
+    if number != SpaceFingers.seen then
+      local first = SpaceFingers.seen < 0.0
+      SpaceFingers.letGo(session)
+      SpaceFingers.seen = number
+      if number == 0.0 or first and not Mouse.isSwiping() then
+        return
+      end
+      if SpaceFingers.waits(session) then
+        return
+      end
+      SpaceFingers.doing = "new"
+    end
+    if SpaceFingers.doing == "" then
+      return
+    end
+    -- Locked, or a question asked, while the fingers were down; or the row
+    -- is another one: an app filled the screen or no longer does.
+    local other = SpaceFingers.doing == "across" and session.spaces.changes != SpaceFingers.row
+    if SpaceFingers.waits(session) or other then
+      SpaceFingers.letGo(session)
+      return
+    end
+    if SpaceFingers.doing == "new" then
+      if x == 0.0 and y == 0.0 then
+        if not Mouse.isSwiping() then
+          SpaceFingers.doing = ""
+        end
+        return
+      end
+      SpaceFingers.begin(session, x, y)
+    end
+    match SpaceFingers.doing
+      case "across" then SpaceFingers.across(session, x)
+      case "mission" then SpaceFingers.mission(session, y)
+      case "apps" then SpaceFingers.apps(session, x)
+      case _ then nil
+    end
+    if not Mouse.isSwiping() then
+      SpaceFingers.ended(session, x, y)
+    end
+  end
+
+  -- Whether the fingers do nothing now: the screen is locked or dark, a
+  -- question or the first start's setup has it, or something is held.
+  static fn waits(session: Session) -> boolean
+    if session.locked or session.screenOff or session.settingUp or session.confirming != "" then
+      return true
+    end
+    if session.shooting != "" or session.drag.held() or MissionDrag.on() then
+      return true
+    end
+    return session.focused != nil and session.focused!.held
+  end
+
+  -- The first of a swipe, which says whether it is across or up and down.
+  static local fn begin(session: Session, x: float, y: float) -> nil
+    local across = Math.abs(x) > Math.abs(y)
+    if session.tablet() then
+      SpaceFingers.doing = "app"
+      if across and Pointer.padDesktops and session.fullscreenClient() != nil then
+        SpaceFingers.doing = "apps"
+      elseif not across and Pointer.padMission then
+        SpaceFingers.doing = ""
+        if y < 0.0 then
+          session.openSwitcher()
+        end
+      end
+    elseif across and Pointer.padDesktops then
+      SpaceFingers.doing = "across"
+      SpaceFingers.start = session.spaceAt
+      SpaceFingers.base = session.placeShown()
+      SpaceFingers.row = session.spaces.changes
+      session.spaceHeld = true
+    elseif not across and Pointer.padMission then
+      SpaceFingers.doing = ""
+      if y < 0.0 or session.missionControl then
+        SpaceFingers.doing = "mission"
+        SpaceFingers.start = SpaceFingers.eased(session.missionReveal)
+        if not session.missionControl then
+          session.openMission()
+        end
+        session.missionHeld = true
+      end
+    else
+      SpaceFingers.doing = "app"
+    end
+    Flight.note("gesture", "three fingers, " .. SpaceFingers.doing)
+  end
+
+  -- How the row goes with fingers moved right: back, as what is scrolled
+  -- goes with them; on, where Settings has that the other way round.
+  static local fn way() -> float
+    if Pointer.padNatural then
+      return -1.0
+    end
+    return 1.0
+  end
+
+  -- The first and the last place this swipe can go to: one on, or back.
+  static local fn reach(session: Session) -> (integer, integer)
+    local base = SpaceFingers.base
+    return Math.max(base - 1, 1), Math.min(base + 1, #session.row())
+  end
+
+  static local fn across(session: Session, x: float) -> nil
+    local at = SpaceFingers.start + SpaceFingers.way() * x / SpaceFingers.stride
+    local first, last = SpaceFingers.reach(session)
+    -- Taken up while it was still sliding from further off.
+    local low = Math.min(first as float, SpaceFingers.start)
+    local high = Math.max(last as float, SpaceFingers.start)
+    if at < low then
+      at = low - SpaceFingers.given(low - at)
+    elseif at > high then
+      at = high + SpaceFingers.given(at - high)
+    end
+    session.spaceAt = at
+    session.spaceSpeed = 0.0
+  end
+
+  -- How far it gives, pulled `over` past its end: half as far at first,
+  -- and never more than `gives`.
+  static fn given(over: float) -> float
+    local most = SpaceFingers.gives
+    return most * (1.0 - 1.0 / (over * 0.5 / most + 1.0))
+  end
+
+  static local fn mission(session: Session, y: float) -> nil
+    local shown = Math.clamp(SpaceFingers.start - y / SpaceFingers.rise, 0.0, 1.0)
+    -- Never gone while it is held: it is built once.
+    session.missionReveal = Math.max(SpaceFingers.uneased(shown), 0.002)
+  end
+
+  -- How much of Mission Control there is to see, and how far through its
+  -- motion that is (`MissionFlight.eased`, and back).
+  static fn eased(reveal: float) -> float
+    local left = 1.0 - Math.clamp(reveal, 0.0, 1.0)
+    return 1.0 - left * left * left
+  end
+
+  static fn uneased(shown: float) -> float
+    return 1.0 - Math.pow(1.0 - Math.clamp(shown, 0.0, 1.0), 1.0 / 3.0)
+  end
+
+  static local fn apps(session: Session, x: float) -> nil
+    local w, _h = Screens.size()
+    session.dragSlide(-SpaceFingers.way() * x / SpaceFingers.stride * (w as float) / Window.getScale())
+  end
+
+  -- The fingers lifted, or one of them did.
+  static local fn ended(session: Session, x: float, y: float) -> nil
+    local vx, vy = Mouse.swipeSpeed()
+    local speed = SpaceFingers.way() * vx / SpaceFingers.stride
+    match SpaceFingers.doing
+      case "across" then
+        local first, last = SpaceFingers.reach(session)
+        local target = Math.floor(session.spaceAt + speed * SpaceFingers.carries + 0.5)
+        if speed > SpaceFingers.flick then
+          target = SpaceFingers.base + 1
+        elseif speed < -SpaceFingers.flick then
+          target = SpaceFingers.base - 1
+        end
+        target = Math.clamp(target, first, last)
+        -- As fast as the fingers went, but not so fast that it would pass
+        -- the end and come back.
+        local most = 11.0 * Math.abs((target as float) - session.spaceAt)
+        session.spaceSpeed = Math.clamp(speed, -most, most)
+        session.spaceHeld = false
+        local space = session.spaceIn(target)
+        if space != nil and space!.number != session.current then
+          session.show(space!.number)
+        end
+      case "mission" then
+        local shown = SpaceFingers.eased(session.missionReveal) - vy / SpaceFingers.rise * SpaceFingers.carries
+        session.missionHeld = false
+        if shown < 0.5 then
+          session.closeMission()
+        end
+      case "apps" then
+        local step = 0
+        local along = -SpaceFingers.way() * x / SpaceFingers.stride
+        if along > 0.5 or -speed > SpaceFingers.flick then
+          step = 1
+        end
+        if along < -0.5 or -speed < -SpaceFingers.flick then
+          step = -1
+        end
+        session.letGoSlide(step)
+      case "app" then SpaceFingers.toApp(session, x, y)
+      case _ then nil
+    end
+    SpaceFingers.doing = ""
+  end
+
+  -- Taken from the fingers: what they had goes back to where it was.
+  static local fn letGo(session: Session) -> nil
+    session.spaceHeld = false
+    session.missionHeld = false
+    if SpaceFingers.doing == "apps" then
+      session.letGoSlide(0)
+    end
+    SpaceFingers.doing = ""
+  end
+
+  static local fn toApp(session: Session, x: float, y: float) -> nil
+    if session.focused == nil or session.ownsKeyboard() then
+      return
+    end
+    local key = "swipe"
+    if Math.abs(x) > Math.abs(y) then
+      if x < 0.0 then
+        key = key .. "left"
+      else
+        key = key .. "right"
+      end
+    elseif y < 0.0 then
+      key = key .. "up"
+    else
+      key = key .. "down"
+    end
+    local id = session.focused!.id
+    Compositor.sendKey(id, key, true, false, false, false)
+    Compositor.sendKey(id, key, false, false, false, false)
+  end
+end

@@ -7,7 +7,7 @@
 -- `held` is the table the face looks at, `flag` its field in it.
 
 import shine
-from uikit import *
+from uikit import GestureArea, Repaint
 
 export class PressSeen
   -- Pressed.

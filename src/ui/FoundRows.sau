@@ -6,7 +6,7 @@
 --
 -- Every row is `key`ed by what it is of (`FoundRows.key`).
 
-from uikit import *
+from uikit import Appear, BuildContext, Color, MovingRows, View
 from wm import SearchHit
 
 export class FoundRows extends View

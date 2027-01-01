@@ -1,0 +1,157 @@
+import shine
+from uikit import *
+from wm import Keymap, Nap, Session, System
+from support.Display import startDisplay
+
+-- A computer nobody touches, for `Nap`'s tests: saule-system's folder
+-- with its `power` status as the test has it, a battery, and the time
+-- moved on by hand. `Room.wait` is what the frames do meanwhile.
+export class Room
+  static folder: string = ""
+  static session: Session? = nil
+  -- Seconds since somebody touched it.
+  static alone: float = 0.0
+  static heard: table<string> = {}
+  static local host: string = ""
+  -- A window, for the screen that is turned off and on: one for all of a
+  -- file's tests.
+  static local window: Tester? = nil
+  static local power: table<string, string> = {}
+
+  static fn open(password: boolean, battery: boolean, charging: boolean) -> Session
+    Fake.clock(1765700000)
+    if Room.window == nil then
+      Room.window = Tester(Spacer(), width: 320, height: 200)
+      startDisplay()
+    end
+    Room.host = Keymap.host
+    Room.folder = Os.tmpname()
+    Os.mkdir(Room.folder .. "/requests", true)
+    Os.mkdir(Room.folder .. "/supply/BAT0", true)
+    Os.setenv("SAULE_SYSTEM", Room.folder)
+    Os.setenv("SAULE_POWER_SUPPLY", Room.folder .. "/supply")
+    local login = "password 0\n"
+    if password then
+      login = "password 1\n"
+    end
+    Room.write("login", login)
+    Room.write("supply/BAT0/type", "Battery\n")
+    if not battery then
+      Room.write("supply/BAT0/type", "Unknown\n")
+    end
+    Room.power = {sleeping: "0", sleeps: "0", slept: "0", woken: "", failed: "0 ", busy: "0 ", lid: "open", "lid-action": "sleep"}
+    Room.charge(80, charging)
+    Room.heard = {}
+    Room.alone = 0.0
+    Room.says({})
+    Room.session = Session()
+    -- After it: a session guesses whose screen it is on.
+    Keymap.host = "saule"
+    Room.session!.locked = false
+    Room.session!.settingUp = false
+    Room.look()
+    return Room.session!
+  end
+
+  static fn close() -> nil
+    Keymap.host = Room.host
+    Os.unsetenv("SAULE_SYSTEM")
+    Os.unsetenv("SAULE_POWER_SUPPLY")
+    System.soon()
+    System.refresh()
+  end
+
+  static fn charge(percent: integer, charging: boolean) -> nil
+    local status = "Discharging\n"
+    if charging then
+      status = "Charging\n"
+    end
+    Room.write("supply/BAT0/capacity", tostring(percent) .. "\n")
+    Room.write("supply/BAT0/status", status)
+  end
+
+  static fn write(name: string, text: string) -> nil
+    local file = Io.open(Room.folder .. "/" .. name, IoMode.Write)!
+    file.write(text)
+    file.close()
+  end
+
+  -- What saule-system says of sleep from now on.
+  static fn says(changed: table<string, string>) -> nil
+    for name, value in changed do
+      Room.power[name] = value
+    end
+    local text = ""
+    for name, value in Room.power do
+      text ..= name .. " " .. value .. "\n"
+    end
+    Room.write("power", text)
+  end
+
+  static fn look() -> nil
+    System.soon()
+    System.refresh()
+  end
+
+  -- `seconds` pass, a quarter at a time: the screen goes dark and comes
+  -- back as `ScreenOff` has it.
+  static fn wait(seconds: float) -> nil
+    local session = Room.session!
+    for i = 1, Math.ceil(seconds * 4.0) do
+      Fake.advance(0.25)
+      Room.alone += 0.25
+      Room.look()
+      -- What counts as somebody being there (`Activity.touch`): the
+      -- toolkit's own clock stands still here.
+      Activity.at = -1000.0
+      Nap.frame(session, Room.alone)
+      if Activity.at != -1000.0 then
+        Room.alone = 0.0
+      end
+      if session.screenOff then
+        session.screenDark = 1.0
+      else
+        session.screenDark = 0.0
+      end
+      Room.hear()
+    end
+  end
+
+  -- Somebody moves the pointer.
+  static fn touch() -> nil
+    Room.alone = -0.25
+    Room.wait(0.5)
+  end
+
+  -- The requests written, in their order, and put in `heard`.
+  static local fn hear() -> nil
+    local names = Os.list(Room.folder .. "/requests")
+    Table.sort(names, fn(a: string, b: string) -> boolean
+      return Room.count(a) < Room.count(b)
+    end)
+    for name in names do
+      local path = Room.folder .. "/requests/" .. name
+      Table.insert(Room.heard, String.trim(System.read(path)))
+      Os.remove(path)
+    end
+  end
+
+  static local fn count(name: string) -> integer
+    local at = String.indexOf(name, "-") ?? 0
+    return (String.sub(name, at + 1) as integer?) ?? 0
+  end
+
+  static fn asked(request: string) -> boolean
+    return Table.contains(Room.heard, request)
+  end
+
+  -- It slept for `seconds` and woke by `by`.
+  static fn slept(seconds: integer, by: string) -> nil
+    Room.says({sleeping: "1"})
+    Room.wait(0.25)
+    local many = ((Room.power["sleeps"] ?? "0") as integer?) ?? 0
+    local before = ((Room.power["slept"] ?? "0") as integer?) ?? 0
+    Room.says({sleeping: "0", sleeps: tostring(many + 1), slept: tostring(before + seconds), woken: by})
+    Room.wait(0.25)
+  end
+end

@@ -39,6 +39,7 @@ from Dock import Dock
 from DockWay import DockWay
 from WindowLift import WindowLift
 from ClientView import ClientView
+from WindowGlass import WindowGlass
 from Chrome import Chrome
 
 export class WindowMotion extends View
@@ -97,10 +98,23 @@ export class WindowMotion extends View
 
   -- Where the area the windows share is on the screen (`GhostLayer`,
   -- which covers it, says).
+  -- With several displays, the active one's; each one's is in `areas`.
   static originX: float = 0.0
   static originY: float = 0.0
   static areaW: float = 0.0
   static areaH: float = 0.0
+  static areas: table<string, Rect> = {}
+
+  -- From here on, `display`'s: its windows are drawn, or it is pressed.
+  static fn use(display: string) -> nil
+    local area: Rect? = WindowMotion.areas[display]
+    if area != nil then
+      WindowMotion.originX = area!.x
+      WindowMotion.originY = area!.y
+      WindowMotion.areaW = area!.width
+      WindowMotion.areaH = area!.height
+    end
+  end
 
   -- The workspaces are sliding across (`SpaceSlide`), their windows with
   -- them: none is sent off on its own for being somewhere else.
@@ -244,6 +258,13 @@ export class WindowMotion extends View
     client.seenY = y - WindowMotion.originY
     client.seenW = w
     client.seenH = h
+    -- At rest on its workspace, wherever that has slid to.
+    if not WindowMotion.carried then
+      client.restX = x
+      client.restY = y
+      client.restW = w
+      client.restH = h
+    end
 
     -- How much of it there is to see yet.
     local t = 0.0
@@ -563,7 +584,7 @@ export class WindowMotion extends View
       ClientView.windowShadow(shadow, left, top, ownW * kx, ownH * ky)
       Graphics.pop()
       Graphics.setOpacity(was)
-      ClientView.behind(glass, left, top, ownW * kx, ownH * ky, corner * Math.min(kx, ky), kx, ky, alpha)
+      WindowGlass.behind(glass, left, top, ownW * kx, ownH * ky, corner * Math.min(kx, ky), kx, ky, alpha)
     end
     Graphics.setBlendMode("premultiplied")
     Graphics.setColor(1.0, 1.0, 1.0, alpha)

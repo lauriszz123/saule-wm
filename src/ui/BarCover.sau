@@ -1,0 +1,55 @@
+-- The end of the bar a Linux app draws where its own window buttons are,
+-- drawn over with the bar's own colour, for the window manager's to stand
+-- there (`TitleBar`, bare). The app put them on that side for it and keeps
+-- the rest of its bar clear of them (`Client.cover`, as the Wayland bridge
+-- found them in what it drew).
+--
+-- The colour is the bar's, whatever that is now: a sliver of the app's
+-- picture from beside the window's edge, where no app has anything, drawn
+-- across. So it dims with the bar as the window loses the keyboard, and
+-- follows a bar shaded from top to bottom.
+
+import shine
+from uikit import Display
+from wm import Client
+
+export class BarCover
+  -- How far in from the window's edge the sliver is taken, and what is
+  -- covered begins; and how far up and down from the bar's middle that
+  -- goes, clear of the window's round corner.
+  static sliver: float = 3.0
+  static inset: float = 4.0
+  static half: float = 14.0
+
+  static fn shown(client: Client) -> boolean
+    return client.ownFrame and client.barWanted > 0.0 and client.cover > BarCover.inset and not client.fullscreen
+  end
+
+  -- Over `image`, `client`'s picture, drawn at (`left`, `top`) a pixel of
+  -- it to one of the coordinates in force.
+  static fn draw(client: Client, image: Image, left: float = 0.0, top: float = 0.0) -> nil
+    if not BarCover.shown(client) then
+      return
+    end
+    local iw = image.getWidth() as float
+    local ih = image.getHeight() as float
+    local s = Display.scale()
+    local middle = client.barWanted * s / 2.0
+    local reach = Math.min(BarCover.half * s, middle - 1.0)
+    local low = Math.floor(middle - reach) as float
+    local high = Math.ceil(middle + reach) as float - low
+    local x = BarCover.inset * s
+    local wide = client.cover * s - x
+    local column = Math.floor(BarCover.sliver * s) as float
+    if client.coverRight then
+      x = iw - client.cover * s
+      column = iw - 1.0 - column
+    end
+    if wide <= 0.0 or high <= 0.0 or low + high > ih or column < 0.0 or column >= iw then
+      return
+    end
+    local quad = Graphics.newQuad(column, low, 1.0, high, iw, ih)
+    Graphics.setColor(1.0, 1.0, 1.0)
+    Graphics.drawq(image, quad, left + x, top + low, 0.0, wide, 1.0)
+  end
+end

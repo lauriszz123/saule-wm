@@ -1,0 +1,309 @@
+-- The menu a right click on the desktop opens, on it or on a file there
+-- (`DeskFiles`): at the pointer, on the glass of the Dock's menus, kept
+-- on the screen. Items that open out of another ("Sort By") are on a
+-- second pane beside it, there while the pointer is on either.
+--
+-- It is the session's Dock menu under a name of its own
+-- (`DeskFiles.menuName`), so that it opens, closes and takes the keys as
+-- that does.
+
+import shine
+from uikit import AccessRole, Action, Backdrop, BuildContext, Center, Color, Constraints, EdgeInsets, Element, GestureArea, HStack, MenuItem, Offset, Size, Space, Spacer, StackAlignment, StackSize, Text, TextRole, VStack, View, absoluteOf, claimedAll, show
+from wm import Session
+from Palette import Palette
+from MenuKeys import MenuKeys
+from SystemMenu import SystemMenu
+from SystemMenuItem import MenuDrag, SystemMenuItem
+from "wmapi" import BarMenu, BarMenuItem, KeyActions
+
+export class DeskMenu extends View
+  session: Session
+
+  static width: float = 220.0
+  static subWidth: float = 170.0
+  static corner: float = 8.0
+  -- How near the screen's edges it comes.
+  static edge: float = 6.0
+
+  -- The menu shown, which it keeps showing as it fades away.
+  static local last: BarMenu? = nil
+
+  fn init(session: Session, key: string? = nil)
+    self.super(key)
+    self.session = session
+  end
+
+  fn mirrors() -> boolean
+    return false
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Opened by a press of the right button, held: let go over an item,
+  -- that is chosen. An app's press is heard by the app, and the menu is
+  -- here a moment after it.
+  fn tick(el: Element, dt: float) -> nil
+    local scratch = el.data.scratch
+    if scratch.held == nil then
+      scratch.held = Mouse.isDown(2)
+      if scratch.held == true and not MenuDrag.held then
+        MenuDrag.opened()
+        el.markNeedsBuild()
+      end
+    elseif scratch.held == true and not Mouse.isDown(2) then
+      scratch.held = false
+      MenuDrag.released()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local session = self.session
+    local desk = session.desk
+    if desk.menu != nil then
+      DeskMenu.last = desk.menu
+    end
+    local menu = DeskMenu.last
+    if menu == nil then
+      return Spacer()
+    end
+    MenuKeys.begin("desk")
+    local opened = context.state("opened", "")
+    local main: table<View> = {}
+    local sub: table<View> = {}
+    local subAt = 0
+    for item in menu!.items do
+      if item.within != "" then
+        continue
+      end
+      if item.title == "" then
+        Table.insert(main, SystemMenu.separator())
+        continue
+      end
+      local title = item.title
+      local own: table<BarMenuItem> = {}
+      for other in menu!.items do
+        if other.within == title then
+          Table.insert(own, other)
+        end
+      end
+      if #own == 0 then
+        Table.insert(main, DeskMenu.item(session, item, false, fn(on: boolean)
+          if on then
+            opened.set("")
+          end
+        end))
+        continue
+      end
+      Table.insert(main, DeskMenu.parent(title, opened.text() == title, fn()
+        opened.set(title)
+      end))
+      if opened.text() == title then
+        subAt = #main
+        local room = false
+        for other in own do
+          room = room or other.checked
+        end
+        for other in own do
+          Table.insert(sub, DeskMenu.item(session, other, room, nil))
+        end
+      end
+    end
+
+    local panes: table<View> = {DeskMenu.pane(main, DeskMenu.width)}
+    if #sub > 0 then
+      Table.insert(panes, DeskMenu.pane(sub, DeskMenu.subWidth))
+    end
+    local close = fn()
+      session.closeDockMenu()
+    end
+    local origin = absoluteOf(context.element())
+    local placed = DeskMenuPlace(panes, desk.menuX - origin.dx, desk.menuY - origin.dy, subAt, #main)
+    return GestureArea(child: placed, onTapDown: close, onSecondaryTap: close)
+  end
+
+  -- An item; `hover` hears the pointer come onto it.
+  static fn item(session: Session, item: BarMenuItem, room: boolean, hover: (fn(boolean) -> nil)?) -> View
+    local id = item.id
+    local pick = fn()
+      session.desk.chose(session, id)
+    end
+    local row: View = SystemMenuItem(
+      item.title,
+      DeskMenu.keys(item),
+      item.enabled,
+      pick,
+      checked: item.checked,
+      room: room,
+      place: MenuKeys.add(item.enabled, pick)
+    )
+    if hover != nil then
+      return GestureArea(child: row, onHover: hover!)
+    end
+    return row
+  end
+
+  static local fn keys(item: BarMenuItem) -> table<string>
+    if item.keys == "" then
+      return {}
+    end
+    return KeyActions.split(item.keys)
+  end
+
+  -- An item others open out of: under the pointer, or chosen.
+  static fn parent(title: string, open: boolean, show: Action) -> View
+    local place = MenuKeys.add(true, show)
+    return DeskMenuParent(title, open or MenuKeys.at == place, show, key: "parent " .. title)
+  end
+
+  static fn pane(items: table<View>, width: float) -> View
+    local list = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 1.0, children: items)
+    local corner = Palette.round(DeskMenu.corner)
+    local glass = Backdrop(
+      child: list.padding(5.0),
+      blur: Palette.launcherBlur,
+      saturation: Palette.glassSaturation,
+      tint: Palette.launcher,
+      radius: corner
+    )
+    local card = glass.background(nil, corner, border: Palette.launcherOutline)
+      .accessibility(role: AccessRole.Menu, modal: true)
+    local nothing = fn()
+    end
+    return GestureArea(child: card.frame(width: width), onTapDown: nothing, onSecondaryTap: nothing)
+  end
+end
+
+-- "Sort By" and the arrow at its end.
+class DeskMenuParent extends View
+  title: string
+  lit: boolean
+  show: Action
+
+  fn init(title: string, lit: boolean, show: Action, key: string? = nil)
+    self.super(key)
+    self.title = title
+    self.lit = lit
+    self.show = show
+  end
+
+  fn body(context: BuildContext) -> View
+    local fill: Color? = nil
+    local hint = Palette.dimText
+    if self.lit then
+      fill = Palette.accent
+      hint = Palette.text
+    end
+    local show = self.show
+    local row: View = HStack(alignment: StackAlignment.Center, spacing: Space.s4) do
+      Text(self.title).font(TextRole.Body.size()).foregroundStyle(Palette.text).lineLimit(1).expanded()
+      DeskMenuArrow(hint).frame(width: 7.0, height: 11.0)
+    end
+    local shown = row.padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0)).background(fill, 5.0)
+    return GestureArea(child: shown, onTap: show, onHover: fn(on: boolean)
+      if on then
+        show()
+      end
+    end).accessibility(role: AccessRole.MenuItem, label: self.title, expanded: self.lit)
+  end
+end
+
+class DeskMenuArrow extends View
+  color: Color
+
+  fn init(color: Color)
+    self.super(nil)
+    self.color = color
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local w = el.size.width
+    local h = el.size.height
+    self.color.apply()
+    Graphics.setLineWidth(1.6)
+    Graphics.line(x + w * 0.2, y + h * 0.1, x + w * 0.85, y + h * 0.5)
+    Graphics.line(x + w * 0.85, y + h * 0.5, x + w * 0.2, y + h * 0.9)
+    Graphics.setLineWidth(1.0)
+  end
+end
+
+-- The menu with its corner at (`x`, `y`), turned over the pointer where
+-- there is no room under it or after it; and the pane beside it, its
+-- first item level with the one it opens out of (the `at`th of `count`).
+class DeskMenuPlace extends View
+  children: table<View>
+  x: float
+  y: float
+  at: integer
+  count: integer
+
+  fn init(children: table<View>, x: float, y: float, at: integer, count: integer)
+    self.super(nil)
+    self.children = claimedAll(children)
+    self.x = x
+    self.y = y
+    self.at = at
+    self.count = count
+  end
+
+  fn childViews() -> table<View>
+    return self.children
+  end
+
+  fn mirrors() -> boolean
+    return false
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local room = constraints.biggest()
+    local free = Constraints(0.0, room.width, 0.0, room.height)
+    local main = el.childAt(1)!
+    local size = main.layout(free)
+    local edge = DeskMenu.edge
+    local x = self.x
+    local y = self.y
+    if x + size.width > room.width - edge then
+      x = x - size.width
+    end
+    if y + size.height > room.height - edge then
+      y = Math.max(y - size.height, Math.min(room.height - edge - size.height, y))
+    end
+    x = Math.floor(Math.max(x, edge)) as float
+    y = Math.floor(Math.max(y, edge)) as float
+    main.offset = Offset(x, y)
+    local sub = el.childAt(2)
+    if sub != nil then
+      local wide = sub!.layout(free)
+      local left = x + size.width - 2.0
+      if left + wide.width > room.width - edge then
+        left = x - wide.width + 2.0
+      end
+      -- Level with its item: as far down the menu as that is.
+      local item = DeskMenuPlace.rowTop(main, self.at)
+      local top = Math.min(y + item - 5.0, room.height - edge - wide.height)
+      sub!.offset = Offset(left, Math.floor(Math.max(top, edge)) as float)
+    end
+    return room
+  end
+
+  -- How far down `pane` its `at`th item begins.
+  static local fn rowTop(pane: Element, at: integer) -> float
+    local node: Element? = pane
+    local down = 0.0
+    while node != nil do
+      if node!.view is VStack then
+        local row = node!.childAt(at)
+        if row != nil then
+          return down + row!.offset.dy
+        end
+        return down
+      end
+      node = node!.childAt(1)
+      if node != nil then
+        down += node!.offset.dy
+      end
+    end
+    return down
+  end
+end

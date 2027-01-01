@@ -1,0 +1,165 @@
+-- Apps that fill the screen, each a desktop of its own, as on a Mac.
+--
+-- Where windows float, a window that comes to fill the screen has a desktop
+-- made for it just after the one it was on, and its dialogs go along. Back
+-- to being a window, put in the Dock or closed, that desktop is gone, and
+-- what was on it is back on the one it came from. Where windows are tiled,
+-- and on a tablet, a window fills the screen of the desktop it is on.
+--
+-- The window's own place and size are kept all the while, and nothing of
+-- this is done while nothing changes: `settle` looks as the session does
+-- (`Session.sync`).
+
+from Client import Client
+from Spaces import Spaces
+from Workspace import Workspace
+
+-- What the session does for it, which has it and so cannot be named here.
+export interface FullHost
+  fn floats() -> boolean
+  fn windowsAll() -> table<Client>
+  fn family(client: Client) -> table<Client>
+  fn sameApp(one: Client, other: Client) -> boolean
+  fn workspaceWith(client: Client) -> Workspace
+  fn shownOn(display: string) -> integer
+  -- `client` onto desktop `number`, as it is.
+  fn put(client: Client, number: integer) -> nil
+  -- The row changed by `change`, the screen standing where it stood.
+  fn rowChanges(change: fn() -> nil) -> nil
+  -- `display` shows desktop `number`, at once.
+  fn standAt(display: string, number: integer) -> nil
+end
+
+export class FullSpaces
+  host: FullHost
+  spaces: Spaces
+
+  fn init(host: FullHost, spaces: Spaces)
+    self.host = host
+    self.spaces = spaces
+  end
+
+  -- `client` fills the screen now: the desktop made for it. It is shown
+  -- where the one it came from was, unless `quiet`. `grows` where the
+  -- window is seen to grow into it.
+  fn fill(client: Client, grows: boolean, quiet: boolean = false) -> nil
+    if not self.host.floats() or client.minimised then
+      return
+    end
+    local was = self.host.workspaceWith(client)
+    if was.filled == client.id then
+      return
+    end
+    local before = self.spaces.under(was)
+    local shown = self.host.shownOn(was.display) == was.number and not quiet
+    local number = 0
+    self.host.rowChanges(fn()
+      number = self.spaces.fill(client.id, before).number
+    end)
+    for one in self.host.family(client) do
+      if not one.minimised and one.workspace == was.number then
+        self.host.put(one, number)
+      end
+    end
+    -- What is in picture in picture goes along with the screen.
+    if shown then
+      for one in self.host.windowsAll() do
+        if one.pip and one.workspace == was.number and not one.minimised then
+          self.host.put(one, number)
+        end
+      end
+    end
+    self.spaces.of(number)!.focused = client
+    if shown then
+      client.growing = grows
+      client.grownAt = Os.clock()
+      self.host.standAt(was.display, number)
+    end
+  end
+
+  -- The window that has `workspace` for itself, while it does.
+  fn of(workspace: Workspace) -> Client?
+    if workspace.filled == 0 then
+      return nil
+    end
+    for client in self.host.windowsAll() do
+      if client.id == workspace.filled then
+        if client.workspace == workspace.number and client.fullscreen and not client.minimised then
+          return client
+        end
+        return nil
+      end
+    end
+    return nil
+  end
+
+  -- The desktops whose app no longer fills the screen are gone.
+  fn settle() -> nil
+    for i = #self.spaces.all, 1, -1 do
+      local workspace = self.spaces.all[i]!
+      if workspace.filled != 0 and (self.of(workspace) == nil or not self.host.floats()) then
+        self.leave(workspace)
+      end
+    end
+  end
+
+  local fn leave(workspace: Workspace) -> nil
+    local to = self.spaces.under(workspace)
+    local display = workspace.display
+    local shown = self.host.shownOn(display) == workspace.number
+    local back: Client? = nil
+    local focused = to.focused
+    for client in self.host.windowsAll() do
+      if client.workspace == workspace.number then
+        if client.id == workspace.filled and not client.minimised then
+          back = client
+        end
+        if client.minimised then
+          client.workspace = to.number
+        else
+          self.host.put(client, to.number)
+        end
+      end
+      if client.sending == workspace.number then
+        client.sending = to.number
+      end
+    end
+    to.focused = focused ?? to.focused
+    if back != nil then
+      -- From the whole screen to its own place, the front one again.
+      back!.growing = false
+      back!.reshapedAt = Os.clock()
+      to.focused = back
+      if workspace.focused != nil and workspace.focused!.dialogOf != 0 then
+        to.focused = workspace.focused
+      end
+      if back!.floating then
+        to.raise(back!)
+      end
+    end
+    self.host.rowChanges(fn()
+      self.spaces.drop(workspace.number)
+    end)
+    if shown then
+      self.host.standAt(display, to.number)
+    end
+  end
+
+  -- The desktop a window that has just opened belongs on: `asked`, where its
+  -- app was asked for, or the one shown, `current`; but on one an app fills
+  -- only the app's own dialogs, which are of no desktop but that.
+  fn place(client: Client, parent: Client?, asked: integer, current: Workspace) -> Workspace
+    if parent != nil and not parent!.minimised then
+      return self.host.workspaceWith(parent!)
+    end
+    local to = self.spaces.of(asked) ?? current
+    local filler = self.of(to)
+    if filler == nil then
+      return to
+    end
+    if not client.resizable and self.host.sameApp(client, filler!) then
+      return to
+    end
+    return self.spaces.under(to)
+  end
+end

@@ -1,0 +1,226 @@
+-- Quick Look: a file shown over everything, as a Mac's. The app the file
+-- is picked in keeps the keyboard and says which file (`WmSettings.
+-- quickLook`) and where its icon is; Preview's `look:` face shows it; and
+-- the window manager draws the panel, growing out of the icon and back
+-- into it (`LookPanel`).
+--
+-- Preview is started for the first file looked at and stays a moment
+-- after the panel closed, for the next one; nothing of it is there before.
+
+import shine
+from uikit import Rect
+from Client import Client
+from Launcher import Launcher
+from Pointer import Pointer
+from WindowHost import WindowHost
+from "wmapi" import WmAppEvents
+
+export class QuickLook
+  -- What Preview is started with to show a file here.
+  static argument: string = "look:"
+
+  -- The file shown, "" for none; the app it is picked in, its window,
+  -- and where its icon is on the screen, in points.
+  path: string = ""
+  source: integer = 0
+  window: integer = 0
+  origin: Rect
+
+  -- Preview's window and process, and how large it said the file is best
+  -- seen, in points (0: it has not said yet).
+  client: Client? = nil
+  pid: integer = 0
+  wide: float = 0.0
+  high: float = 0.0
+  -- A picture, which keeps its shape where the screen is smaller.
+  shaped: boolean = false
+  -- Whether what its window has is this opening's: not before it said a
+  -- size, for it shows the last file looked at till then.
+  ready: boolean = false
+
+  local askedAt: float = -1.0
+  local closedAt: float = -1.0
+  local told: string = ""
+
+  static patience: float = 30.0
+  -- How long Preview is kept for another look (seconds).
+  static linger: float = 30.0
+
+  fn init()
+    self.origin = Rect(0.0, 0.0, 0.0, 0.0)
+  end
+
+  fn open() -> boolean
+    return self.path != ""
+  end
+
+  -- The app `pid` shows `path`, its icon at `place` of its window.
+  fn show(session: WindowHost, pid: integer, path: string, place: table<float>) -> nil
+    if path == "" then
+      if pid == self.source then
+        self.close(session)
+      end
+      return
+    end
+    local client = QuickLook.holder(session, pid)
+    if client == nil or session.isLocked() or #place != 4 then
+      return
+    end
+    if not self.open() then
+      self.wide = 0.0
+      self.high = 0.0
+      self.ready = false
+    end
+    self.path = path
+    self.source = pid
+    self.window = client!.id
+    self.origin = Rect(client!.viewX + place[1]!, client!.viewY + place[2]!, place[3]!, place[4]!)
+    self.closedAt = -1.0
+    if self.pid == 0 and self.askedAt < 0.0 then
+      self.askedAt = Os.clock()
+      if not Launcher.startNamed("preview", {QuickLook.argument}) then
+        self.askedAt = -1.0
+        self.close(session)
+        return
+      end
+    end
+    session.note("quick look")
+  end
+
+  -- The window of the app `pid` that has the keyboard.
+  static local fn holder(session: WindowHost, pid: integer) -> Client?
+    local client = session.inUse()
+    if client != nil and client!.pid == pid then
+      return client
+    end
+    return nil
+  end
+
+  fn close(session: WindowHost) -> nil
+    if not self.open() then
+      return
+    end
+    self.path = ""
+    self.told = ""
+    self.closedAt = Os.clock()
+    QuickLook.say(session, self.source, "closed")
+    if self.pid != 0 then
+      QuickLook.say(session, self.pid, "closed")
+    end
+    session.note("quick look closed")
+  end
+
+  static local fn say(session: WindowHost, pid: integer, what: string) -> nil
+    session.tell(pid, fn(events: WmAppEvents)
+      events.lookSaid(what)
+    end)
+  end
+
+  -- Preview says something of it: its size, or what was pressed there.
+  fn says(session: WindowHost, pid: integer, what: string, width: float, height: float) -> nil
+    if pid != self.pid or not self.open() then
+      return
+    end
+    match what
+      case "size" then
+        self.shaped = false
+        self.wide = Math.max(width, 0.0)
+        self.high = Math.max(height, 0.0)
+        self.ready = true
+        session.note("quick look size")
+      case "shape" then
+        self.says(session, pid, "size", width, height)
+        self.shaped = true
+      case "close" then
+        self.close(session)
+      case "open" then
+        QuickLook.say(session, self.source, "open")
+        self.close(session)
+      case "next" then
+        QuickLook.say(session, self.source, "next")
+      case "previous" then
+        QuickLook.say(session, self.source, "previous")
+      case _ then nil
+    end
+  end
+
+  -- Once a frame.
+  fn step(session: WindowHost) -> nil
+    if self.open() then
+      local client = QuickLook.holder(session, self.source)
+      -- Another window has the keyboard, the screen is locked, or a
+      -- tablet's app is left: closed.
+      if client == nil or client!.id != self.window or session.isLocked() or session.isLeaving() then
+        self.close(session)
+        return
+      end
+      if self.pid != 0 and self.told != self.path and session.listens(self.pid) then
+        self.told = self.path
+        QuickLook.say(session, self.pid, "show " .. self.path)
+      end
+      if self.pid == 0 and self.askedAt >= 0.0 and Os.clock() - self.askedAt > QuickLook.patience then
+        self.askedAt = -1.0
+        self.close(session)
+      end
+      return
+    end
+    local client = self.client
+    if client != nil and self.closedAt >= 0.0 and Os.clock() - self.closedAt > QuickLook.linger then
+      self.closedAt = -1.0
+      Compositor.requestClose(client!.id)
+    end
+  end
+
+  -- What happened to a window: whether it is the one it is shown in.
+  fn take(session: WindowHost, event: WindowEvent) -> boolean
+    if event.kind == WindowEventKind.Opened then
+      return self.opened(session, event)
+    end
+    local client = self.client
+    if client == nil or client!.id != event.id then
+      return false
+    end
+    match event.kind
+      case WindowEventKind.Closed then
+        self.client = nil
+        self.pid = 0
+        self.ready = false
+        self.close(session)
+      case WindowEventKind.Cursor then
+        client!.cursor = event.cursor
+      case WindowEventKind.Frame then
+        session.framedNow(event.id)
+      case _ then nil
+    end
+    return true
+  end
+
+  local fn opened(session: WindowHost, event: WindowEvent) -> boolean
+    if self.client != nil or self.askedAt < 0.0 then
+      return false
+    end
+    local pid = Compositor.pid(event.id) ?? 0
+    local program = Launcher.programOf(pid)
+    if program == nil or program!.arguments[1] != QuickLook.argument then
+      return false
+    end
+    self.adopt(session, event.id, pid, event.width as float, event.height as float)
+    return true
+  end
+
+  -- The window `id` of the process `pid` is it.
+  fn adopt(session: WindowHost, id: integer, pid: integer, width: float, height: float) -> nil
+    local client = Client(id, "Quick Look", 0, width, height, true)
+    client.pid = pid
+    client.look = true
+    self.client = client
+    self.pid = pid
+    self.askedAt = -1.0
+    if not self.open() then
+      self.closedAt = Os.clock()
+    end
+    Compositor.sendScale(id, Window.getScale())
+    Compositor.sendInputTiming(id, Pointer.repeatDelay, Pointer.repeatInterval, Pointer.doubleClick)
+    session.note("quick look window")
+  end
+end

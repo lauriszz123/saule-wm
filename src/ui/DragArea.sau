@@ -4,6 +4,7 @@
 -- is as it moves, in the window manager's own coordinates, so the two
 -- compare. Each is given this area's element.
 
+import shine
 from uikit import *
 
 -- One step of a drag: the element it was given to, and where the pointer
@@ -23,12 +24,18 @@ export class DragArea extends View
   -- Where the pointer was let go, where that matters.
   onEnd: DragStep?
 
+  -- Whether what it drags is in the hand already as it is made, held by
+  -- another that has gone (a window taken to another desktop): it goes on
+  -- with that. Asked once, and with it no longer so.
+  resumes: (fn() -> boolean)?
+
   fn init(
     cursor: string,
     onStart: DragStep,
     onMove: DragStep,
     onEnd: DragStep? = nil,
     held: string = "",
+    resumes: (fn() -> boolean)? = nil,
     key: string? = nil
   )
     self.super(key)
@@ -37,6 +44,22 @@ export class DragArea extends View
     self.onStart = onStart
     self.onMove = onMove
     self.onEnd = onEnd
+    self.resumes = resumes
+  end
+
+  -- The pointer is over it, and it goes on hearing of it wherever it goes.
+  fn mounting(el: Element) -> nil
+    local asked = self.resumes
+    if asked == nil then
+      return
+    end
+    local ask: fn() -> boolean = asked!
+    if not ask() then
+      return
+    end
+    el.data.dragging = true
+    local x, y = Mouse.getPosition()
+    self.onStart(el, x, y)
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size

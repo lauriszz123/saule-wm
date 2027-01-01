@@ -28,6 +28,8 @@ import shine
 from uikit import *
 from wm import Program, Session
 from Palette import Palette
+from Dock import Dock
+from HomeBar import HomeBar
 from PressSeen import PressSeen
 from HomeTile import HomeTile
 from AppIcon import AppIcon
@@ -47,9 +49,12 @@ export class HomeGrid extends View
   static gap: float = 18.0
   static side: float = 16.0
   static top: float = 28.0
-  -- How many apps a page holds: six rows of four upright, four of six on
-  -- its side (what fits an 8" screen).
-  static perPage: integer = 24
+  -- How many apps a page holds at most: six rows of four upright, four of
+  -- six on its side (what fits an 8" screen).
+  static most: integer = 24
+  -- Kept free under the last row for the pages' dots, which reach up to
+  -- its names.
+  static dots: float = 12.0
 
   -- How long a finger is held still for an icon's menu, how far it may
   -- wander and still be still, how far down for the search (and how far
@@ -80,7 +85,7 @@ export class HomeGrid extends View
       tostring(session.homeEditing),
       tostring(session.portrait()),
     }
-    for page in session.homeLayout(HomeGrid.perPage) do
+    for page in session.homeLayout(HomeGrid.perPage(session)) do
       for program in page do
         -- With the picture a Linux app ships as its icon, which may
         -- come after the app is listed.
@@ -92,10 +97,28 @@ export class HomeGrid extends View
   end
 
   fn columns() -> integer
-    if self.session.portrait() then
+    return HomeGrid.across(self.session)
+  end
+
+  static fn across(session: Session) -> integer
+    if session.portrait() then
       return 4
     end
     return 6
+  end
+
+  -- How many apps a page holds here: as many rows as the screen has room
+  -- for between the status bar and the Dock, the rest on the next page. On
+  -- a small phone a fifth row was behind the Dock, out of reach.
+  static fn perPage(session: Session) -> integer
+    local _, h = Window.getSize()
+    local room = (h as float) / Window.getScale() - Palette.barHeight - HomeBar.height - HomeGrid.top - HomeGrid.dots
+    if Dock.shown(session) then
+      room -= Dock.height
+    end
+    local columns = HomeGrid.across(session)
+    local rows = Math.floor((room + HomeGrid.gap) / (HomeGrid.cell + HomeGrid.gap))
+    return Math.clamp(rows, 1, HomeGrid.most / columns) * columns
   end
 
   fn body(context: BuildContext) -> View
@@ -105,7 +128,7 @@ export class HomeGrid extends View
     local finger = context.data().scratch
     Carried.finger = finger
     local columns = self.columns()
-    local pages = session.homeLayout(HomeGrid.perPage)
+    local pages = session.homeLayout(HomeGrid.perPage(session))
     local count = #pages
     -- Carrying an icon, there is a new page past the last to take it to.
     if ((finger.carried as string?) ?? "") != "" then
@@ -150,7 +173,7 @@ export class HomeGrid extends View
       local row = HStack(spacing: 9.0, children: dots)
         .padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0))
         .background(Palette.black(0.16), radius: 10.0)
-      Table.insert(layers, Positioned(left: 0.0, right: 0.0, bottom: 6.0, child: HStack(children: {
+      Table.insert(layers, Positioned(left: 0.0, right: 0.0, bottom: 2.0, child: HStack(children: {
         Spacer().expanded(),
         row,
         Spacer().expanded(),
@@ -219,7 +242,7 @@ export class HomeGrid extends View
   -- cell there or between rows.
   fn slotAt(width: float, x: float, y: float) -> (integer, boolean)
     local columns = self.columns()
-    local rows = HomeGrid.perPage / columns
+    local rows = HomeGrid.perPage(self.session) / columns
     local wide = (width - HomeGrid.side * 2.0) / (columns as float)
     local tall = HomeGrid.cell + HomeGrid.gap
     -- The rows run from the right where the language is written right to
@@ -236,7 +259,7 @@ export class HomeGrid extends View
 
   -- The app whose cross (`RemoveCross`) is under a point, if any.
   fn crossAt(width: float, x: float, y: float) -> Program?
-    local pages = self.session.homeLayout(HomeGrid.perPage)
+    local pages = self.session.homeLayout(HomeGrid.perPage(self.session))
     local page = self.session.homePage
     if page > #pages then
       return nil
@@ -262,7 +285,7 @@ export class HomeGrid extends View
 
   -- The app at a place on the page shown, if there is one.
   fn appAt(slot: integer) -> Program?
-    local pages = self.session.homeLayout(HomeGrid.perPage)
+    local pages = self.session.homeLayout(HomeGrid.perPage(self.session))
     local page = self.session.homePage
     if page > #pages or slot > #pages[page] then
       return nil
@@ -380,7 +403,7 @@ export class HomeGrid extends View
     local slot, _ = self.slotAt(el.size.width, (finger.x as float?) ?? 0.0, (finger.y as float?) ?? 0.0)
     if slot != ((finger.slot as integer?) ?? 0) then
       finger.slot = slot
-      self.session.moveOnHome(carried, self.session.homePage, slot, HomeGrid.perPage)
+      self.session.moveOnHome(carried, self.session.homePage, slot, HomeGrid.perPage(self.session))
     end
   end
 

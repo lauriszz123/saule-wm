@@ -1,6 +1,7 @@
 -- One app's window, as the window manager knows it.
 
 import shine
+from uikit import Offset, Rect
 from Direction import Direction
 from Split import Split
 from WindowSpring import WindowGlide
@@ -33,6 +34,39 @@ export class Client
   -- opened (`Compositor.pid`); 0 where it did not say. A window keeps
   -- its process: what a drag over the windows asks at every frame.
   pid: integer = 0
+
+  -- What the Wayland bridge said of it (`WindowSaid`): the app it is of,
+  -- as `Compositor.app` has it a moment after it opened; and the window it is a dialog of
+  -- (0 for none), which waits for it where it is `modal`.
+  said: string = ""
+  dialogOf: integer = 0
+  modal: boolean = false
+
+  -- It has the files on the desktop (`DeskFiles`), under every window,
+  -- its pixels see-through but for the icons; or a file in Quick Look
+  -- (`QuickLook`). Neither is one of the session's windows.
+  under: boolean = false
+  look: boolean = false
+
+  -- How much of the leading end of the bar its app draws (`ownFrame`) is
+  -- the app's own window buttons, in points: the window manager's stand
+  -- over them, on the bar's colour (`BarCover`).
+  cover: float = 0.0
+  -- At the bar's right end, for an app written right to left, whichever
+  -- way the window manager's own words go.
+  coverRight: boolean = false
+
+  -- On a tablet or a phone: the least width its app has turned out to
+  -- keep to, in pixels (0 while it has taken every one), and how large it
+  -- is drawn for that to be on the screen (`AppFit`).
+  leastW: integer = 0
+  fit: float = 1.0
+
+  -- Where its app's part was last drawn, in points of the screen.
+  viewX: float = 0.0
+  viewY: float = 0.0
+  viewW: float = 0.0
+  viewH: float = 0.0
 
   -- The mouse cursor the app wants over its window.
   cursor: string
@@ -67,6 +101,11 @@ export class Client
   -- a second window, keeps the size it asked for.
   first: boolean = false
 
+  -- It came as its app was asked for (from the Dock, the search), rather
+  -- than being opened by an app that was running: what is asked for again
+  -- at the next login (`Reopen`).
+  asked: boolean = false
+
   -- A floating window made to fill the screen (its title bar
   -- double-clicked), keeping its own place and size to go back to.
   zoomed: boolean = false
@@ -78,6 +117,30 @@ export class Client
   -- What it asked for last, which `fullscreen` comes to once the screen
   -- has begun to fade to it (`Session.askedToFill`).
   fills: boolean = false
+  -- Who asked for it: the person (the green button, its shortcut), and its
+  -- app of its own accord, which has then put its own bar away (a video in
+  -- Web). Both can be.
+  filledByHand: boolean = false
+  filledByApp: boolean = false
+  -- Its app has the pointer held in place while it has the keyboard, as a
+  -- game does that turns its view with the mouse (said by the bridge).
+  holdsPointer: boolean = false
+  -- Filling the screen, its buttons are shown for now (the ui's
+  -- `FullReveal`): else its app's strip leaves no room for them.
+  buttonsOut: boolean = false
+
+  -- On its way to fill the screen out of its place on the desktop, which
+  -- is seen behind it till then (the ui's `FullPages`), and since when.
+  growing: boolean = false
+  grownAt: float = 0.0
+  -- Its app was last told that it has the keyboard; and when it last came
+  -- to fill the screen or back, which shows it in another part of it
+  -- (`rehoused`).
+  keyed: boolean = false
+  rehousedAt: float = -10.0
+  -- The button held down on it, 0 for none: let go of, its app hears that
+  -- wherever it is shown by then.
+  pressed: integer = 0
 
   -- The app wants typed text: a text field in it has the keyboard.
   wantsText: boolean = false
@@ -87,6 +150,12 @@ export class Client
   -- the keyboard as the app opens has the home bar's keyboard button.
   touchedAt: float = -100.0
   textTouched: boolean = false
+  -- Where that finger went down; and whether it has tapped the app since
+  -- the app came in front, left a field or had the keyboard put away
+  -- (`TouchInput.offersKeyboard`).
+  touchX: float = 0.0
+  touchY: float = 0.0
+  tapped: boolean = false
   -- Its game's pad put away with the pad's own key: not brought up
   -- again by itself (`Session.padShown`).
   padAway: boolean = false
@@ -111,6 +180,19 @@ export class Client
   -- Being carried by its title bar: held, and moved. How far its shadow
   -- has deepened for that, 0 to 1 (the ui's `WindowMotion`).
   carried: boolean = false
+  -- Going to another desktop with the screen: it stays where it is as they
+  -- slide under it (the ui's `SpaceSlide`). `takenOver`: it was in the
+  -- hand, and its title bar on the other desktop is to go on with that.
+  along: boolean = false
+  takenOver: boolean = false
+  -- Where the pointer was as it was taken over another display's edge.
+  takenAt: Offset? = nil
+
+  -- Where it was last at rest on the screen, its workspace still.
+  restX: float = 0.0
+  restY: float = 0.0
+  restW: float = 0.0
+  restH: float = 0.0
   lift: float = 0.0
   pipX: float = 0.0
   pipY: float = 0.0
@@ -175,6 +257,8 @@ export class Client
 
   -- On a tablet, in Slide Over: over the other apps, in a panel.
   overlaid: boolean = false
+  -- There, a dialog shown as a sheet over its app (`Session.sheets`).
+  sheet: boolean = false
 
   -- Closed, and on screen for one more frame, which is drawn into
   -- `snapshot`: the picture a `Ghost` of it fades away as.
@@ -223,6 +307,9 @@ export class Client
   drawnW: float
   drawnH: float
   glide: WindowGlide = WindowGlide()
+  -- Where it was on a display that is gone, for when that is back
+  -- (`Session.displaysChanged`).
+  wasAt: Rect? = nil
 
   -- When a floating window was last snapped to a part of the screen, made
   -- to fill it, or put back from either (`Os.clock`): it glides there, as
@@ -311,6 +398,11 @@ export class Client
     self.reshapedAt = -10.0
   end
 
+  -- On a tablet: a panel over an app, not one filling the screen.
+  fn panelled() -> boolean
+    return self.overlaid or self.sheet
+  end
+
   -- Move a floating window a step the `direction` way.
   fn nudgeToward(direction: Direction) -> nil
     local step = Client.nudge * (direction.step() as float)
@@ -365,6 +457,23 @@ export class Client
     end
   end
 
+  -- The Wayland bridge said how small its app can be shown, 0 where the
+  -- app does not say. True when that made the window larger.
+  fn leastSaid(wide: float, high: float) -> boolean
+    local width = self.width
+    local height = self.height
+    local w = Client.leastWide
+    local h = Client.leastHigh
+    if wide > 0.0 then
+      w = Math.max(wide, Client.smallest)
+    end
+    if high > 0.0 then
+      h = Math.max(high, Client.smallest)
+    end
+    self.least(w, h)
+    return self.width != width or self.height != height
+  end
+
   fn least(width: float, height: float) -> nil
     self.leastWidth = width
     self.leastHeight = height
@@ -372,6 +481,19 @@ export class Client
       self.width = Math.max(self.width, width)
       self.height = Math.max(self.height, height)
     end
+  end
+
+  -- Whether it can have the screen for itself: not one of a fixed size,
+  -- nor a dialog, which stays with its window.
+  fn canFill() -> boolean
+    return self.resizable and self.dialogOf == 0 and not self.under
+  end
+
+  -- Shown in another part of the screen a moment ago, which takes the
+  -- keyboard over without the app hearing that it was gone (the ui's
+  -- `ClientWindow`): some frames, as it may be asked back in the middle.
+  fn rehoused() -> boolean
+    return Os.clock() - self.rehousedAt < 0.5
   end
 end
 

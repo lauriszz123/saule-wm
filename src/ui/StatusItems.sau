@@ -5,6 +5,9 @@
 -- Clicking one opens its panel under it (see `StatusPanel`), and lights
 -- it while the panel is open.
 --
+-- What Linux apps put there comes before them (`AppStatusItem`), and a
+-- recording of the screen before those (`RecordingSign`).
+--
 --   …                          🎮▭  ⌔  ▭ 82%  ⊜   Tue 24 Nov  14:05
 --
 -- Only what the computer has is shown: no battery on a desktop, and
@@ -15,9 +18,12 @@
 
 from uikit import *
 from wm import Layouts, Peripheral, Peripherals, Power, Recorders, Session, System
+from BarHere import BarHere
 from Palette import Palette
 from StatusGlyph import StatusGlyph
 from DeviceGlyph import DeviceGlyph
+from AppStatusItem import AppStatusItem
+from RecordingSign import RecordingSign
 
 export class StatusItems extends View
   session: Session
@@ -41,15 +47,35 @@ export class StatusItems extends View
 
   -- What the system says changed: built again, alone.
   fn tick(el: Element, dt: float) -> nil
-    if System.generation != ((el.data.scratch.generation as integer?) ?? -1) then
+    if StatusItems.round(self.session) != (el.data.scratch.generation as string?) then
       el.markNeedsBuild()
     end
   end
 
+  -- Whether those being built are on the active display's bar.
+  static local here: boolean = true
+
+  static local fn round(session: Session) -> string
+    return "${System.generation} ${session.popups.statusRound} ${session.statusMenuOf} ${session.recording} ${session.recordsIn()}"
+  end
+
   fn body(context: BuildContext) -> View
     local session = self.session
-    context.data().scratch.generation = System.generation
+    context.data().scratch.generation = StatusItems.round(session)
     local items: table<View> = {}
+    StatusItems.here = BarHere.active(context.element())
+
+    if session.recording or session.recordsIn() > 0 then
+      Table.insert(items, RecordingSign(session, key: "recording"))
+    end
+
+    -- Linux apps' own, before the system's; not on a tablet's bar, where
+    -- there is nothing to press.
+    if not self.still then
+      for item in session.popups.status do
+        Table.insert(items, AppStatusItem(session, item, key: "app" .. tostring(item.id)))
+      end
+    end
 
     -- The keyboard layout, where there is more than one to be in: its
     -- two letters, and a click goes on to the next.
@@ -284,7 +310,7 @@ export class StatusItems extends View
     ink: Color
   ) -> View
     local fill: Color? = nil
-    if session.panel == panel then
+    if session.panel == panel and StatusItems.here then
       fill = Palette.workspace
     end
 

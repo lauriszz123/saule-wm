@@ -1,0 +1,271 @@
+import shine
+from uikit import *
+from wm import Session, System
+from support.Computer import Computer
+from ui.ClientWindow import ClientWindow
+from ui.LockKeys import LockKeys
+from ui.Desktop import Desktop
+
+-- The keyboard at a computer's lock screen: any key opens it, no letter of
+-- a password is lost, and nothing gets through to what is behind it.
+
+-- A computer with a window open and, `password` not "", one to be asked.
+fn computer(password: string) -> Session
+  if password == "" then
+    Os.unsetenv("SAULE_WM_PASSWORD")
+  else
+    Os.setenv("SAULE_WM_PASSWORD", password)
+  end
+  local session = Computer.fresh()
+  session.signedIn = true
+  Computer.window(1, "One")
+  return session
+end
+
+fn locked(password: string) -> Session
+  local session = computer(password)
+  session.lock()
+  Computer.wait(1.0)
+  return session
+end
+
+-- What a keyboard sends for `text` typed without a frame between.
+fn quickly(text: string) -> nil
+  for i = 1, String.len(text) do
+    local letter = String.sub(text, i, i)
+    Keyboard.pressKey(letter, {})
+    Keyboard.typeText(letter)
+  end
+end
+
+describe "A locked computer without a password" do
+  after do
+    Computer.done()
+  end
+
+  for key in {"a", "space", "return", "escape", "left", "f5", "backspace", "tab"} do
+    test "is opened by the key ${key}" do
+      local session = locked("")
+      Keyboard.pressKey(key, {})
+      Computer.frames(2)
+      expect(session.locked).toBeFalse()
+    end
+  end
+
+  test "is opened by a click" do
+    local session = locked("")
+    Computer.t!.tapAt(300.0, 300.0)
+    expect(session.locked).toBeFalse()
+  end
+
+  test "stays locked for a modifier alone and for the volume" do
+    local session = locked("")
+    for key in {"lshift", "lctrl", "lalt", "lgui", "capslock", "volumeup", "mute"} do
+      Desktop.shortcut(session, KeyEvent(KeyEventKind.Down, key))
+      Computer.frames(1)
+      expect(session.locked).toBeTrue()
+    end
+  end
+
+  test "does not say what to press" do
+    locked("")
+    expect(Computer.t!.has("Click or press Enter to unlock")).toBeFalse()
+  end
+end
+
+describe "A locked computer with a password" do
+  after do
+    Computer.done()
+    Os.unsetenv("SAULE_WM_PASSWORD")
+  end
+
+  test "rests at the time until a key, which is the password's first letter" do
+    local session = locked("secret")
+    expect(Computer.t!.has(nil, AccessRole.TextField)).toBeFalse()
+    quickly("s")
+    Computer.wait(0.5)
+    expect(Computer.t!.has(nil, AccessRole.TextField)).toBeTrue()
+    expect(session.password).toBe("s")
+    quickly("ecret")
+    Computer.frames(1)
+    expect(session.password).toBe("secret")
+    Keyboard.pressKey("return", {})
+    Computer.frames(2)
+    expect(session.locked).toBeFalse()
+  end
+
+  test "takes a whole password typed at once with its Return" do
+    local session = locked("secret")
+    quickly("secret")
+    Keyboard.pressKey("return", {})
+    Computer.frames(3)
+    expect(session.locked).toBeFalse()
+  end
+
+  test "takes the letters typed in the frame it was locked in" do
+    local session = computer("secret")
+    session.lock()
+    quickly("sec")
+    Computer.frames(1)
+    quickly("ret")
+    Computer.frames(1)
+    expect(session.password).toBe("secret")
+  end
+
+  test "asks after a click, and Escape goes back to the time" do
+    local session = locked("secret")
+    Computer.t!.tapAt(300.0, 300.0)
+    Computer.wait(0.5)
+    expect(Computer.t!.has(nil, AccessRole.TextField)).toBeTrue()
+    quickly("ab")
+    Computer.frames(1)
+    Keyboard.pressKey("escape", {})
+    Computer.wait(0.5)
+    expect(Computer.t!.has(nil, AccessRole.TextField)).toBeFalse()
+    expect(session.password).toBe("")
+    expect(session.locked).toBeTrue()
+  end
+
+  test "keeps what is typed on after a wrong one" do
+    local session = locked("secret")
+    quickly("wrong")
+    Keyboard.pressKey("return", {})
+    Computer.frames(3)
+    expect(session.wrong).toBeTrue()
+    quickly("secret")
+    Computer.frames(1)
+    expect(session.password).toBe("secret")
+    Keyboard.pressKey("return", {})
+    Computer.frames(2)
+    expect(session.locked).toBeFalse()
+  end
+
+  test "asks at once where nobody has been let in" do
+    computer("secret")
+    local session = Computer.session!
+    session.lock()
+    session.signedIn = false
+    session.lockAsks = true
+    session.refresh()
+    Computer.wait(0.5)
+    expect(Computer.t!.has(nil, AccessRole.TextField)).toBeTrue()
+    expect(Computer.t!.has("Shut Down")).toBeTrue()
+  end
+
+  test "is only woken by the key that lights a dark screen" do
+    local session = locked("secret")
+    session.screenOff = true
+    Computer.frames(2)
+    quickly("s")
+    Computer.frames(2)
+    expect(session.screenOff).toBeFalse()
+    expect(session.password).toBe("")
+    quickly("secret")
+    Computer.frames(1)
+    expect(session.password).toBe("secret")
+  end
+
+  test "lets no shortcut and no key through" do
+    local session = locked("secret")
+    for key in {"search", "printscreen", "swipeup", "controllerhome", "space", "tab", "3", "q", "w", "escape"} do
+      for meta in {false, true} do
+        local press = KeyEvent(KeyEventKind.Down, key: key, meta: meta, ctrl: meta)
+        expect(Desktop.shortcut(session, press)).toBeTrue()
+        expect(ClientWindow.forwardKey(session, 1, press, true)).toBeFalse()
+      end
+    end
+    Computer.frames(3)
+    expect(session.locked).toBeTrue()
+    expect(session.missionControl).toBeFalse()
+    expect(session.launching).toBeFalse()
+    expect(session.shooting).toBe("")
+    expect(session.switching).toBeFalse()
+  end
+
+  test "keeps the keyboard, whatever Tab and the arrows are pressed" do
+    local session = locked("secret")
+    quickly("s")
+    Computer.wait(0.5)
+    for key in {"tab", "down", "up", "tab"} do
+      Keyboard.pressKey(key, {})
+      Keyboard.typeText("e")
+      Computer.frames(1)
+    end
+    expect(session.password).toBe("seeee")
+  end
+  test "leaves no question over it that a stranger could answer" do
+    local session = computer("secret")
+    session.confirm("shutDown")
+    Computer.frames(3)
+    session.lock()
+    Computer.wait(1.0)
+    expect(session.confirming).toBe("")
+    Keyboard.pressKey("return", {})
+    Computer.frames(3)
+    expect(session.exitCode).toBe(0)
+    expect(session.locked).toBeTrue()
+  end
+
+  test "closes what was open, and no app opens anything over it" do
+    local session = computer("secret")
+    session.openMission()
+    session.startShot("area")
+    session.searching = true
+    session.searchText = "let"
+    session.switching = true
+    session.lock()
+    session.confirm("restart")
+    session.startShot("tools")
+    Computer.wait(1.0)
+    expect(session.missionControl or session.searching or session.switching).toBeFalse()
+    expect(session.searchText).toBe("")
+    expect(session.shooting).toBe("")
+    expect(session.confirming).toBe("")
+    -- A tablet's power button, held, still asks.
+    session.confirm("power")
+    expect(session.confirming).toBe("power")
+  end
+
+  test "takes no letter of a shortcut for the password's" do
+    local session = locked("secret")
+    local held = LockKeys.command
+    LockKeys.command = fn() -> boolean
+      return true
+    end
+    quickly("q")
+    Computer.wait(0.5)
+    expect(session.password).toBe("")
+    -- In the field too, once it has the keyboard.
+    LockKeys.command = held
+    quickly("se")
+    Computer.wait(0.5)
+    LockKeys.command = fn() -> boolean
+      return true
+    end
+    Keyboard.typeText(" ")
+    Computer.wait(0.5)
+    LockKeys.command = held
+    quickly("cret")
+    Keyboard.pressKey("return", {})
+    Computer.wait(2.0)
+    expect(session.locked).toBeFalse()
+  end
+
+  test "says Caps Lock in the field alone" do
+    local session = locked("secret")
+    session.showLock("caps")
+    expect(session.hud).toBe("")
+    session.locked = false
+    session.showLock("caps")
+    expect(session.hud).toBe("caps")
+  end
+
+  test "is there again, asking, when the session starts anew after a crash" do
+    Os.setenv("SAULE_WM_PASSWORD", "secret")
+    local session = Session()
+    session.settingUp = false
+    expect(session.locked).toBeTrue()
+    expect(session.signedIn).toBeFalse()
+    expect(session.lockAsks).toBeTrue()
+  end
+end

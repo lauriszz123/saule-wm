@@ -1,5 +1,5 @@
 import shine
-from wm import Session
+from wm import Search, Session
 
 -- The tests' own display, under a name no real one has, started once the
 -- test's window is open. The process keeps it from one test file to the
@@ -10,5 +10,17 @@ export fn startDisplay() -> nil
     Session.startDisplay()
   catch e: Error
     -- Started by an earlier file of this run.
+  end
+end
+
+-- What the window manager keeps of its settings goes into a folder of the
+-- tests' own, not among those of whoever runs them. The Linux apps of
+-- this computer are not the tests' either: one that wants some says so.
+export fn ownSettings() -> nil
+  if Search.linuxList == "/tmp/saule-linux-apps" then
+    Search.linuxList = Os.tmpname() .. "-none"
+  end
+  if (Os.getenv("XDG_CONFIG_HOME") ?? "") == "" then
+    Os.setenv("XDG_CONFIG_HOME", Os.tmpname() .. "-settings")
   end
 end

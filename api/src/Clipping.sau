@@ -1,0 +1,107 @@
+-- Something other than a file, dragged as one: the window manager carries
+-- files, so Web puts a link or chosen text dragged out of a page in one of
+-- its own, in a folder that is nobody's document. Files takes it as the
+-- file it is; an app that text can be put in asks here for the text.
+
+export class Clipping
+  -- The folder they are made in, under the session's (web's drag.c).
+  static const folder: string = "/saule-dragged/"
+  -- The most read of a file that says where a link goes.
+  static const mostLink: integer = 65536
+
+  -- The text in `path` where it was dragged as text (or a link: its
+  -- address); nil for a file, and for a picture.
+  static fn text(path: string) -> string?
+    if not String.contains(path, Clipping.folder) then
+      return nil
+    end
+    if String.ends(path, ".txt") then
+      return Clipping.read(path, nil)
+    end
+    return Clipping.link(path)
+  end
+
+  -- What all of `paths` say, a line each; nil where one is a file.
+  static fn texts(paths: table<string>) -> string?
+    local out: table<string> = {}
+    for path in paths do
+      local text = Clipping.text(path)
+      if text == nil then
+        return nil
+      end
+      Table.insert(out, text!)
+    end
+    if #out == 0 then
+      return nil
+    end
+    return String.join("\n", out)
+  end
+
+  -- Whether `path` is named as a file that only says where a link goes: a
+  -- Mac's (.webloc) or Windows' (.url).
+  static fn isLink(path: string) -> boolean
+    local name = String.lower(path)
+    return String.ends(name, ".webloc") or String.ends(name, ".url")
+  end
+
+  -- Where the link in the file at `path` goes: a site's address, or nil.
+  static fn link(path: string) -> string?
+    if not Clipping.isLink(path) then
+      return nil
+    end
+    local held = Clipping.read(path, Clipping.mostLink)
+    if held == nil then
+      return nil
+    end
+    local found = Clipping.between(held!, "<string>", "</string>")
+    if String.ends(String.lower(path), ".url") then
+      found = ""
+      for line in String.split(String.replace(held!, "\r", ""), "\n") do
+        if found == "" and String.starts(line, "URL=") then
+          found = String.sub(line, 5, String.len(line))
+        end
+      end
+    else
+      for pair in {{"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", "\""}, {"&apos;", "'"}, {"&#39;", "'"}, {"&amp;", "&"}} do
+        found = String.replace(found, pair[1]!, pair[2]!)
+      end
+    end
+    found = String.trim(found)
+    -- Only what a browser may be sent to by a file from anywhere: not one
+    -- of the computer's own files.
+    local small = String.lower(found)
+    for scheme in {"https://", "http://", "ftp://", "mailto:"} do
+      if String.starts(small, scheme) then
+        return found
+      end
+    end
+    return nil
+  end
+
+  static local fn between(text: string, first: string, last: string) -> string
+    local start = String.indexOf(text, first)
+    if start == nil then
+      return ""
+    end
+    local rest = String.sub(text, start! + String.len(first), String.len(text))
+    local over = String.indexOf(rest, last)
+    if over == nil then
+      return ""
+    end
+    return String.sub(rest, 1, over! - 1)
+  end
+
+  static local fn read(path: string, most: integer?) -> string?
+    local file = Io.open(path, IoMode.Read)
+    if file == nil then
+      return nil
+    end
+    local text: string? = nil
+    if most == nil or (file!.seek(IoSeek.End) ?? 0) <= most! then
+      file!.seek(IoSeek.Set)
+      text = file!.read("a")
+    end
+    file!.close()
+    return text
+  end
+end

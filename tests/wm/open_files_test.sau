@@ -1,0 +1,47 @@
+-- A file open in one app, moved by another: which app is told, and what.
+
+from wm import OpenFiles
+from "wmapi" import WmAppEvents
+
+describe "Files the apps have open" do
+  test "are followed where they are moved, and their app alone is told" do
+    local open = OpenFiles()
+    open.hold(7, {"/home/a/notes.txt", "/home/a/Letters/Ann.txt"})
+    open.hold(8, {"/home/a/other.txt"})
+    local told: table<integer> = {}
+    local tell = fn(pid: integer, say: fn(WmAppEvents) -> nil)
+      Table.insert(told, pid)
+    end
+    open.moved({"/home/a/notes.txt", "/home/a/Old/notes.txt"}, tell)
+    expect(told).toEqual({7})
+    -- Where it is now is where it is moved from next.
+    open.moved({"/home/a/notes.txt", "/home/a/x.txt"}, tell)
+    expect(#told).toBe(1)
+    open.moved({"/home/a/Old", "/home/a/Older"}, tell)
+    expect(#told).toBe(2)
+    -- A folder is not another whose name begins the same.
+    open.moved({"/home/a/Let", "/home/a/x"}, tell)
+    expect(#told).toBe(2)
+    open.forget(7)
+    open.moved({"/home/a/Letters", "/home/a/x"}, tell)
+    expect(#told).toBe(2)
+  end
+
+  test "in a folder that moved are where it is" do
+    expect(OpenFiles.after("/a/b/c.txt", "/a/b", "/x/y")).toBe("/x/y/c.txt")
+    expect(OpenFiles.after("/a/b", "/a/b", "/x")).toBe("/x")
+    expect(OpenFiles.after("/a/bc", "/a/b", "/x")).toBe("/a/bc")
+  end
+
+  test "one that took the place of another is not taken for it" do
+    local open = OpenFiles()
+    open.hold(7, {"/a/new.txt"})
+    open.hold(8, {"/b/new.txt"})
+    local told: table<integer> = {}
+    -- What stood there goes to the Trash first, then the other comes.
+    open.moved({"/b/new.txt", "/t/new.txt", "/a/new.txt", "/b/new.txt"}, fn(pid: integer, say: fn(WmAppEvents) -> nil)
+      Table.insert(told, pid)
+    end)
+    expect(told).toEqual({8, 7})
+  end
+end

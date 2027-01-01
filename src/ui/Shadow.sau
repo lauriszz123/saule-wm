@@ -166,7 +166,7 @@ export class Shadow
   end
 
   -- The rings `alphas` say round the window, as nine pieces of a picture
-  -- of them (see the top of the file).
+  -- of them (see the top of the file), drawn at `density` pixels a point.
   static fn inPieces(
     alphas: table<float>,
     radius: float,
@@ -174,7 +174,8 @@ export class Shadow
     x: float,
     y: float,
     w: float,
-    h: float
+    h: float,
+    density: float = Display.scale()
   ) -> nil
     local rings = #alphas
     local curve = Math.ceil(radius)
@@ -186,28 +187,44 @@ export class Shadow
       return
     end
 
-    local picture = Shadow.picture(alphas, radius)
-    local density = Display.scale()
+    local picture = Shadow.picture(alphas, radius, density)
     local shrink = 1.0 / density
-    local c = corner as float
-    local left = x - rings as float
-    local top = y - rings as float + drop
-    local right = x + w + rings as float - c
-    local bottom = y + h + rings as float + drop - c
+    -- In the picture a corner is so many whole pixels: from here on, all
+    -- is counted in those, and `c` is as large as that is here.
+    local cut = Shadow.pixels(corner, density)
+    local c = (cut as float) * shrink
+    local out = (rings as float) * Shadow.grown(corner, density) * shrink
+    local left = x - out
+    local top = y - out + drop
+    local right = x + w + out - c
+    local bottom = y + h + out + drop - c
     local across = (right - left - c) * density
     local down = (bottom - top - c) * density
+    local past = cut + Shadow.pixels(1, density)
 
     Graphics.setColor(1.0, 1.0, 1.0, 1.0)
     -- The four corners, as they were drawn.
-    Shadow.piece(picture, 0, 0, corner, corner, left, top, shrink, shrink)
-    Shadow.piece(picture, corner + 1, 0, corner, corner, right, top, shrink, shrink)
-    Shadow.piece(picture, 0, corner + 1, corner, corner, left, bottom, shrink, shrink)
-    Shadow.piece(picture, corner + 1, corner + 1, corner, corner, right, bottom, shrink, shrink)
+    Shadow.piece(picture, 0, 0, cut, cut, left, top, shrink, shrink)
+    Shadow.piece(picture, past, 0, cut, cut, right, top, shrink, shrink)
+    Shadow.piece(picture, 0, past, cut, cut, left, bottom, shrink, shrink)
+    Shadow.piece(picture, past, past, cut, cut, right, bottom, shrink, shrink)
     -- The four sides: the middle row or column of the picture, stretched.
-    Shadow.piece(picture, corner, 0, 1, corner, left + c, top, across * shrink, shrink)
-    Shadow.piece(picture, corner, corner + 1, 1, corner, left + c, bottom, across * shrink, shrink)
-    Shadow.piece(picture, 0, corner, corner, 1, left, top + c, shrink, down * shrink)
-    Shadow.piece(picture, corner + 1, corner, corner, 1, right, top + c, shrink, down * shrink)
+    Shadow.piece(picture, cut, 0, 1, cut, left + c, top, across * shrink, shrink)
+    Shadow.piece(picture, cut, past, 1, cut, left + c, bottom, across * shrink, shrink)
+    Shadow.piece(picture, 0, cut, cut, 1, left, top + c, shrink, down * shrink)
+    Shadow.piece(picture, past, cut, cut, 1, right, top + c, shrink, down * shrink)
+  end
+
+  -- How many pixels of the picture a point of it is, both corners and the
+  -- point between them being whole pixels: `density`, or a hair off it.
+  static local fn grown(corner: integer, density: float) -> float
+    local side = 2 * Shadow.pixels(corner, density) + Shadow.pixels(1, density)
+    return (side as float) / ((2 * corner + 1) as float)
+  end
+
+  -- `points` in whole pixels, one at least.
+  static local fn pixels(points: integer, density: float) -> integer
+    return Math.max(Math.floor((points as float) * density + 0.5), 1)
   end
 
   -- The part of `picture` at (`px`, `py`), `pw` by `ph` of its pixels,
@@ -237,8 +254,8 @@ export class Shadow
 
   -- The rings round a window the smallest that has straight sides, in the
   -- screen's pixels: made the first time they are asked for, and kept.
-  static local fn picture(alphas: table<float>, radius: float) -> Canvas
-    local key = Shadow.key(alphas, radius)
+  static local fn picture(alphas: table<float>, radius: float, density: float) -> Canvas
+    local key = Shadow.key(alphas, radius, density)
     local known: Canvas? = Shadow.made[key]
     if known != nil then
       return known!
@@ -247,8 +264,10 @@ export class Shadow
     local curve = Math.ceil(radius)
     local corner = rings + curve + 1
     local inside = (2 * curve + 3) as float
-    local density = Display.scale()
-    local side = Math.ceil(((2 * corner + 1) as float) * density)
+    -- Both corners, and a point between them, whole pixels each.
+    local cut = Shadow.pixels(corner, density)
+    local side = 2 * cut + Shadow.pixels(1, density)
+    local across = Shadow.grown(corner, density)
     local made = Graphics.newCanvas(side, side)
 
     local target: Canvas? = Graphics.getCanvas()
@@ -259,7 +278,7 @@ export class Shadow
     Graphics.origin()
     Graphics.setScissor(0.0, 0.0, side as float, side as float)
     Graphics.clear(0.0, 0.0, 0.0, 0.0)
-    Graphics.scale(density, density)
+    Graphics.scale(across, across)
     local at = rings as float
     Shadow.rings(alphas, radius, 0.0, at, at, inside, inside)
     Graphics.pop()
@@ -275,8 +294,8 @@ export class Shadow
   end
 
   -- What a picture is of, as text.
-  static local fn key(alphas: table<float>, radius: float) -> string
-    local parts: table<string> = {tostring(radius), tostring(Display.scale())}
+  static local fn key(alphas: table<float>, radius: float, density: float) -> string
+    local parts: table<string> = {tostring(radius), tostring(density)}
     for alpha in alphas do
       Table.insert(parts, tostring(alpha))
     end

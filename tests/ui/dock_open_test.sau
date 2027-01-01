@@ -1,0 +1,141 @@
+import shine
+from uikit import *
+from wm import Session
+from support.Computer import Computer
+from ui.AppIcon import AppIcon
+from ui.Dock import Dock
+from ui.DockFit import DockFit
+from ui.DockLens import DockRoom
+
+-- Every open app has an icon in a computer's Dock, kept there or not: it
+-- grows first, then its icons get smaller, all on the screen and each
+-- large enough to hit.
+
+describe "The apps open in a computer's Dock" do
+  local shots = Os.getenv("SHOTS")
+
+  -- `count` Linux apps opened one after another, none kept in the Dock.
+  local open = fn(session: Session, count: integer) -> nil
+    for i = 1, count do
+      local client = Computer.window(i, "App ${i}", 300.0, 200.0)
+      client.said = "app${i}.desktop\tApp ${i}"
+      session.forgetPrograms()
+      session.refresh()
+      Computer.wait(0.5)
+    end
+  end
+
+  local start = fn(windowed: boolean) -> Session
+    local session = Computer.fresh(windowed)
+    Headless.moveMouse(640.0, 300.0)
+    Computer.apps({"Files", "Terminal", "Editor", "Settings", "Calendar", "Web"})
+    return session
+  end
+
+  -- Where each open app's icon is drawn: left, top and size.
+  local icons = fn(count: integer) -> table<table<float>>
+    local out: table<table<float>> = {}
+    for i = 1, count do
+      local box = AppIcon.at("dock:app ${i}")
+      if box != nil then
+        Table.insert(out, box!)
+      end
+    end
+    return out
+  end
+
+  local shot = fn(name: string) -> nil
+    if shots != nil then
+      Graphics.captureScreenshot(shots! .. "/" .. name .. ".png")
+    end
+  end
+
+  after do
+    Dock.configure("medium", false)
+    Dock.switchedAt = -10.0
+    Computer.done()
+  end
+
+  for windowed in {true, false} do
+    for count in {4, 12, 25} do
+      test "${count} of them each have an icon, windowed: ${windowed}" do
+        local session = start(windowed)
+        open(session, count)
+        shot("dock-${count}-${windowed}")
+        local all = icons(count)
+        expect(#all).toBe(count)
+        for i = 1, #all do
+          expect(all[i]![3]! >= DockFit.least).toBeTrue()
+          expect(all[i]![1]! >= 16.0 and all[i]![1]! + all[i]![3]! <= 1264.0).toBeTrue()
+          if i > 1 then
+            -- Side by side, in the order they were opened.
+            expect(all[i]![1]! >= all[i - 1]![1]! + all[i - 1]![3]! + DockFit.close - 0.01).toBeTrue()
+          end
+        end
+        -- As large as Settings has them while there is room.
+        if count <= 12 then
+          expect(all[1]![3]!).toBe(Dock.icon)
+        else
+          expect(all[1]![3]! < Dock.icon).toBeTrue()
+        end
+      end
+    end
+  end
+
+  test "another grows in, the rest making room without a jump, and one closed shrinks away" do
+    local session = start(true)
+    open(session, 16)
+    local at = fn() -> table<float>
+      return AppIcon.at("dock:files")!
+    end
+    local width = fn() -> float
+      return DockRoom.on!.size.width
+    end
+    local before = at()
+    local wide = width()
+    local most = 0.0
+    local last = wide
+    local watch = fn(count: integer)
+      for i = 1, count do
+        Computer.frames(1)
+        most = Math.max(most, Math.abs(width() - last))
+        last = width()
+      end
+    end
+    local client = Computer.window(17, "App 17")
+    client.said = "app17.desktop\tApp 17"
+    session.forgetPrograms()
+    session.refresh()
+    Computer.frames(1)
+    last = width()
+    watch(40)
+    expect(at()[3]! < before[3]!).toBeTrue()
+    expect(#icons(17)).toBe(17)
+    Table.remove(session.clients)
+    session.workspace().remove(client)
+    session.forgetPrograms()
+    session.refresh()
+    watch(40)
+    expect(Math.abs(at()[3]! - before[3]!) < 0.01).toBeTrue()
+    expect(Math.abs(width() - wide) < 0.01).toBeTrue()
+    expect(most < 14.0).toBeTrue()
+  end
+
+  test "the size and the room between them, and a tablet's three" do
+    local size, gap = DockFit.of(1280.0, 10, true, 46.0, false)
+    expect(size).toBe(46.0)
+    expect(gap).toBe(DockFit.usual)
+    size, gap = DockFit.of(1280.0, 36, true, 46.0, false)
+    expect(size).toBe(DockFit.small)
+    expect(gap < DockFit.usual and gap > DockFit.close).toBeTrue()
+    size, gap = DockFit.of(1280.0, 42, true, 46.0, false)
+    expect(size >= DockFit.least and size < DockFit.small).toBeTrue()
+    expect(gap).toBe(DockFit.close)
+    -- No more than there is room for at the smallest.
+    local most = DockFit.most(1280.0, 7, false)
+    size, gap = DockFit.of(1280.0, 7 + most, true, 46.0, false)
+    expect((7 + most) as float * (size + gap) - gap <= 1280.0 - 73.0).toBeTrue()
+    expect(most >= 25).toBeTrue()
+    expect(DockFit.most(800.0, 7, true)).toBe(3)
+  end
+end
