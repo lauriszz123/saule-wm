@@ -1,0 +1,227 @@
+import shine
+from uikit import *
+from wm import AppAsks, Session
+from support.Computer import Computer
+
+-- An app's question, "may it use the microphone?": over everything, one at
+-- a time, and answered by nothing but an answer (lauriszz123/saule-linux#183).
+
+describe "An app's question" do
+  local told: table<string> = {}
+
+  after do
+    Computer.done()
+  end
+
+  local asking = fn(app: string, what: string) -> Session
+    told = {}
+    local session = Computer.fresh()
+    session.asks.ask(app, what, fn(allowed: boolean) -> nil
+      Table.insert(told, what .. " " .. tostring(allowed))
+    end)
+    Computer.wait(1.0)
+    return session
+  end
+
+  local press = fn(key: string) -> nil
+    Keyboard.pressKey(key, {})
+    Computer.frames(2)
+    Computer.wait(0.6)
+  end
+
+  test "names the app and what it asked for" do
+    asking("home.zoom", "microphone")
+    expect(Computer.t!.has("“zoom” would like to use the microphone.")).toBeTrue()
+    expect(Computer.t!.has("Allow", AccessRole.Button)).toBeTrue()
+    expect(Computer.t!.has("Don't Allow", AccessRole.Button)).toBeTrue()
+    expect(#told).toBe(0)
+  end
+
+  test "is answered by a press of Allow, at once" do
+    local session = asking("home.zoom", "microphone")
+    Computer.t!.tap("Allow", AccessRole.Button)
+    Computer.wait(1.0)
+    expect(String.join(",", told)).toBe("microphone true")
+    expect(session.confirming).toBe("")
+    expect(session.asks.answer("home.zoom", "microphone", "ask")).toBe("yes")
+    expect(session.asks.answer("home.zoom", "camera", "ask")).toBe("ask")
+  end
+
+  test "is answered by a press of Don't Allow" do
+    local session = asking("home.zoom", "screen")
+    Computer.t!.tap("Don't Allow", AccessRole.Button)
+    Computer.wait(1.0)
+    expect(String.join(",", told)).toBe("screen false")
+    expect(session.asks.answer("home.zoom", "screen", "ask")).toBe("no")
+  end
+
+  test "is not answered by Return or Space typed as it came up" do
+    local session = asking("home.zoom", "camera")
+    press("return")
+    press("space")
+    expect(#told).toBe(0)
+    expect(session.confirming).toBe("permission")
+  end
+
+  test "is not answered by a press meant for what was under it" do
+    told = {}
+    local session = Computer.fresh()
+    session.asks.ask("home.zoom", "camera", fn(allowed: boolean) -> nil
+      Table.insert(told, "answered")
+    end)
+    Computer.frames(6)
+    Computer.t!.tap("Allow", AccessRole.Button)
+    expect(#told).toBe(0)
+    expect(session.confirming).toBe("permission")
+  end
+
+  test "is answered from the keyboard: Tab to a button, and Return" do
+    asking("home.zoom", "camera")
+    press("tab")
+    press("tab")
+    press("return")
+    expect(String.join(",", told)).toBe("camera true")
+    asking("home.other", "camera")
+    press("right")
+    press("left")
+    press("space")
+    expect(String.join(",", told)).toBe("camera false")
+    asking("home.third", "camera")
+    press("escape")
+    expect(String.join(",", told)).toBe("camera false")
+  end
+
+  test "marks the button the keyboard is on" do
+    asking("home.zoom", "camera")
+    local at = Computer.t!.find("Allow", AccessRole.Button)
+    local middle = at.frame.x + at.frame.width / 2.0
+    local before = Computer.patch(middle, at.frame.y)
+    press("right")
+    expect(Computer.apart(before, Computer.patch(middle, at.frame.y))).toBeGreaterThan(20)
+  end
+
+  test "waits for the one before it, and is asked once however often the app tries" do
+    local session = asking("home.zoom", "camera")
+    for what in {"camera", "camera", "microphone"} do
+      session.asks.ask("home.zoom", what, fn(allowed: boolean) -> nil
+        Table.insert(told, what .. " " .. tostring(allowed))
+      end)
+    end
+    expect(#session.asks.asked).toBe(2)
+    Computer.t!.tap("Allow", AccessRole.Button)
+    Computer.wait(1.0)
+    expect(String.join(",", told)).toBe("camera true,camera true,camera true")
+    expect(Computer.t!.has("“zoom” would like to use the microphone.")).toBeTrue()
+  end
+
+  test "waits for the system's own question" do
+    local session = Computer.fresh()
+    session.confirm("shutDown")
+    session.asks.ask("home.zoom", "camera", fn(allowed: boolean) -> nil
+    end)
+    Computer.wait(1.0)
+    expect(session.confirming).toBe("shutDown")
+    session.cancelConfirm()
+    Computer.wait(1.0)
+    expect(session.confirming).toBe("permission")
+  end
+
+  test "is put away by the screen's lock, answered by nobody" do
+    local session = asking("home.zoom", "camera")
+    session.lock()
+    Computer.wait(1.0)
+    expect(String.join(",", told)).toBe("camera false")
+    expect(session.confirming).toBe("")
+    expect(session.asks.answer("home.zoom", "camera", "ask")).toBe("ask")
+    session.asks.ask("home.zoom", "camera", fn(allowed: boolean) -> nil
+      Table.insert(told, "again " .. tostring(allowed))
+    end)
+    Computer.wait(1.0)
+    expect(session.confirming).toBe("")
+    expect(told[2]).toBe("again false")
+  end
+
+  test "about an old password is asked each time, and its answer given once" do
+    local session = Computer.fresh()
+    local asks = session.asks
+    expect(asks.once("home.mail", "passwords", false)).toBe("")
+    expect(asks.once("home.mail", "passwords", true)).toBe("asked")
+    Computer.wait(1.0)
+    expect(Computer.t!.has("“mail” would like to use a saved password.")).toBeTrue()
+    Computer.t!.tap("Don't Allow", AccessRole.Button)
+    Computer.wait(1.0)
+    expect(asks.once("home.mail", "passwords", false)).toBe("no")
+    expect(asks.once("home.mail", "passwords", false)).toBe("")
+    -- For another password.
+    expect(asks.once("home.mail", "passwords", true)).toBe("asked")
+    Computer.wait(1.0)
+    Computer.t!.tap("Allow", AccessRole.Button)
+    Computer.wait(1.0)
+    expect(asks.once("home.mail", "passwords", false)).toBe("yes")
+    -- The refusal before it is still one, until Settings lets it ask again.
+    expect(asks.answer("home.mail", "passwords", "ask")).toBe("no")
+    asks.changed("home.mail", "passwords", "ask")
+    expect(asks.answer("home.mail", "passwords", "no")).toBe("ask")
+    -- Put away.
+    asks.once("home.mail", "passwords", true)
+    session.lock()
+    Computer.wait(1.0)
+    expect(asks.once("home.mail", "passwords", false)).toBe("")
+  end
+
+  -- The bridge ended, and nobody is there to hear the answer.
+  test "about an old password goes once nobody waits for it" do
+    local session = Computer.fresh()
+    local asks = session.asks
+    asks.once("home.mail", "passwords", true)
+    for _ = 1, 8 do
+      Computer.wait(0.5)
+      expect(asks.once("home.mail", "passwords", false)).toBe("asked")
+    end
+    expect(session.confirming).toBe("permission")
+    asks.once("home.next", "passwords", true)
+    session.asks.ask("home.zoom", "camera", fn(allowed: boolean) -> nil
+    end)
+    Computer.wait(4.0)
+    -- One that is kept waits on, as its answer holds for the next time.
+    expect(#asks.asked).toBe(1)
+    expect(Computer.t!.has("“zoom” would like to use the camera.")).toBeTrue()
+    expect(asks.once("home.mail", "passwords", false)).toBe("")
+  end
+
+  test "stays while the window manager itself stood still" do
+    local asks = AppAsks()
+    asks.look(10.0)
+    asks.once("home.mail", "passwords", true)
+    expect(asks.look(40.0)).toBeFalse()
+    expect(asks.once("home.mail", "passwords", false)).toBe("asked")
+    for i = 1, 5 do
+      expect(asks.look(40.0 + (i as float) * 0.5)).toBeFalse()
+    end
+    expect(asks.look(43.0)).toBeTrue()
+  end
+
+  -- Nothing but the screen's lock puts one away, and under it none comes
+  -- up: an app that asks on and on has the one question.
+  test "does not come up again and again" do
+    local session = asking("home.zoom", "camera")
+    for i = 1, 20 do
+      session.asks.ask("home.zoom", "camera", fn(allowed: boolean) -> nil
+      end)
+    end
+    expect(#session.asks.asked).toBe(1)
+    -- A press beside it is no answer, and leaves it.
+    Computer.t!.tapAt(4.0, 400.0)
+    Computer.wait(1.0)
+    expect(session.confirming).toBe("permission")
+    press("escape")
+    expect(session.asks.answer("home.zoom", "camera", "ask")).toBe("no")
+  end
+
+  test "is of apps only" do
+    expect(AppAsks.isApp("linux.slack")).toBeTrue()
+    expect(AppAsks.isApp("home.game")).toBeTrue()
+    expect(AppAsks.isApp("part.bus")).toBeFalse()
+    expect(AppAsks.isApp("")).toBeFalse()
+  end
+end

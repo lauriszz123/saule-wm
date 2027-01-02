@@ -17,6 +17,7 @@ from FileDrag import FileDrag
 from OpenFiles import OpenFiles
 from Launcher import Launcher
 from LinuxApps import LinuxApps
+from AppAsks import AppAsks
 from WindowsPrograms import WindowsPrograms
 from Program import Program
 from OpenWindows import OpenWindows
@@ -88,6 +89,8 @@ export class Session implements WindowHost, FullHost
 
   -- What was copied lately (Super+Shift+V).
   copies: CopyHistory = CopyHistory()
+  -- Apps' questions: may it use the microphone?
+  asks: AppAsks = AppAsks()
 
   -- The system menu, behind the sun in the status bar, is open.
   menuOpen: boolean
@@ -4433,6 +4436,9 @@ export class Session implements WindowHost, FullHost
   end
 
   fn cancelConfirm() -> nil
+    if self.confirming == "permission" then
+      self.asks.answered(false)
+    end
     self.confirming = ""
     self.reopen.asked()
     self.sync()
@@ -4450,6 +4456,7 @@ export class Session implements WindowHost, FullHost
       case "logOut" then self.leave(SessionEnd.logOut)
       case "stopRecording" then self.stopRecording()
       case "openWindows" then self.openWindowsProgram()
+      case "permission" then self.asks.answered(true)
       case "removeApp" then
         if self.removing != nil then
           System.removeApp(self.removing!.id)
@@ -4791,6 +4798,11 @@ export class Session implements WindowHost, FullHost
     self.resizing = false
     -- A question asked before (Shut Down?) stands over the lock screen, for
     -- anybody to answer; files carried over it, to be let go on.
+    -- An app's question is put away as never answered.
+    if self.confirming == "permission" then
+      self.confirming = ""
+    end
+    self.asks.putOff()
     if self.confirming != "" then
       self.cancelConfirm()
     end
@@ -6206,6 +6218,20 @@ export class Session implements WindowHost, FullHost
     end
     self.tellScale()
     self.statusMenuGone()
+    if self.asks.look(Os.clock()) and self.confirming == "permission" then
+      self.confirming = ""
+      self.sync()
+    end
+    -- An app's question, once nothing else is asked and somebody is there
+    -- to answer it.
+    if self.asks.current() != nil and self.confirming == "" and self.exitCode == 0 then
+      if self.locked or self.settingUp then
+        self.asks.putOff()
+      else
+        self.asks.cameUp()
+        self.confirm("permission")
+      end
+    end
     for chore in self.chores do
       try
         chore()

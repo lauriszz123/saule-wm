@@ -12,6 +12,11 @@
 -- The computer itself is here too (`machine` and what follows it): its
 -- sound, screen, network, name and password are the system's to change,
 -- and the window manager is who the system listens to.
+--
+-- Changing it is for Settings, App Store and Files: installing, removing
+-- and updating apps, erasing a drive, the password, the network, the
+-- displays, the clock and the settings themselves (`apply`). The call of
+-- any other app fails with an `Error` that says so, and nothing is done.
 
 from WmOptions import WmOptions
 from MachineInfo import MachineInfo
@@ -373,4 +378,29 @@ export extern interface WmSettings
   -- and where it is now, one after the other. A folder's has what is in it
   -- with it.
   async fn filesMoved(moves: table<string>)
+
+  -- What apps were allowed or refused, a line an answer, tabs between the
+  -- app ("linux.slack", "saule.screenshot"), what it asked for
+  -- ("microphone", "screen", "camera", "control": a controller as the
+  -- keyboard and mouse), "yes" or "no", and what the app is called. And
+  -- "passwords", "no", for an app refused one saved before passwords were
+  -- kept for each app alone. For Settings.
+  fn permissions() -> table<string>
+
+  -- Answer for an app: "yes", "no", or "ask" for it to be asked again
+  -- ("passwords" takes this one alone). It
+  -- is kept by the system, and among `permissions` a moment later. For
+  -- Settings.
+  fn setPermission(app: string, what: string, answer: string)
+
+  -- Whether the app that calls it was allowed `what`: "yes", "no", or
+  -- "ask" where it was never asked.
+  fn permission(what: string) -> string
+
+  -- Whether the Linux app `app` may use `what`, asked by the Wayland
+  -- bridge, which finds out who an app is: "yes", "no", "asked" while the
+  -- question is on the screen, or "" where it was put away unanswered. It
+  -- is brought up the `first` time alone; then this only says how it
+  -- stands. For the bridge.
+  fn mayUse(app: string, what: string, first: boolean) -> string
 end

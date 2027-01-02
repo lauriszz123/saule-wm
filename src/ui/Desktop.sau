@@ -1185,7 +1185,9 @@ export class Desktop extends View
   --   a question    Enter does it, Escape doesn't; Space ticks its box
   --   the menu      Escape closes it
   static fn overlayKey(session: Session, e: KeyEvent) -> boolean
-    if session.confirming != "" then
+    if session.confirming == "permission" then
+      Desktop.permissionKey(session, e)
+    elseif session.confirming != "" then
       if e.key == "return" then
         session.confirmed()
       elseif e.key == "escape" then
@@ -1197,6 +1199,36 @@ export class Desktop extends View
       session.closeMenu()
     end
     return true
+  end
+
+  -- An app's question: Tab and the arrows go between its buttons, Return
+  -- and Space press the one they are on, and Escape is Don't Allow. Return
+  -- alone does nothing: it may have been meant for what was typed in.
+  static fn permissionKey(session: Session, e: KeyEvent) -> nil
+    local asks = session.asks
+    if e.key == "escape" then
+      session.cancelConfirm()
+    elseif e.key == "left" then
+      asks.on = "no"
+    elseif e.key == "right" then
+      asks.on = "yes"
+    elseif e.key == "tab" then
+      if asks.on == "no" then
+        asks.on = "yes"
+      else
+        asks.on = "no"
+      end
+    elseif (e.key == "return" or e.key == "space") and asks.on != "" then
+      if asks.on == "yes" then
+        session.confirmed()
+      else
+        session.cancelConfirm()
+      end
+    end
+    -- Shown again, the button it is on marked.
+    if session.confirming == "permission" then
+      session.confirm("permission")
+    end
   end
 
   -- A key while the first-start setup is up. None is a shortcut: nothing

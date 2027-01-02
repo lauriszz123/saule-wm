@@ -3,6 +3,7 @@
 
 export from Split import *
 export from LinuxApps import *
+export from AppAsks import *
 export from WindowsPrograms import *
 export from Keymap import *
 export from AppKeys import *

@@ -74,6 +74,7 @@ export class Search
     SettingsTopic("Linux Apps", {"linux", "wayland", "gtk", "qt", "firefox", "browser", "web", "gnome"}),
     SettingsTopic("Wallpaper", {"background", "picture", "desktop picture"}),
     SettingsTopic("Login Password", {"password", "lock", "security"}),
+    SettingsTopic("Privacy & Security", {"microphone", "camera", "screen", "passwords", "permissions", "allow", "apps"}),
     SettingsTopic("Keyboard", {"layout", "key repeat", "shortcuts", "modifier", "typing"}),
     SettingsTopic("Mouse", {"pointer", "cursor", "scroll", "double-click", "speed"}),
     SettingsTopic("Trackpad", {"tap to click", "touchpad", "scrolling"}),

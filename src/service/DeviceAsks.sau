@@ -1,0 +1,109 @@
+-- Apps that wait to open a microphone, a camera or the device that types
+-- and points: init holds them back (saule-linux's `init/src/gate.rs`) and
+-- writes down which, and they go on as the question is answered here.
+--
+--   asks            NUMBER, APP and WHAT, a line each, tabs between
+--   session/shown   NUMBER and "wait", "yes", "no" or "later" (put away
+--                   unanswered), written again every two seconds while any
+--                   waits: silence refuses them, so that no app is left
+--                   waiting for a window manager that is not there
+
+from wm import AppAsks, KeptFile, Session, System
+from Callers import Callers
+
+export class DeviceAsks
+  static folder: string = "/run/saule/gate"
+  static every: float = 0.3
+  static again: float = 2.0
+
+  session: Session
+  -- What is said of each question, by its number.
+  local said: table<string, string> = {}
+  local lookedAt: float = -10.0
+  local wroteAt: float = -10.0
+  local wrote: string = ""
+
+  fn init(session: Session)
+    self.session = session
+  end
+
+  static fn start(session: Session) -> nil
+    local asks = DeviceAsks(session)
+    Table.insert(session.chores, fn()
+      asks.look(Os.clock())
+    end)
+  end
+
+  fn look(now: float) -> nil
+    if now - self.lookedAt < DeviceAsks.every and now >= self.lookedAt then
+      return
+    end
+    self.lookedAt = now
+    local path = DeviceAsks.folder .. "/asks"
+    local info = Os.fsInfo(path)
+    if info == nil or info!.size == 0 then
+      self.said = {}
+      self.wrote = ""
+      return
+    end
+    local still: table<string, string> = {}
+    for line in String.split(System.read(path), "\n") do
+      local fields = String.split(line, "\t")
+      if #fields == 3 then
+        local number = fields[1]!
+        if self.said[number] == nil then
+          self.ask(number, fields[2]!, fields[3]!)
+        end
+        still[number] = self.said[number] ?? "later"
+      end
+    end
+    self.said = still
+    self.say(now)
+  end
+
+  local fn ask(number: string, app: string, what: string) -> nil
+    local asks = self.session.asks
+    local kept = Callers.answer(System.read(System.folder() .. "/permissions"), app, what)
+    local known = asks.answer(app, what, kept)
+    if known != "ask" then
+      self.said[number] = known
+      return
+    end
+    if not AppAsks.isApp(app) or not Callers.isThing(what) then
+      self.said[number] = "later"
+      return
+    end
+    self.said[number] = "wait"
+    asks.ask(app, what, fn(allowed: boolean) -> nil
+      if self.said[number] == nil then
+        return
+      end
+      if allowed then
+        self.said[number] = "yes"
+      elseif asks.answer(app, what, "ask") == "no" then
+        self.said[number] = "no"
+      else
+        self.said[number] = "later"
+      end
+      -- At once: the app is waiting.
+      self.say(Os.clock())
+    end)
+  end
+
+  local fn say(now: float) -> nil
+    local lines: table<string> = {}
+    for number, word in self.said do
+      Table.insert(lines, number .. "\t" .. word)
+    end
+    Table.sort(lines, fn(a: string, b: string) -> boolean
+      return a < b
+    end)
+    local text = String.join("\n", lines) .. "\n"
+    if text == self.wrote and now - self.wroteAt < DeviceAsks.again and now >= self.wroteAt then
+      return
+    end
+    self.wrote = text
+    self.wroteAt = now
+    KeptFile.write(DeviceAsks.folder .. "/session/shown", text)
+  end
+end

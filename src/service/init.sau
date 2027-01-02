@@ -7,6 +7,7 @@ export from Storage import *
 export from Preferences import *
 export from SettingsService import *
 export from Recents import *
+export from DeviceAsks import *
 export from Reopened import *
 export from Desktops import *
 export from ScreenFile import *

@@ -1,0 +1,251 @@
+-- "May this app use the microphone?": the questions apps' first uses of
+-- something bring up, one at a time, and what waits for each answer.
+--
+-- An answer is saule-system's to keep (`system/src/permissions.rs`), and
+-- holds here from the moment it is given: what waited goes on without the
+-- app being opened again. A question put away unanswered, by the screen
+-- being locked, is an answer to nobody: what waited is refused this once,
+-- and the app is asked about again the next time.
+
+from LinuxApps import LinuxApps
+from Program import Program
+from System import System
+
+-- One thing one app asked for, and everything waiting for it.
+export class AppAsk
+  -- The app, by its group ("linux.slack"), and what it asked for
+  -- ("microphone", "screen", "camera" or "control").
+  app: string
+  what: string
+  name: string
+  waiting: table<fn(boolean) -> nil> = {}
+  -- How long nobody has asked how it stands, in seconds (`AppAsks.look`).
+  silent: float = 0.0
+
+  fn init(app: string, what: string, name: string)
+    self.app = app
+    self.what = what
+    self.name = name
+  end
+end
+
+export class AppAsks
+  -- Those to be asked, the first of them the one on the screen.
+  asked: table<AppAsk> = {}
+
+  -- Which button the keyboard is on: "" for none, "no" or "yes". None at
+  -- first: Return typed in an app as the question came up answers nothing.
+  on: string = ""
+
+  -- When the one on the screen came up. A press in its first moment was
+  -- meant for what was under it, and answers nothing.
+  local upAt: float = -10.0
+  static settles: float = 0.5
+
+  fn cameUp() -> nil
+    self.on = ""
+    self.upAt = Os.clock()
+  end
+
+  fn settled() -> boolean
+    return Os.clock() - self.upAt >= AppAsks.settles
+  end
+
+  -- What is asked about each time, and an Allow never kept as an app's
+  -- leave: passwords from before each was kept for one app alone. The bridge
+  -- keeps what was answered, beside the password (saule-linux's
+  -- `wayland/src/old_secrets.rs`); the system keeps which apps were refused
+  -- one, for Settings to list and let ask again. Whether an app still is,
+  -- the bridge asks with `passwordsKept`.
+  static passwords: string = "passwords"
+  static passwordsKept: string = "passwords kept"
+
+  -- The bridge asks several times a second how a question about a password
+  -- stands. Silent for this long it has gone, and no button of the question
+  -- would do anything.
+  static gone: float = 3.0
+  local lookedAt: float = 0.0
+
+  -- Answers given since the system last wrote them down.
+  local given: table<string, string> = {}
+
+  fn current() -> AppAsk?
+    return self.asked[1]
+  end
+
+  -- The answer there is for `app` and `what`, "ask" for none: `kept` is
+  -- what the system has, and one given just now goes before it.
+  fn answer(app: string, what: string, kept: string) -> string
+    local now: string? = self.given[app .. "\t" .. what]
+    if now == nil then
+      return kept
+    end
+    if now! == kept then
+      Table.removeKey(self.given, app .. "\t" .. what)
+    end
+    return now!
+  end
+
+  -- Changed in Settings: what was answered here before is over.
+  fn changed(app: string, what: string, answer: string) -> nil
+    self.given[app .. "\t" .. what] = answer
+  end
+
+  -- Ask about `app` and `what`, and call `done` with the answer. Asked
+  -- already, it waits with the others: an app that tries ten times a
+  -- second has one question.
+  fn ask(app: string, what: string, done: fn(boolean) -> nil) -> nil
+    for each in self.asked do
+      if each.app == app and each.what == what then
+        Table.insert(each.waiting, done)
+        return
+      end
+    end
+    local one = AppAsk(app, what, AppAsks.nameOf(app))
+    Table.insert(one.waiting, done)
+    Table.insert(self.asked, one)
+  end
+
+  -- Ask `app` about `what` anew (`first`), or say how the question stands:
+  -- "asked" while it waits, "yes" or "no" the once after it was answered,
+  -- and "" where it was put away.
+  fn once(app: string, what: string, first: boolean) -> string
+    local key = AppAsks.onceKey(app, what)
+    if first then
+      Table.removeKey(self.given, key)
+      self.ask(app, what, fn(allowed: boolean) -> nil
+      end)
+    end
+    for each in self.asked do
+      if each.app == app and each.what == what then
+        each.silent = 0.0
+        return "asked"
+      end
+    end
+    local word = self.given[key] ?? ""
+    Table.removeKey(self.given, key)
+    return word
+  end
+
+  static local fn onceKey(app: string, what: string) -> string
+    return app .. "\t" .. what .. "\tonce"
+  end
+
+  -- Take away the questions that nobody waits for any more. True where one
+  -- was on the screen. Time the window manager itself stood still counts for
+  -- next to nothing: whoever asks could not be heard.
+  fn look(now: float) -> boolean
+    local since = Math.min(Math.max(now - self.lookedAt, 0.0), 0.5)
+    self.lookedAt = now
+    local shown = false
+    for i = #self.asked, 1, -1 do
+      local each = self.asked[i]!
+      if each.what == AppAsks.passwords then
+        each.silent += since
+        if each.silent >= AppAsks.gone then
+          Table.remove(self.asked, i)
+          shown = shown or i == 1
+        end
+      end
+    end
+    return shown
+  end
+
+  -- Whether a question about it is up, or waits for the one that is.
+  fn asking(app: string, what: string) -> boolean
+    for each in self.asked do
+      if each.app == app and each.what == what then
+        return true
+      end
+    end
+    return false
+  end
+
+  -- The one on the screen was answered: remembered, and told to all that
+  -- wait for it.
+  fn answered(allowed: boolean) -> nil
+    local one = self.take()
+    if one == nil then
+      return
+    end
+    local word = "no"
+    if allowed then
+      word = "yes"
+    end
+    if one!.what == AppAsks.passwords then
+      self.given[AppAsks.onceKey(one!.app, one!.what)] = word
+      if allowed then
+        AppAsks.tell(one!, true)
+        return
+      end
+    end
+    self.changed(one!.app, one!.what, word)
+    System.ask("permission set " .. one!.app .. "\t" .. one!.what .. "\t" .. word)
+    AppAsks.tell(one!, allowed)
+  end
+
+  -- All of them put away unanswered.
+  fn putOff() -> nil
+    while #self.asked > 0 do
+      AppAsks.tell(self.take()!, false)
+    end
+  end
+
+  local fn take() -> AppAsk?
+    self.on = ""
+    if #self.asked == 0 then
+      return nil
+    end
+    return Table.remove(self.asked, 1)
+  end
+
+  static local fn tell(one: AppAsk, allowed: boolean) -> nil
+    for done in one.waiting do
+      done(allowed)
+    end
+  end
+
+  -- Whether `app` is one that can be asked about: a part of the system
+  -- that is no app (`part.bus`) has no name to ask with.
+  static fn isApp(app: string) -> boolean
+    return String.starts(app, "saule.") or String.starts(app, "linux.") or String.starts(app, "home.")
+  end
+
+  -- What the app is called, as in the Dock.
+  static fn nameOf(app: string) -> string
+    local parts = String.split(app, ".")
+    Table.remove(parts, 1)
+    local own = String.join(".", parts)
+    if String.starts(app, "saule.") then
+      return Program.nameOf(own)
+    end
+    for program in LinuxApps.installed() do
+      if program.path == Program.linuxPrefix .. own then
+        return program.name
+      end
+    end
+    return own
+  end
+
+  -- The question's two parts: what is asked, and what it means.
+  static fn question(name: string, what: string) -> string
+    local app = "“" .. name .. "” would like to "
+    match what
+      case "microphone" then return app .. "use the microphone."
+      case "camera" then return app .. "use the camera."
+      case "screen" then return app .. "take pictures of the screen."
+      case "control" then return app .. "use a controller as the keyboard and mouse."
+      case "passwords" then return app .. "use a saved password."
+      case _ then return app .. "use " .. what .. "."
+    end
+  end
+
+  static fn meaning(what: string) -> string
+    match what
+      case "screen" then return "This includes everything that other apps show. It can be changed in Settings, under Privacy & Security."
+      case "control" then return "It can then type and click in every app. It can be changed in Settings, under Privacy & Security."
+      case "passwords" then return "It was saved earlier and may belong to another app. If allowed, no other app can use it."
+      case _ then return "It can be changed in Settings, under Privacy & Security."
+    end
+  end
+end

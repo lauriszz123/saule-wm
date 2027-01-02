@@ -1,0 +1,89 @@
+from wm import Session, System
+from service.DeviceAsks import DeviceAsks
+
+-- Apps that wait in front of a device, and what init is told of each
+-- (lauriszz123/saule-linux#183).
+
+describe "An app that waits for a device" do
+  local folder = ""
+  local gate = DeviceAsks.folder
+  local now = 100.0
+
+  local write = fn(name: string, text: string) -> nil
+    local file = Io.open(folder .. "/" .. name, IoMode.Write)!
+    file.write(text)
+    file.close()
+  end
+
+  local shown = fn() -> string
+    return System.read(folder .. "/session/shown")
+  end
+
+  local look = fn(asks: DeviceAsks) -> nil
+    now += 1.0
+    asks.look(now)
+  end
+
+  before do
+    folder = Os.tmpname() .. "-gate"
+    Os.mkdir(folder .. "/session", true)
+    DeviceAsks.folder = folder
+  end
+
+  after do
+    DeviceAsks.folder = gate
+    Os.capture("rm -rf '" .. folder .. "'")
+  end
+
+  test "is asked about, and let through as it is allowed" do
+    local session = Session()
+    local asks = DeviceAsks(session)
+    look(asks)
+    expect(shown()).toBe("")
+    write("asks", "1\tlinux.zoom\tcamera\n")
+    look(asks)
+    expect(shown()).toBe("1\twait\n")
+    expect(session.asks.current()!.app).toBe("linux.zoom")
+    session.asks.answered(true)
+    expect(shown()).toBe("1\tyes\n")
+    -- Said until init has taken it, and then no more.
+    look(asks)
+    expect(shown()).toBe("1\tyes\n")
+    expect(#session.asks.asked).toBe(0)
+    write("asks", "")
+    look(asks)
+    -- Opened again before the system has the answer written down.
+    write("asks", "2\tlinux.zoom\tcamera\n")
+    look(asks)
+    expect(shown()).toBe("2\tyes\n")
+    expect(#session.asks.asked).toBe(0)
+  end
+
+  test "is refused, or told later where nobody answered" do
+    local session = Session()
+    local asks = DeviceAsks(session)
+    write("asks", "1\tlinux.a\tmicrophone\n2\tlinux.b\tcontrol\n3\tpart.bus\tcamera\n4\tlinux.a\tfiles\n")
+    look(asks)
+    expect(shown()).toBe("1\twait\n2\twait\n3\tlater\n4\tlater\n")
+    session.asks.answered(false)
+    expect(shown()).toBe("1\tno\n2\twait\n3\tlater\n4\tlater\n")
+    session.asks.putOff()
+    expect(shown()).toBe("1\tno\n2\tlater\n3\tlater\n4\tlater\n")
+    -- The next time it is asked again.
+    write("asks", "5\tlinux.b\tcontrol\n")
+    look(asks)
+    expect(shown()).toBe("5\twait\n")
+  end
+
+  test "is spoken of all the while, so that init knows somebody is there" do
+    local asks = DeviceAsks(Session())
+    write("asks", "1\tlinux.a\tmicrophone\n")
+    look(asks)
+    Os.remove(folder .. "/session/shown")
+    look(asks)
+    expect(shown()).toBe("")
+    now += 2.0
+    look(asks)
+    expect(shown()).toBe("1\twait\n")
+  end
+end

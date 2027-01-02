@@ -1,0 +1,162 @@
+-- Who is calling the window manager's service: which app, and what it may
+-- ask for.
+--
+-- Every app runs as the person's account, and what an app says of itself
+-- (its window's name, its arguments) is its own to choose. Init starts each
+-- in a control group of its own, which it cannot leave or name
+-- (saule-linux's `init/src/apart.rs`), and the kernel says which process is
+-- calling: so the app is the one its process's group says.
+--
+--   saule.settings   one of the system's own, by its program's name
+--   linux.slack      a Linux app, by its desktop entry
+--   home.game        one whose entry is in the person's home
+--   part.bridge      no app: the Wayland bridge, the session bus…
+--
+-- On another desktop, where the window manager runs in a window, there are
+-- no such groups and every app may ask for everything, as there is no
+-- computer of its own to change.
+
+export class Callers
+  -- The apps' groups, and where the kernel says which a process is in.
+  static groups: string = "/sys/fs/cgroup/app"
+  static processes: string = "/proc"
+
+  -- The apps the computer is changed with: what is installed, its drives,
+  -- its password, network and settings. No other may, but for erasing a
+  -- drive (`erasers`).
+  static managers: table<string> = {"saule.settings", "saule.app-store", "saule.files"}
+
+  static refusal: string = "Only Settings, App Store and Files can do this."
+
+  -- And the one that erases drives besides them, which may do nothing else
+  -- of theirs.
+  static erasers: table<string> = {"saule.disk-utility"}
+
+  static eraseRefusal: string = "Only Disk Utility, Settings, App Store and Files can erase a drive."
+
+  -- Whether apps are told apart here at all.
+  static fn known() -> boolean
+    return Os.exists(Callers.groups)
+  end
+
+  -- The process calling, nil for one that has ended or is not known.
+  static asked: fn() -> integer? = fn() -> integer?
+    return Looper.callerPid()
+  end
+
+  -- The app calling: "" where that is not known, and for one of none. Every
+  -- check goes by this. One that has ended by the time its group was read is
+  -- nobody.
+  static fn calling() -> string
+    local pid = Callers.asked()
+    if pid == nil then
+      return ""
+    end
+    local app = Callers.of(pid!)
+    if not Callers.still(pid!) then
+      return ""
+    end
+    return app
+  end
+
+  -- Whether process `pid`, which called, is there yet.
+  static fn still(pid: integer) -> boolean
+    return Callers.asked() == pid
+  end
+
+  -- The app process `pid` is of, by its group; "" for one of none. Who is
+  -- calling is `calling`'s to say.
+  static local fn of(pid: integer) -> string
+    local file = Io.open(Callers.processes .. "/" .. tostring(pid) .. "/cgroup", IoMode.Read)
+    if file == nil then
+      return ""
+    end
+    local text = ""
+    try
+      text = file!.read("a") ?? ""
+    catch e: Error
+      -- It ended as it was read.
+      text = ""
+    end
+    file!.close()
+    return Callers.named(text)
+  end
+
+  -- The app in what the kernel says of a process's groups: of
+  -- "0::/app/linux.slack-12", "linux.slack".
+  static fn named(groups: string) -> string
+    local start = "0::/app/"
+    for line in String.split(groups, "\n") do
+      if String.starts(line, start) then
+        local group = String.split(String.sub(line, String.len(start) + 1), "/")[1] ?? ""
+        local parts = String.split(group, "-")
+        if #parts < 2 then
+          return ""
+        end
+        Table.remove(parts)
+        return String.join("-", parts)
+      end
+    end
+    return ""
+  end
+
+  -- Whether the process calling may change the computer. One that is not
+  -- known may not, nor one that has ended since: the window manager never
+  -- asks itself through its service.
+  static fn manages() -> boolean
+    return Callers.isOne(Callers.managers)
+  end
+
+  -- Whether it may erase a drive.
+  static fn erases() -> boolean
+    return Callers.manages() or Callers.isOne(Callers.erasers)
+  end
+
+  -- Whether it is the Wayland bridge, which speaks for Linux apps.
+  static fn isBridge() -> boolean
+    return Callers.isOne({"part.bridge"})
+  end
+
+  static local fn isOne(apps: table<string>) -> boolean
+    if not Callers.known() then
+      return true
+    end
+    local app = Callers.calling()
+    for each in apps do
+      if each == app then
+        return true
+      end
+    end
+    return false
+  end
+
+  -- What an app may be allowed (saule-linux's `system/src/permissions.rs`).
+  static things: table<string> = {"microphone", "screen", "camera", "control"}
+
+  -- The system's own app for pictures of the screen, and recordings of it:
+  -- opened to take one, it is not asked about.
+  static fn takesPictures(app: string) -> boolean
+    return app == "saule.screenshot"
+  end
+
+  static fn isThing(what: string) -> boolean
+    for each in Callers.things do
+      if each == what then
+        return true
+      end
+    end
+    return false
+  end
+
+  -- What `answers` (a line each: APP, WHAT, "yes" or "no", tabs between)
+  -- has for `app` and `what`: "ask" where it was never asked.
+  static fn answer(answers: string, app: string, what: string) -> string
+    for line in String.split(answers, "\n") do
+      local fields = String.split(line, "\t")
+      if app != "" and #fields == 3 and fields[1] == app and fields[2] == what then
+        return fields[3]!
+      end
+    end
+    return "ask"
+  end
+end

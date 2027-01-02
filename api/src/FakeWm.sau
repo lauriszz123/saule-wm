@@ -63,6 +63,8 @@ export class FakeWm implements WmLink
   launched: table<FakeLaunch> = {}
   dragged: table<string> = {}
   driveRequests: table<string> = {}
+  -- A drive is not this app's to change (`driveRequest` is refused).
+  drivesRefused: boolean = false
   screenshotToolsShown: integer = 0
 
   -- What it plays (`WmApp.playing`): "playing", "paused" or "".
@@ -399,6 +401,9 @@ export class FakeWm implements WmLink
   end
 
   fn driveRequest(request: string) -> boolean
+    if self.drivesRefused then
+      return false
+    end
     Table.insert(self.driveRequests, request)
     return true
   end

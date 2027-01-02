@@ -1,0 +1,178 @@
+from wm import Session
+from service.Callers import Callers
+from service.SettingsService import SettingsService
+
+-- Which app calls the window manager's service, and what it may ask for
+-- (lauriszz123/saule-linux#183).
+
+describe "An app that calls" do
+  local folder = ""
+
+  local process = fn(pid: integer, groups: string)
+    Os.mkdir(folder .. "/proc/" .. tostring(pid), true)
+    local file = Io.open(folder .. "/proc/" .. tostring(pid) .. "/cgroup", IoMode.Write)
+    file!.write(groups)
+    file!.close()
+  end
+
+  -- Calls are by process `pid` from here on.
+  local whose = fn(pid: integer?) -> nil
+    Callers.asked = fn() -> integer?
+      return pid
+    end
+  end
+
+  before do
+    folder = Os.tmpname()
+    Os.remove(folder)
+    Os.mkdir(folder .. "/app", true)
+    Callers.groups = folder .. "/app"
+    Callers.processes = folder .. "/proc"
+  end
+
+  after do
+    Callers.asked = fn() -> integer?
+      return Looper.callerPid()
+    end
+    Callers.groups = "/sys/fs/cgroup/app"
+    Callers.processes = "/proc"
+    Os.capture("rm -rf '" .. folder .. "'")
+  end
+
+  test "is the one its process's group says" do
+    expect(Callers.named("0::/app/linux.slack-12\n")).toBe("linux.slack")
+    expect(Callers.named("1:name=x:/\n0::/app/saule.app-store-3\n")).toBe("saule.app-store")
+    expect(Callers.named("0::/\n")).toBe("")
+    expect(Callers.named("0::/window-manager\n")).toBe("")
+    expect(Callers.named("0::/other/app/saule.settings-1\n")).toBe("")
+    expect(Callers.named("")).toBe("")
+    process(41, "0::/app/home.game-7\n")
+    whose(41)
+    expect(Callers.calling()).toBe("home.game")
+    whose(42)
+    expect(Callers.calling()).toBe("")
+  end
+
+  test "is nobody once it has ended, even as it is looked at" do
+    process(43, "0::/app/saule.settings-7\n")
+    local times = 0
+    Callers.asked = fn() -> integer?
+      times += 1
+      if times % 2 == 1 then
+        return 43
+      end
+      return nil
+    end
+    expect(Callers.calling()).toBe("")
+    expect(Callers.manages()).toBeFalse()
+    expect(Callers.erases()).toBeFalse()
+    expect(times % 2).toBe(0)
+  end
+
+  test "may change the computer if it is Settings, App Store or Files" do
+    local at = 100
+    for group in {"saule.settings-1", "saule.app-store-2", "saule.files-30"} do
+      at += 1
+      process(at, "0::/app/" .. group .. "\n")
+      whose(at)
+      expect(Callers.manages()).toBeTrue()
+    end
+    for group in {"/app/saule.terminal-4", "/app/linux.settings-5", "/app/home.saule.settings-6", "/app/part.bridge-7", "/app/saule.settings", "/", "/window-manager"} do
+      at += 1
+      process(at, "0::" .. group .. "\n")
+      whose(at)
+      expect(Callers.manages()).toBeFalse()
+    end
+    -- One that has ended, and one the system could not name.
+    whose(99999)
+    expect(Callers.manages()).toBeFalse()
+    whose(nil)
+    expect(Callers.manages()).toBeFalse()
+  end
+
+  test "may erase a drive if it is Disk Utility too, which may do nothing else" do
+    process(60, "0::/app/saule.disk-utility-1\n")
+    process(61, "0::/app/saule.files-2\n")
+    process(62, "0::/app/saule.terminal-3\n")
+    process(63, "0::/app/home.saule.disk-utility-4\n")
+    whose(60)
+    expect(Callers.erases()).toBeTrue()
+    whose(60)
+    expect(Callers.manages()).toBeFalse()
+    whose(61)
+    expect(Callers.erases()).toBeTrue()
+    whose(62)
+    expect(Callers.erases()).toBeFalse()
+    whose(63)
+    expect(Callers.erases()).toBeFalse()
+    whose(99999)
+    expect(Callers.erases()).toBeFalse()
+    whose(nil)
+    expect(Callers.erases()).toBeFalse()
+  end
+
+  test "speaks for Linux apps only as the bridge" do
+    process(7, "0::/app/part.bridge-1\n")
+    process(8, "0::/app/part.bus-2\n")
+    process(9, "0::/app/saule.settings-3\n")
+    whose(7)
+    expect(Callers.isBridge()).toBeTrue()
+    whose(8)
+    expect(Callers.isBridge()).toBeFalse()
+    whose(9)
+    expect(Callers.isBridge()).toBeFalse()
+    whose(99999)
+    expect(Callers.isBridge()).toBeFalse()
+    whose(nil)
+    expect(Callers.isBridge()).toBeFalse()
+  end
+
+  test "may ask for everything on another desktop, which has no such groups" do
+    Callers.groups = folder .. "/none"
+    process(8, "0::/user.slice\n")
+    whose(8)
+    expect(Callers.manages()).toBeTrue()
+    whose(8)
+    expect(Callers.isBridge()).toBeTrue()
+    whose(nil)
+    expect(Callers.manages()).toBeTrue()
+  end
+
+  -- As `Looper.callerPid` has it outside a call, and for one whose
+  -- connection is gone.
+  test "is refused everything where nobody knows which it is" do
+    local session = Session()
+    local service = SettingsService(session)
+    local refused = fn(go: fn() -> nil) -> string
+      try
+        go()
+      catch e: Error
+        return e.message
+      end
+      return ""
+    end
+    expect(refused(fn()
+      service.screenshot("screen", "", 0)
+    end)).toBe("This app isn't allowed to do this.")
+    expect(refused(fn()
+      service.driveRequest("erase sdb")
+    end)).toBe(Callers.eraseRefusal)
+    expect(refused(fn()
+      service.permissions()
+    end)).toBe(Callers.refusal)
+    expect(refused(fn()
+      service.mayUse("linux.a", "camera", true)
+    end)).toBe("Only the system can do this.")
+    expect(#session.asks.asked).toBe(0)
+  end
+
+  test "has the answer it was given, and is to be asked where there is none" do
+    local answers = "linux.slack\tcamera\tno\nlinux.slack\tmicrophone\tyes\n"
+    expect(Callers.answer(answers, "linux.slack", "microphone")).toBe("yes")
+    expect(Callers.answer(answers, "linux.slack", "camera")).toBe("no")
+    expect(Callers.answer(answers, "linux.slack", "screen")).toBe("ask")
+    expect(Callers.answer(answers, "linux.sla", "camera")).toBe("ask")
+    expect(Callers.answer(answers, "", "camera")).toBe("ask")
+    expect(Callers.answer("", "linux.slack", "camera")).toBe("ask")
+  end
+end

@@ -7,7 +7,7 @@
 -- windows open now are opened again (`Reopen`), which Space ticks.
 
 from uikit import *
-from wm import Session, System, WindowsPrograms
+from wm import AppAsk, AppAsks, Session, System, WindowsPrograms
 from Palette import Palette
 from SunLogo import SunLogo
 from AppIcon import AppIcon
@@ -18,6 +18,7 @@ export class ConfirmDialog extends View
   -- What was asked last: as the card fades away the question is already
   -- answered, and it should still say what it asked.
   static local last: string = "shutDown"
+  static local asked: AppAsk? = nil
 
   fn init(session: Session, key: string? = nil)
     self.super(key)
@@ -68,6 +69,14 @@ export class ConfirmDialog extends View
         title = "Open"
         head = "Open Windows Program"
         question = "“" .. WindowsPrograms.named(session.windows.path) .. "” opens with Wine and can read and change your files. Are you sure you want to open it?"
+      case "permission" then
+        ConfirmDialog.asked = session.asks.current() ?? ConfirmDialog.asked
+        local one = ConfirmDialog.asked
+        title = "Allow"
+        if one != nil then
+          head = AppAsks.question(one!.name, one!.what)
+          question = AppAsks.meaning(one!.what)
+        end
       case _ then nil
     end
 
@@ -94,19 +103,39 @@ export class ConfirmDialog extends View
         ConfirmDialog.button("Turn Off", Palette.accent, go).expanded(),
       }
     end
+    if asked == "permission" then
+      local refuse = fn()
+        if session.asks.settled() then
+          session.cancelConfirm()
+        end
+      end
+      local allow = fn()
+        if session.asks.settled() then
+          session.confirmed()
+        end
+      end
+      buttons = {
+        ConfirmDialog.choice("Don't Allow", Palette.confirmCancel, refuse, session.asks.on == "no").expanded(),
+        ConfirmDialog.choice("Allow", Palette.accent, allow, session.asks.on == "yes").expanded(),
+      }
+    end
     local fill = StackAlignment.Fill
     local row = HStack(alignment: fill, spacing: 10.0, children: buttons)
 
     if head == "" then
       head = title
     end
-    local heading = Text(head).font(TextRole.Title3.size()).foregroundStyle(Palette.text)
+    local heading: View = Text(head).font(TextRole.Title3.size()).foregroundStyle(Palette.text)
+      .multilineTextAlignment(TextAlign.Center).lineLimit(6)
     local text = Text(question).font(TextRole.Callout.size()).foregroundStyle(Palette.dimText)
     local said = text.multilineTextAlignment(TextAlign.Center).lineLimit(5)
     -- An app to delete shows its own icon, as an iPad's question does.
     local logo: View = SunLogo(Palette.text).frame(width: 46.0, height: 46.0)
     if asked == "removeApp" and session.removing != nil then
       logo = AppIcon(session.removing!.name).frame(width: 52.0, height: 52.0)
+    end
+    if asked == "permission" and ConfirmDialog.asked != nil then
+      logo = AppIcon(ConfirmDialog.asked!.name).frame(width: 52.0, height: 52.0)
     end
     local items: table<View> = {
       logo.centered(),
@@ -176,6 +205,15 @@ export class ConfirmDialog extends View
     return Pressable(row.padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 6.0)), onTap: fn()
       session.tickReopen()
     end, radius: 6.0).accessibility(role: AccessRole.Checkbox, label: said, checked: on)
+  end
+
+  -- A button the keyboard can be on, which a line round it shows.
+  static fn choice(title: string, fill: Color, pressed: Action, on: boolean) -> View
+    local one = ConfirmDialog.button(title, fill, pressed)
+    if not on then
+      return one
+    end
+    return one.background(nil, 7.0, border: Palette.text)
   end
 
   -- One of the two buttons: its title in the middle of a rounded pill.

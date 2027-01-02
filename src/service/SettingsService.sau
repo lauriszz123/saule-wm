@@ -12,9 +12,10 @@
 import shine
 from uikit import Activity, Color, Date, Display, Element, Locale, MotionPrefs, Repaint
 from "wmapi" import PackageUpdate, AppJob, InstalledApp, BarMenu, BarMenuItem, FoundFile, SearchAgent, WmAppEvents, BluetoothDevice, MachineInfo, Presets, SoundOutput, StorageReport, SystemInfo, SystemLook, Fonts, WifiNetwork, WmOptions, WmService, WmSettings
-from wm import Alerts, AppInfo, Client, Hardware, KeptFile, Keymap, Launcher, Layouts, Machine, Media, Pointer, Power, Program, Rotation, Screens, Session, Split, System, Zones
+from wm import Alerts, AppAsks, AppInfo, Client, Hardware, KeptFile, Keymap, Launcher, Layouts, Machine, Media, Pointer, Power, Program, Rotation, Screens, Session, Split, System, Zones
 from ui import Clock, Dock, DockLens, LookFade, Palette
 from log import Logger
+from Callers import Callers
 from GraphicsCard import GraphicsCard
 from GraphicsDriver import GraphicsDriver
 from HostInfo import HostInfo
@@ -267,6 +268,7 @@ export class SettingsService implements WmSettings
   end
 
   fn apply(options: WmOptions)
+    SettingsService.managersOnly("apply")
     self.use(options)
     Preferences.saveSoon(self.current())
     SettingsService.log.info(
@@ -773,16 +775,19 @@ export class SettingsService implements WmSettings
   end
 
   fn setRadio(on: boolean)
+    SettingsService.managersOnly("setRadio")
     System.setRadio(on)
     self.session.refresh()
   end
 
   fn joinNetwork(name: string, password: string)
+    SettingsService.managersOnly("joinNetwork")
     System.join(name, password)
     self.session.refresh()
   end
 
   fn forgetNetwork(name: string)
+    SettingsService.managersOnly("forgetNetwork")
     System.forget(name)
   end
 
@@ -793,6 +798,7 @@ export class SettingsService implements WmSettings
   -- Kept as a name a network can carry: what the first-start setup makes
   -- of what is typed. One with no letter or digit in it changes nothing.
   fn setComputerName(name: string)
+    SettingsService.managersOnly("setComputerName")
     local kept = Machine.nameFrom(name)
     if kept != "" then
       Machine.setName(kept)
@@ -802,6 +808,7 @@ export class SettingsService implements WmSettings
 
   -- A zone the system doesn't list changes nothing.
   fn setTimeZone(zone: string)
+    SettingsService.managersOnly("setTimeZone")
     for known in Zones.all() do
       if known.id == zone then
         Machine.setZone(zone)
@@ -813,6 +820,7 @@ export class SettingsService implements WmSettings
   end
 
   fn setRegion(code: string)
+    SettingsService.managersOnly("setRegion")
     if String.len(code) != 2 then
       return
     end
@@ -821,24 +829,29 @@ export class SettingsService implements WmSettings
   end
 
   fn setPerson(name: string)
+    SettingsService.managersOnly("setPerson")
     System.setPerson(name)
   end
 
   fn setPassword(old: string, new: string)
+    SettingsService.managersOnly("setPassword")
     System.setPassword(old, new)
     SettingsService.log.info("password change asked for")
   end
 
   fn setInputVolume(volume: integer)
+    SettingsService.managersOnly("setInputVolume")
     System.setInputVolume(volume)
   end
 
   fn setInputMuted(muted: boolean)
+    SettingsService.managersOnly("setInputMuted")
     System.setInputMuted(muted)
   end
 
   -- The computer's own is as large as Settings has it with one display.
   fn setDisplay(id: string, width: integer, height: integer, rate: float, scale: float)
+    SettingsService.managersOnly("setDisplay")
     if id == Screens.own() then
       self.session.setScale(scale)
       Preferences.saveSoon(self.current())
@@ -849,6 +862,7 @@ export class SettingsService implements WmSettings
   end
 
   fn arrangeDisplays(main: string, places: table<string>, mirrored: boolean)
+    SettingsService.managersOnly("arrangeDisplays")
     ScreenRows.arrange(main, places, mirrored)
   end
 
@@ -857,16 +871,19 @@ export class SettingsService implements WmSettings
   end
 
   fn bluetooth(action: string, address: string)
+    SettingsService.managersOnly("bluetooth")
     System.askBluetooth(action, address)
   end
 
   fn syncClock()
+    SettingsService.managersOnly("syncClock")
     System.syncClock()
   end
 
   -- The date and time given are the computer's zone's: the clock is set
   -- to the moment that is, in UTC.
   fn setDateTime(year: integer, month: integer, day: integer, hour: integer, minute: integer)
+    SettingsService.managersOnly("setDateTime")
     if year < 2000 or year > 2200 or month < 1 or month > 12 or day < 1 or day > Date.lengthOfMonth(year, month) then
       return
     end
@@ -888,6 +905,7 @@ export class SettingsService implements WmSettings
   end
 
   fn installUpdate(path: string)
+    SettingsService.managersOnly("installUpdate")
     System.installUpdate(path)
     SettingsService.log.info("update asked for", {file: path})
   end
@@ -897,6 +915,7 @@ export class SettingsService implements WmSettings
   end
 
   fn downloadUpdate()
+    SettingsService.managersOnly("downloadUpdate")
     System.downloadUpdate()
     SettingsService.log.info("update download asked for", {version: System.latestVersion})
   end
@@ -906,16 +925,19 @@ export class SettingsService implements WmSettings
   end
 
   fn chooseGraphicsDriver(choice: string)
+    SettingsService.managersOnly("chooseGraphicsDriver")
     GraphicsDriver.choose(choice)
     SettingsService.log.info("graphics driver chosen", {choice: choice})
   end
 
   fn installApp(package: string)
+    SettingsService.managersOnly("installApp")
     System.installApp(package)
     SettingsService.log.info("app asked for", {package: package})
   end
 
   fn getApp(id: string)
+    SettingsService.managersOnly("getApp")
     System.getApp(id)
     SettingsService.log.info("store app asked for", {id: id})
   end
@@ -925,11 +947,13 @@ export class SettingsService implements WmSettings
   end
 
   fn installAppFile(path: string, password: string)
+    SettingsService.managersOnly("installAppFile")
     System.installAppFile(path, password)
     SettingsService.log.info("app file asked for", {path: path})
   end
 
   fn removeApp(id: string)
+    SettingsService.managersOnly("removeApp")
     System.removeApp(id)
     SettingsService.log.info("app removal asked for", {id: id})
   end
@@ -940,6 +964,7 @@ export class SettingsService implements WmSettings
   end
 
   fn upgradePackages(names: table<string>)
+    SettingsService.managersOnly("upgradePackages")
     System.upgradePackages(names)
     SettingsService.log.info("program updates asked for", {count: #names})
   end
@@ -981,14 +1006,17 @@ export class SettingsService implements WmSettings
   end
 
   fn copiedSecret(text: string)
+    SettingsService.bridgeOnly("copiedSecret")
     self.session.copies.secret(text)
   end
 
   fn copied(kind: string, path: string, words: string, app: string)
+    SettingsService.bridgeOnly("copied")
     self.session.copies.copied(kind, path, words, app, Machine.now())
   end
 
   fn copyChosen() -> string
+    SettingsService.bridgeOnly("copyChosen")
     return self.session.copies.chosenPicture()
   end
 
@@ -999,6 +1027,47 @@ export class SettingsService implements WmSettings
   end
 
   fn screenshot(mode: string, name: string, delay: integer)
+    self.allowed("screenshot", "screen", fn(asked: boolean) -> nil
+      -- Just answered: the question is off the screen first.
+      local after = delay
+      if asked then
+        after = Math.max(delay, 1)
+      end
+      self.takeShot(mode, name, after)
+    end)
+  end
+
+  -- Do `go` if the app calling may use `what`: at once where it may (and
+  -- where it is the system's own Screenshot), after the question where it
+  -- was never asked (`go` is told so), never where it was refused.
+  local fn allowed(call: string, what: string, go: fn(boolean) -> nil) -> nil
+    if not Callers.known() then
+      go(false)
+      return
+    end
+    -- "" for a caller that is not known or has ended: no app, and refused.
+    local app = Callers.calling()
+    if Callers.takesPictures(app) and what == "screen" then
+      go(false)
+      return
+    end
+    local asks = self.session.asks
+    local answer = asks.answer(app, what, Callers.answer(SettingsService.answers(), app, what))
+    if answer == "yes" then
+      go(false)
+    elseif answer == "no" or not AppAsks.isApp(app) then
+      SettingsService.refuse(call, "This app isn't allowed to do this.")
+    else
+      asks.ask(app, what, fn(yes: boolean) -> nil
+        if yes then
+          go(true)
+        end
+      end)
+      Repaint.request("AppAsks")
+    end
+  end
+
+  local fn takeShot(mode: string, name: string, delay: integer) -> nil
     -- A name in Pictures, and nothing else: the person's other folders
     -- are not the window manager's to write in.
     local wanted = String.trim(name)
@@ -1068,7 +1137,10 @@ export class SettingsService implements WmSettings
   -- app's forward.
   static local fn callersOwn(id: integer) -> boolean
     local pid = Looper.callerPid()
-    return pid == nil or Compositor.pid(id) == pid
+    if pid == nil then
+      return not Callers.known()
+    end
+    return Compositor.pid(id) == pid
   end
 
   fn activateWindow(id: integer)
@@ -1091,8 +1163,110 @@ export class SettingsService implements WmSettings
     if (word != "eject" and word != "mount" and word != "erase") or String.contains(line, "\n") then
       return false
     end
+    if word == "erase" then
+      if not Callers.erases() then
+        SettingsService.refuse("erase", Callers.eraseRefusal)
+      end
+    end
     System.ask(line)
     return true
+  end
+
+  -- An app that may not change the computer is told so, as an error of its
+  -- call (`Callers`).
+  static local fn managersOnly(what: string) -> nil
+    if not Callers.manages() then
+      SettingsService.refuse(what, Callers.refusal)
+    end
+  end
+
+  -- What the Wayland bridge says of Linux apps, said by no other.
+  static local fn bridgeOnly(what: string) -> nil
+    if not Callers.isBridge() then
+      SettingsService.refuse(what, "Only the system can do this.")
+    end
+  end
+
+  static local fn refuse(what: string, why: string) -> nil
+    SettingsService.log.warn("refused", {call: what, app: Callers.calling(), process: Looper.callerPid() ?? 0})
+    throw Error(why)
+  end
+
+  fn permissions() -> table<string>
+    SettingsService.managersOnly("permissions")
+    local lines: table<string> = {}
+    for line in String.split(SettingsService.answers(), "\n") do
+      local fields = String.split(line, "\t")
+      if #fields == 3 then
+        local app = fields[1]!
+        local what = fields[2]!
+        -- One changed just now is not written down yet.
+        local now = self.session.asks.answer(app, what, fields[3]!)
+        if now != "ask" then
+          Table.insert(lines, String.join("\t", {app, what, now, AppAsks.nameOf(app)}))
+        end
+      end
+    end
+    return lines
+  end
+
+  fn setPermission(app: string, what: string, answer: string)
+    SettingsService.managersOnly("setPermission")
+    -- Of old passwords, only that an app may ask again: each is allowed by
+    -- its own question.
+    local known = Callers.isThing(what) or (what == AppAsks.passwords and answer == "ask")
+    if not known or String.contains(app, "\t") or String.contains(app, "\n") then
+      return
+    end
+    self.session.asks.changed(app, what, answer)
+    if answer == "yes" or answer == "no" then
+      System.ask("permission set " .. app .. "\t" .. what .. "\t" .. answer)
+    elseif answer == "ask" then
+      System.ask("permission ask " .. app .. "\t" .. what)
+    end
+    SettingsService.log.info("permission set", {app: app, what: what, answer: answer})
+  end
+
+  fn permission(what: string) -> string
+    local app = Callers.calling()
+    return self.session.asks.answer(app, what, Callers.answer(SettingsService.answers(), app, what))
+  end
+
+  fn mayUse(app: string, what: string, first: boolean) -> string
+    SettingsService.bridgeOnly("mayUse")
+    if what == AppAsks.passwordsKept and AppAsks.isApp(app) then
+      local kept = Callers.answer(SettingsService.answers(), app, AppAsks.passwords)
+      return self.session.asks.answer(app, AppAsks.passwords, kept)
+    end
+    if what == AppAsks.passwords and AppAsks.isApp(app) then
+      local word = self.session.asks.once(app, what, first)
+      if first then
+        Repaint.request("AppAsks")
+      end
+      return word
+    end
+    if not AppAsks.isApp(app) or not Callers.isThing(what) then
+      return "no"
+    end
+    local asks = self.session.asks
+    local answer = asks.answer(app, what, Callers.answer(SettingsService.answers(), app, what))
+    if answer != "ask" then
+      return answer
+    end
+    if first then
+      asks.ask(app, what, fn(yes: boolean) -> nil
+      end)
+      Repaint.request("AppAsks")
+    end
+    if asks.asking(app, what) then
+      return "asked"
+    end
+    return ""
+  end
+
+  -- What apps were allowed and refused, as saule-system keeps it.
+  static local fn answers() -> string
+    return System.read(System.folder() .. "/permissions")
   end
 
   fn notify(title: string, body: string)
@@ -1101,27 +1275,26 @@ export class SettingsService implements WmSettings
       return
     end
     -- Which app it is from, for Notification Centre to group it by.
-    local app = ""
-    local pid = Looper.callerPid()
-    if pid != nil then
-      local program = Launcher.programOf(pid!)
-      if program != nil then
-        app = program!.name
-      end
-    end
+    local _, app = self.caller()
     self.session.notify(heading, String.sub(String.trim(body), 1, 160), app).sent = app != ""
   end
 
-  -- The app calling, by its process, and the name it was started as
-  -- ("" where it is not known).
+  -- The app calling, by its process, and the name it was started as; of
+  -- what one of the system's apps started (a command in the Terminal),
+  -- that app's. "" where it is not known.
   fn caller() -> (integer, string)
     local pid = Looper.callerPid()
     if pid == nil then
       return 0, ""
     end
     local program = Launcher.programOf(pid!)
-    if program != nil then
+    if program != nil and Callers.still(pid!) then
       return pid!, program!.name
+    end
+    local own = "saule."
+    local app = Callers.calling()
+    if String.starts(app, own) then
+      return pid!, Program.nameOf(String.sub(app, String.len(own) + 1))
     end
     return pid!, ""
   end
@@ -1342,6 +1515,7 @@ export class SettingsService implements WmSettings
 
   -- An app's name has 60 characters at most, as a notification's title.
   fn noticeOf(app: string, title: string, body: string, actions: table<string>, replaces: integer) -> integer
+    SettingsService.bridgeOnly("noticeOf")
     local parts = String.split(app, "\t")
     local name = String.sub(String.trim(parts[2] ?? parts[1] ?? ""), 1, 60)
     local heading = String.sub(String.trim(title), 1, 60)
@@ -1353,6 +1527,7 @@ export class SettingsService implements WmSettings
   end
 
   fn closeNotice(id: integer)
+    SettingsService.bridgeOnly("closeNotice")
     self.session.closeNotice(id)
   end
 

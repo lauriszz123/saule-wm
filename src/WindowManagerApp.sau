@@ -3,7 +3,7 @@
 from uikit import *
 from wm import ChipEncoder, Launcher, Session
 from ui import Desktop, Recorder
-from service import Desktops, Recents, Reopened, ScreenFile, SettingsService, Storage
+from service import Desktops, DeviceAsks, Recents, Reopened, ScreenFile, SettingsService, Storage
 from log import Logger
 
 export class WindowManagerApp extends App
@@ -23,6 +23,7 @@ export class WindowManagerApp extends App
     ScreenFile.start(self.session)
     Recents.start(self.session)
     Reopened.start(self.session)
+    DeviceAsks.start(self.session)
     ChipEncoder.path = Storage.settingsFolder() .. "/encoder"
     Desktops.start(self.session)
     Recorder.start(self.session)
