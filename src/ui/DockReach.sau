@@ -358,8 +358,8 @@ export class DockReach extends View
     el.paintChildren(x, y)
   end
 
-  -- A press on the part of an icon that stands over the Dock: that
-  -- icon's, as one lower down on it is, which is then told where the
+  -- A press on the part of an icon that stands over the Dock, or beside it
+  -- where its name shows: that icon's, as one lower down on it is, which is then told where the
   -- pointer goes and that it is let go. (On the Dock again it hears both
   -- itself as well: the same move twice moves nothing, and what is let go
   -- already is not let go again.)
@@ -378,7 +378,7 @@ export class DockReach extends View
       return false
     end
     bag.given = nil
-    if DockLens.at <= 0.0 or not DockLens.over or y >= DockLens.icons then
+    if DockLens.at <= 0.0 or not DockLens.over then
       return false
     end
     local _program, icon = DockReach.appAt(self.session, x)

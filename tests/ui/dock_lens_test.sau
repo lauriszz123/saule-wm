@@ -175,6 +175,27 @@ describe "The Dock's magnification" do
     Computer.wait(0.6)
   end
 
+  test "a click between two icons opens the one whose name shows" do
+    for side in {-1.0, 1.0} do
+      local session = start()
+      DockLens.configure(true, 1.4)
+      local box = icons()[2]!
+      local x = box[1]! - 3.0
+      if side > 0.0 then
+        x = box[1]! + box[3]! + 3.0
+      end
+      Headless.moveMouse(x, 760.0)
+      Computer.wait(0.8)
+      Headless.pressMouse(1)
+      Computer.frames(3)
+      Headless.releaseMouse(1)
+      Computer.frames(3)
+      expect(session.appsOpen).toBeTrue()
+      session.showApps(false)
+      Computer.wait(0.6)
+    end
+  end
+
   test "says the app's name over its icon, and the name goes with it" do
     start()
     local rest = icons()
